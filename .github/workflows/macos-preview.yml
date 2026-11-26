@@ -37,6 +37,18 @@ jobs:
           curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:18824/ > "$RUNNER_TEMP/dashboard.html" || { cat "$RUNNER_TEMP/llm-bench.log"; exit 1; }
           grep -q 'Run quick test' "$RUNNER_TEMP/dashboard.html"
           curl -fsS http://127.0.0.1:18824/api/presets | grep -q 'Image understanding'
+          curl -fsS http://127.0.0.1:18824/api/guide > "$RUNNER_TEMP/guide.json"
+          python - "$RUNNER_TEMP/guide.json" <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+
+          guide = json.loads(Path(sys.argv[1]).read_text())
+          hardware = guide["hardware"]
+          assert hardware["memory_kind"] == "unified"
+          assert hardware["cpu"] and hardware["ram_total_bytes"] > 0
+          assert guide["models"][0]["budget_bytes"] > 0
+          PY
           curl -fsS http://127.0.0.1:18824/vision-chart.png > "$RUNNER_TEMP/chart.png"
           file "$RUNNER_TEMP/chart.png" | grep -q 'PNG image data'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
