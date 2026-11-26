@@ -3,7 +3,7 @@
 from statistics import median
 from typing import Any
 
-from bench_presets import ANSWER, COLD, PRESETS
+from bench_presets import COLD, DEEP, PRESETS, VISION
 
 SCHEMA_VERSION = 1
 NS_PER_SECOND = 1_000_000_000
@@ -80,6 +80,11 @@ def summarize(run: dict) -> dict:
         raise ValueError("Unsupported benchmark preset")
     minimum = run["preset"]["minimum_decode_tokens"]
     first_phase = "cold" if preset_id == COLD else "warmup"
+    if preset_id == VISION:
+        hashes = {trial.get("image_sha256") for trial in run["trials"]
+                  if trial["status"] == "complete"}
+        if len(hashes) > 1 or None in hashes:
+            raise ValueError("Image trials disagree on the input image")
     for index, trial in enumerate(run["trials"]):
         if trial["index"] != index or trial["phase"] != ("measure" if index else first_phase):
             raise ValueError("Trial order or phase disagrees with the preset")
@@ -175,7 +180,7 @@ def render(run: dict, *, summary: dict | None = None) -> str:
     preset = run["preset"]
     model = run["model"]
     thinking = "model-default thinking"
-    if preset["id"] in (ANSWER, COLD) and preset.get("think_requested") is not None:
+    if preset.get("think_requested") is not None:
         requested = preset["think_requested"]
         setting = "off" if requested is False else requested
         thinking = f"requested thinking {setting}"
@@ -197,6 +202,9 @@ def render(run: dict, *, summary: dict | None = None) -> str:
         lines.append("- Checkpoint saved during the run. Only recorded trials are included.")
     if run.get("error"):
         lines.append(f"- Error: {display(run['error'])}")
+    if preset["id"] == VISION and run["trials"]:
+        lines.append(f"- Input image SHA-256: {display(run['trials'][0].get('image_sha256'))}")
+        lines.append("- Image descriptions are not scored for accuracy.")
     configuration = model.get("configuration_sha256")
     if configuration is not None:
         fields = ", ".join(sorted(configuration)) or "none exposed"
@@ -240,6 +248,9 @@ def render(run: dict, *, summary: dict | None = None) -> str:
         for key, label in STARTUP_METRICS.items():
             lines.append(f"- {label}: {display(summary['startup'][key])}")
         lines.extend(["", "## Warm trial statistics"])
+    workload = {DEEP: "Longer route-planning text", VISION: "Fixed chart and questions"}.get(
+        preset["id"], "Short text",
+    )
     lines.extend([
         "", "| Metric | Median | Min | Max | Samples |", "| --- | ---: | ---: | ---: | ---: |",
     ])
@@ -270,7 +281,7 @@ def render(run: dict, *, summary: dict | None = None) -> str:
                  "Warm trials use different prompts and require prior Ollama residency.")
     lines.extend([
         "", "## Reading the results", "",
-        f"- One short text workload with a {phase_note} excluded from aggregates. Decode uses "
+        f"- {workload} workload with a {phase_note} excluded from aggregates. Decode uses "
         f"Ollama's output token count and requires at least {preset['minimum_decode_tokens']} "
         "output tokens. Thinking may contribute to that count.",
         "- Prefill uses uncached prompt tokens and requires a reported cache counter. "

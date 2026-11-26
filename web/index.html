@@ -19,21 +19,6 @@
       <h1>Benchmark your local model</h1>
       <p>See how fast it starts responding, how quickly it generates text, and where it runs.</p>
     </div>
-    <section class="results hardware" aria-labelledby="hardware-title">
-      <div class="result-header">
-        <div><h2 id="hardware-title">This PC</h2><p id="hardware-status" class="hint" role="status">Reading hardware…</p></div>
-        <button type="button" class="quiet" id="refresh-hardware">Refresh hardware</button>
-      </div>
-      <dl id="hardware-facts" class="hardware-facts"></dl>
-      <details class="method" id="model-guide">
-        <summary>Find a model to download</summary>
-        <p class="hint" id="guide-method"></p>
-        <p class="hint">GPU capacity is not free VRAM. Shared memory uses system RAM. Actual fit depends on the runtime, context, drivers, and other apps.</p>
-        <div class="catalog" id="catalog"></div>
-        <p id="guide-download-status" class="hint" role="status" hidden></p>
-        <p class="hint">Explore <a href="https://ollama.com/search" rel="noreferrer">Ollama models</a> or <a href="https://huggingface.co/models?library=gguf&amp;sort=downloads" rel="noreferrer">GGUF repos by Hugging Face downloads (last 30 days)</a>. Use download counts to discover models. Check the exact weight file, license, and memory fit before installing.</p>
-      </details>
-    </section>
     <div class="workspace">
       <section class="setup" aria-labelledby="setup-title">
         <h2 id="setup-title">New benchmark</h2>
@@ -54,14 +39,20 @@
           <p id="download-status" class="hint" role="status" hidden></p>
           <progress id="download-progress" max="100" aria-label="Current download layer" hidden></progress>
           <div class="preset">
-            <label for="preset">Benchmark preset</label>
-            <select id="preset" disabled></select>
-            <span id="preset-summary">Loading presets…</span>
+            <label for="preset">Test type</label>
+            <select id="preset" aria-describedby="preset-description" disabled></select>
+            <span id="preset-summary"></span>
             <span id="preset-description"></span>
           </div>
+          <figure id="vision-preview" class="vision-preview" hidden>
+            <img src="/vision-chart.png" width="320" height="200"
+                 alt="Sample chart with three bars. Orange is tallest and green is shortest.">
+            <figcaption>The model describes this chart. The test measures speed and response time.</figcaption>
+          </figure>
           <button class="primary" id="run" disabled><span id="run-label">Run benchmark</span> <span aria-hidden="true">→</span></button>
           <button type="button" class="secondary stop" id="stop" hidden>Stop after current trial</button>
           <p id="action-status" class="hint action-status" role="status"></p>
+          <p class="hint browse-models"><a id="browse-models" href="#model-guide">Browse models and check memory fit</a></p>
         </form>
       </section>
       <section class="results" aria-labelledby="results-title">
@@ -76,7 +67,7 @@
         <div id="details" hidden>
           <div class="model-summary">
             <h3 id="model-name"></h3>
-            <p id="configuration" class="hint"></p>
+            <p id="placement" class="hint"></p>
             <p id="answer-count" class="answer-count"></p>
           </div>
           <section id="startup-result" class="model-summary" aria-labelledby="startup-title" hidden>
@@ -87,20 +78,32 @@
           <dl id="metrics" class="metrics" aria-label="Median per measured trial"></dl>
           <p id="notes" class="hint notes" hidden></p>
           <details class="method" id="trial-detail" hidden>
-            <summary>Trial timings</summary>
+            <summary>Trial timings and test settings</summary>
+            <p id="configuration" class="hint"></p>
             <div class="table-scroll" tabindex="0" role="region" aria-label="Trial timing table">
               <table>
-                <thead><tr><th scope="col">Trial</th><th scope="col">Load</th><th scope="col">Prompt</th><th scope="col">Decode</th><th scope="col">Total</th></tr></thead>
+                <thead><tr>
+                  <th scope="col">Trial</th>
+                  <th scope="col" title="Time Ollama spent preparing the model">Load</th>
+                  <th scope="col" title="Time Ollama spent processing input">Read input</th>
+                  <th scope="col" title="Time Ollama spent generating output">Generate</th>
+                  <th scope="col" title="Time from sending the request to its final response">Total</th>
+                </tr></thead>
                 <tbody id="trial-rows"></tbody>
               </table>
             </div>
-            <p class="hint">Ollama reports the first three timings. Total is measured by the app.</p>
+            <p class="hint">Bars share one time scale. Total is measured separately by the app and includes waiting.</p>
           </details>
           <details class="method">
             <summary>How to read these metrics</summary>
-            <p>This test measures performance on one short text workload. Match the model, runtime settings, and test conditions when comparing runs.</p>
+            <ol class="timing-flow" aria-label="What happens during each request">
+              <li><strong>Load</strong><span>Prepare the model if needed</span></li>
+              <li><strong>Read input</strong><span>Process the prompt or image</span></li>
+              <li><strong>Generate</strong><span>Produce the reply</span></li>
+            </ol>
+            <p><strong>First visible text</strong> measures the wait until the answer starts. <strong>Total response time</strong> measures the whole request.</p>
             <p>Each value is the median of the trials with a valid measurement. Higher is faster for tokens per second. Lower is faster for time.</p>
-            <p>Decode can include thinking tokens. Trials under 128 output tokens are excluded from decode speed. Prompt processing speed requires Ollama to report cached input tokens.</p>
+            <p>Generation speed can include thinking. Very short outputs are excluded from generation speed. Prompt processing speed requires Ollama to report cached input tokens.</p>
           </details>
         </div>
       </section>
@@ -111,7 +114,9 @@
         <button type="button" class="quiet" id="refresh-history">Refresh history</button>
       </div>
       <p id="history-status" class="hint notes" role="status">Loading saved runs…</p>
+      <div id="single-run" class="hint notes" hidden></div>
       <div id="comparison" hidden>
+        <p class="hint notes">Pick an earlier result as Run A and what you want to check against it as Run B. Compare the same test to see what changed.</p>
         <div class="run-pickers">
           <label>Run A<select id="run-a"></select></label>
           <label>Run B<select id="run-b"></select></label>
@@ -124,6 +129,26 @@
           </table>
         </div>
       </div>
+    </section>
+    <section class="results hardware" aria-labelledby="hardware-title">
+      <div class="result-header">
+        <div><h2 id="hardware-title">This PC</h2><p id="hardware-status" class="hint" role="status">Reading hardware…</p></div>
+        <button type="button" class="quiet" id="refresh-hardware">Refresh hardware</button>
+      </div>
+      <dl id="hardware-facts" class="hardware-facts"></dl>
+      <details class="method" id="model-guide">
+        <summary>Find a model to download</summary>
+        <p>Choose by task and estimated memory. Picks come from public model catalogs.</p>
+        <p class="hint"><a href="https://ollama.com/search" rel="noreferrer">Browse popular Ollama models</a> · <a href="https://huggingface.co/models?library=gguf&amp;sort=downloads" rel="noreferrer">Hugging Face downloads in the last 30 days</a></p>
+        <label class="catalog-filter">Filter by task<select id="catalog-task"><option value="">All tasks</option></select></label>
+        <div class="catalog" id="catalog"></div>
+        <p id="guide-download-status" class="hint" role="status" hidden></p>
+        <details class="method">
+          <summary>How we estimate fit and count popularity</summary>
+          <p class="hint" id="guide-method"></p>
+          <p class="hint">Ollama counts are snapshots for whole model families. Download counts show activity on each site and do not measure quality.</p>
+        </details>
+      </details>
     </section>
   </main>
 </body>

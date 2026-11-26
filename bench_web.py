@@ -27,6 +27,7 @@ STATIC = {
     "/": ("index.html", "text/html"),
     "/app.js": ("app.js", "text/javascript"),
     "/style.css": ("style.css", "text/css"),
+    "/vision-chart.png": ("vision-chart.png", "image/png"),
 }
 REPORTS = {"result.json": "application/json", "summary.md": "text/markdown"}
 RUN_ID = re.compile(r"[a-f0-9]{32}")

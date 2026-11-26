@@ -2,7 +2,7 @@
 
 **How fast does an AI model run on your computer?** LLM Bench gives it a short writing task and shows how quickly it responds.
 
-**[Download for Windows x64](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.1/llm-bench-windows-x64.zip)** · [Release notes](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.1)
+**[Download for Windows x64](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.2/llm-bench-windows-x64.zip)** · [Mac source preview](BENCHMARK-GUIDE.md#macos-source-preview) · [Release notes](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.2)
 
 ## Try it in three steps
 

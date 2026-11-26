@@ -7,7 +7,7 @@ const stopButton = byId("stop");
 const download = byId("download");
 const presetPicker = byId("preset");
 const metrics = [
-  ["decode_tps", "Generation speed", "tok/s", "Tokens produced per second."],
+  ["decode_tps", "Generation speed", "tok/s", "How fast the model generates text."],
   ["first_text_ms", "First visible text", "ms", "Wait before the answer appears."],
   ["wall_ms", "Total response time", "ms", "From request to finished response."],
   ["prefill_tps", "Prompt processing", "tok/s", "How fast the model reads uncached input."],
@@ -41,7 +41,7 @@ function showConnection(state, label) {
 function updateControls() {
   const busy = running || starting || downloading || startingDownload;
   model.disabled = busy || model.options.length < 2;
-  presetPicker.disabled = busy || !presets.length;
+  presetPicker.disabled = model.disabled || !presets.length;
   runButton.disabled = model.disabled || !model.value || !presetPicker.value;
   download.disabled = busy;
   for (const button of byId("catalog").querySelectorAll("button")) {
@@ -69,13 +69,16 @@ function describePreset() {
   if (!preset) return;
   const startup = preset.id === "cold-v1";
   const first = startup ? "1 startup request" : "1 warm-up";
-  byId("preset-summary").textContent = `${first} · ${preset.repetitions} measured trials · ` +
-    `${format.format(preset.options.num_ctx)} context · ${preset.options.num_predict} output tokens max`;
-  byId("preset-description").textContent = startup
-    ? "Requires Ollama to have no models loaded. The app checks before measuring."
-    : preset.thinking === "prefer-off"
-    ? "More space for a visible reply. Requests less thinking when supported."
-    : "Quick generation-speed check with model-default thinking.";
+  byId("preset-summary").textContent = `${first} · ${preset.repetitions} measured trials`;
+  const descriptions = {
+    "short-v1": "Start here to measure response time and generation speed.",
+    "deep-v1": "A longer prompt and reply across more trials. Tests sustained model performance.",
+    "vision-v1": "Requires a model that accepts images. Try Qwen3.5 0.8B from the model guide.",
+    "answer-v1": "Gives the model more room to show an answer.",
+    "cold-v1": "Compares the first request with later requests. Wait for Ollama to unload its models first.",
+  };
+  byId("preset-description").textContent = descriptions[preset.id];
+  byId("vision-preview").hidden = preset.id !== "vision-v1";
 }
 
 async function loadPresets() {
@@ -84,6 +87,7 @@ async function loadPresets() {
     presetPicker.replaceChildren(...presets.map((preset) => new Option(preset.label, preset.id)));
     describePreset();
     updateControls();
+    if (savedRuns.length > 1) showComparison();
   } catch (error) {
     byId("preset-summary").textContent = error.message;
   }
@@ -127,6 +131,7 @@ async function refreshModels(selectTag = null) {
     model.replaceChildren(new Option("Choose a model", ""),
       ...models.map((name) => new Option(name, name)));
     if (models.includes(previous)) model.value = previous;
+    else if (models.length === 1) model.value = models[0];
     const hasStarter = models.includes(starter) || Object.hasOwn(catalogInstalled, starter);
     byId("starter").hidden = hasStarter;
     const setup = byId("setup-help");
@@ -136,7 +141,7 @@ async function refreshModels(selectTag = null) {
     setup.hidden = !models.length || hasStarter;
     if (recovering) setup.open = false;
     byId("starter-info").textContent = `${starter} · about 398 MB`;
-    status.textContent = models.length ? "" : "No local text models found.";
+    status.textContent = models.length ? "" : "Download the starter model to run your first test.";
     showConnection("online", "Ollama connected");
   } catch (error) {
     if (number !== modelRefresh) return;
@@ -212,8 +217,15 @@ async function refreshGuide() {
       `Estimated memory at ${format.format(context)} context tokens is download size plus the larger of 1 GiB and 25%. ` +
       "GPU checks use dedicated capacity on one adapter. Ollama may still use the GPU " +
       "when this estimate exceeds its capacity. Free VRAM and Ollama compatibility are unverified.";
+    const taskFilter = byId("catalog-task");
+    const currentTask = taskFilter.value;
+    const tasks = [...new Set(models.map((entry) => entry.task))];
+    taskFilter.replaceChildren(new Option("All tasks", ""), ...tasks.map((name) => new Option(name, name)));
+    taskFilter.value = tasks.includes(currentTask) ? currentTask : "";
     byId("catalog").replaceChildren(...models.map((entry) => {
       const article = document.createElement("article");
+      article.dataset.task = entry.task;
+      article.hidden = Boolean(taskFilter.value && entry.task !== taskFilter.value);
       const title = document.createElement("h3");
       title.textContent = entry.name;
       const links = document.createElement("p");
@@ -229,6 +241,9 @@ async function refreshGuide() {
       links.append(source, " · ", publisher);
       const task = document.createElement("p");
       task.textContent = `${entry.task} · ${format.format(entry.download_bytes / 1e9)} GB download`;
+      const popularity = document.createElement("p");
+      popularity.className = "hint";
+      popularity.textContent = `${entry.family_pulls} Ollama family pulls`;
       const fit = document.createElement("p");
       fit.textContent = `${entry.fit} · ${gib(entry.screening_bytes)} estimated memory`;
       const ramFit = document.createElement("p");
@@ -249,7 +264,7 @@ async function refreshGuide() {
       pull.dataset.model = entry.tag;
       pull.dataset.checkedDigest = entry.checked_digest;
       pull.addEventListener("click", () => downloadModel(entry.tag));
-      article.append(title, task, fit, ramFit, links, revision, pull);
+      article.append(title, task, fit, ramFit, popularity, links, revision, pull);
       return article;
     }));
     updateControls();
@@ -264,7 +279,6 @@ function showRun({running: active, stopping: stopPending, result, error, exports
   const key = JSON.stringify([active, stopPending, result, error, exports, pull]);
   if (key === rendered) return;
   rendered = key;
-  const wasRunning = running;
   running = active;
   stopping = stopPending;
   showPull(pull);
@@ -280,10 +294,10 @@ function showRun({running: active, stopping: stopPending, result, error, exports
   progress.max = planned;
   progress.value = attempted;
   if (active) {
-    status.textContent = result?.trials.length
-      ? `Running · ${attempted} of ${planned} measured trials attempted`
-      : cold ? "Checking residency and measuring startup…" : "Starting model and running warm-up…";
-    actionStatus(stopping ? "Finishing the current trial before stopping." : status.textContent);
+    status.textContent = stopping ? "Finishing the current trial before stopping."
+      : result?.trials.length ? `Running · ${attempted} of ${planned} measured trials attempted`
+      : cold ? "Checking loaded models and measuring startup…" : "Starting model and running warm-up…";
+    actionStatus("");
   } else if (error) {
     status.textContent = error;
   } else if (result) {
@@ -293,10 +307,9 @@ function showRun({running: active, stopping: stopPending, result, error, exports
     status.textContent = [label, `${summary.completed} of ${planned} trials completed`,
       result.error, failure === result.error ? null : failure].filter(Boolean).join(" · ");
   } else {
-    status.textContent = "Run a benchmark to see speed, latency and placement.";
+    status.textContent = "Your measurements will appear here after the first trial.";
   }
-  if (!active && wasRunning) actionStatus(status.textContent, Boolean(error || result?.error));
-  byId("details").hidden = !result;
+  byId("details").hidden = !result || (active && !attempted && !(cold && result.trials.length));
   byId("exports").hidden = !result || !exports.length;
   if (!result) return;
   if (!active && result.run_id !== lastSavedRun) {
@@ -306,14 +319,18 @@ function showRun({running: active, stopping: stopPending, result, error, exports
 
   const context = summary.observed_contexts.map((value) => format.format(value)).join(" / ");
   const placements = summary.placement.filter((value) => value !== "unknown")
-    .map((value) => value === "mixed" ? "CPU + GPU" : value);
+    .map((value) => ({GPU: "graphics card (GPU)", CPU: "CPU", mixed: "CPU + graphics card"})[value]);
   byId("model-name").textContent = result.model.name;
+  byId("placement").textContent = placements.length
+    ? `Ran on ${placements.join(" / ")}` : "Ollama did not report where the model ran.";
   const requestMode = result.preset.think_requested;
   const thinking = requestMode === false ? "Thinking off requested"
     : typeof requestMode === "string" ? `Thinking ${requestMode} requested` : "Model-default thinking";
+  const requestedContext = format.format(result.preset.options.num_ctx);
   byId("configuration").textContent = [result.model.quantization, result.preset.id, thinking,
-    placements.length ? `Ran on ${placements.join(" / ")}` : "Placement unreported",
-    context ? `${context} context tokens` : "Context unreported",
+    context === requestedContext ? `${context} context tokens`
+      : `Context: ${requestedContext} requested, ${context || "unreported"} observed`,
+    `${format.format(result.preset.options.num_predict)} output token limit`,
     result.ollama_version && `Ollama ${result.ollama_version}`,
   ].filter(Boolean).join(" · ");
   byId("answer-count").textContent = summary.completed
@@ -328,11 +345,24 @@ function showRun({running: active, stopping: stopPending, result, error, exports
       `First visible text ${fmt(startup.first_text_ms)} · Total ${fmt(startup.wall_ms)}`;
   }
   byId("trial-detail").hidden = !result.trials.length;
-  const timingRows = result.trials.map((trial) => [
+  const timings = result.trials.map((trial) => [
+    trial.ollama.load_duration, trial.ollama.prompt_eval_duration,
+    trial.ollama.eval_duration, trial.client.elapsed_ns,
+  ]);
+  const timingMax = Math.max(1, ...timings.flat().filter(Number.isFinite));
+  const timingRows = result.trials.map((trial, index) => [
     trial.phase === "cold" ? "Startup" : trial.phase === "warmup" ? "Warm-up" : `Trial ${trial.index}`,
-    ...[trial.ollama.load_duration, trial.ollama.prompt_eval_duration,
-      trial.ollama.eval_duration, trial.client.elapsed_ns].map((value) =>
-      Number.isFinite(value) ? `${format.format(value / 1e6)} ms` : "Unavailable"),
+    ...timings[index].map((value) => {
+      if (!Number.isFinite(value)) return "Unavailable";
+      const duration = document.createElement("div");
+      duration.className = "timing-cell";
+      const bar = document.createElement("meter");
+      bar.max = timingMax;
+      bar.value = value;
+      bar.setAttribute("aria-hidden", "true");
+      duration.append(`${format.format(value / 1e6)} ms`, bar);
+      return duration;
+    }),
   ]);
   setRows("trial-rows", timingRows);
   const tiles = metrics.map(([key, label, unit, explanation]) => {
@@ -364,6 +394,7 @@ function showRun({running: active, stopping: stopPending, result, error, exports
     tile.append(detail, range);
     return tile;
   });
+  byId("metrics").hidden = !summary.completed;
   byId("metrics").replaceChildren(...tiles);
   const notes = [];
   if (result.status === "running" && !active) notes.push("Recovered trials saved before interruption.");
@@ -402,7 +433,7 @@ function setRows(id, rows) {
     const row = document.createElement("tr");
     const heading = document.createElement("th");
     heading.scope = "row";
-    heading.textContent = label;
+    heading.append(label);
     row.append(heading);
     for (const value of values) {
       const cell = document.createElement("td");
@@ -425,6 +456,18 @@ function historyLinks(run) {
     links.append(link);
   }
   return links;
+}
+
+function metricHelp(label, explanation) {
+  const info = document.createElement("details");
+  info.className = "metric-help";
+  const toggle = document.createElement("summary");
+  toggle.textContent = label;
+  toggle.title = explanation;
+  const text = document.createElement("p");
+  text.textContent = explanation;
+  info.append(toggle, text);
+  return info;
 }
 
 function showComparison() {
@@ -463,7 +506,8 @@ function showComparison() {
   note.textContent = notes.join(" ");
   note.hidden = !note.textContent;
   const rows = [
-    ["Preset", ...selected.map((run) => run?.preset.id || "Unavailable")],
+    ["Test type", ...selected.map((run) =>
+      presets.find((preset) => preset.id === run?.preset.id)?.label || run?.preset.id || "Unavailable")],
     ["Ollama version", ...selected.map((run) => run?.ollama_version || "Unavailable")],
     ["Observed context", ...selected.map((run) => run?.summary.observed_contexts.join(" / ") || "Unavailable")],
     ["Reported prompt-cache hits", ...selected.map((run) => run?.prompt_cache?.reported_trials
@@ -477,10 +521,13 @@ function showComparison() {
     })]] : []),
     ["Visible answer", ...selected.map((run) => run?.summary.completed
       ? `${run.summary.metrics.first_text_ms.n} of ${run.summary.completed} trials` : "Unavailable")],
-    ...metrics.map(([key, label, unit]) => [label, ...selected.map((run) => {
-      const stat = run?.summary.metrics[key];
-      return stat?.n ? `${format.format(stat.median)} ${unit} (${stat.n})` : "Unavailable";
-    })]),
+    ...metrics.map(([key, label, unit, explanation]) => [
+      metricHelp(label, `${explanation} ${unit === "ms" ? "Lower is faster." : "Higher is faster."}`),
+      ...selected.map((run) => {
+        const stat = run?.summary.metrics[key];
+        return stat?.n ? `${format.format(stat.median)} ${unit} (${stat.n})` : "Unavailable";
+      }),
+    ]),
     ["Placement", ...selected.map((run) => run?.summary.placement.join(" / ") || "Unavailable")],
     ["Reports", ...selected.map(historyLinks)],
   ];
@@ -509,10 +556,18 @@ async function refreshHistory() {
       select.value = savedRuns.some((run) => run.run_id === previous)
         ? previous : savedRuns[index]?.run_id ?? "";
     }
-    byId("comparison").hidden = !savedRuns.length;
-    status.textContent = savedRuns.length ? "Numbers in parentheses are valid trial counts."
+    const single = byId("single-run");
+    single.hidden = savedRuns.length !== 1;
+    if (!single.hidden) {
+      const name = document.createElement("p");
+      name.textContent = savedRuns[0].model.name;
+      single.replaceChildren(name, historyLinks(savedRuns[0]));
+    }
+    byId("comparison").hidden = savedRuns.length < 2;
+    status.textContent = savedRuns.length > 1 ? "Numbers in parentheses are valid trial counts."
+      : savedRuns.length ? "Run another test to compare results."
       : "Finish a benchmark to see it here.";
-    if (savedRuns.length) showComparison();
+    if (savedRuns.length > 1) showComparison();
   } catch (error) {
     if (number === historyRefresh) status.textContent = error.message;
   } finally {
@@ -534,6 +589,12 @@ async function refreshRun() {
 }
 
 byId("refresh").addEventListener("click", () => refreshModels());
+byId("browse-models").addEventListener("click", (event) => {
+  event.preventDefault();
+  const guide = byId("model-guide");
+  guide.open = true;
+  guide.querySelector("summary").focus();
+});
 byId("refresh-history").addEventListener("click", refreshHistory);
 byId("run-a").addEventListener("change", showComparison);
 byId("run-b").addEventListener("change", showComparison);
@@ -577,6 +638,10 @@ async function downloadModel(tag) {
 }
 download.addEventListener("click", () => downloadModel(starter));
 byId("refresh-hardware").addEventListener("click", refreshGuide);
+byId("catalog-task").addEventListener("change", (event) => {
+  const task = event.target.value;
+  for (const card of byId("catalog").children) card.hidden = Boolean(task && card.dataset.task !== task);
+});
 byId("run-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (runButton.disabled) return;

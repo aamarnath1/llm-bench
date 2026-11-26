@@ -1,6 +1,7 @@
 """Run or replay the short local Ollama performance benchmark."""
 
 import argparse
+from base64 import b64encode
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -17,12 +18,13 @@ import time
 from uuid import uuid4
 
 from bench_hardware import read_hardware
-from bench_presets import COLD, PRESETS, SHORT, thinking_request
+from bench_presets import COLD, DEEP, PRESETS, SHORT, VISION, thinking_request
 from bench_report import FIELDS, SCHEMA_VERSION, has_generation_counters, render, summarize
 
 
 TOPICS = ("Willow Marsh", "Granite Ridge", "Cedar Cove", "Silver Dunes", "Fern Hollow",
-          "Juniper Basin")
+          "Juniper Basin", "Maple Reach", "Pine Bluff", "Lark Meadow")
+VISION_CHART = Path(__file__).with_name("web") / "vision-chart.png"
 LOG = logging.getLogger(__name__)
 
 
@@ -144,6 +146,26 @@ def run_trial(port: int, model: dict, index: int, preset: dict) -> dict:
         "three walking routes, seasonal wildlife, and what visitors should bring. Use full "
         "paragraphs and aim for about 400 words. Begin with the guide itself."
     )
+    image = None
+    if preset["id"] == DEEP:
+        notes = "\n".join(
+            f"{topic} route {route}: {route + section} km, "
+            f"{35 + route * 20 + section * 8} minutes, "
+            f"{('woodland', 'meadow', 'riverbank')[route % 3]} terrain."
+            for section, topic in enumerate(TOPICS) for route in range(1, 7)
+        )
+        prompt = (
+            f"{TOPICS[index]}\n\nUse these fictional route records to write a detailed trip plan. "
+            f"Choose routes for three groups with different walking speeds, explain the tradeoffs, "
+            f"and summarize the terrain and timing. Aim for 500 words.\n\n{notes}"
+        )
+    elif preset["id"] == VISION:
+        prompt = (
+            f"{TOPICS[index]} exhibit. Describe the chart in the image. Name the colors in order "
+            "from left to right, identify the tallest and shortest bars, and explain how their "
+            "heights compare. Use complete sentences and only information visible in the image."
+        )
+        image = VISION_CHART.read_bytes()
     options = dict(preset["options"])
     if phase == "warmup":
         options["num_predict"] = preset["warmup_num_predict"]
@@ -152,6 +174,9 @@ def run_trial(port: int, model: dict, index: int, preset: dict) -> dict:
              "prompt_sha256": sha256(prompt.encode()).hexdigest(), "ollama": {}, "residency": {}}
     body = {"model": model["name"], "prompt": prompt, "stream": True,
             "keep_alive": preset["keep_alive"], "options": options}
+    if image is not None:
+        body["images"] = [b64encode(image).decode("ascii")]
+        trial["image_sha256"] = sha256(image).hexdigest()
     if preset.get("think_requested") is not None:
         body["think"] = preset["think_requested"]
     started = None
@@ -246,6 +271,8 @@ def benchmark(
             run["host_hardware"] = read_hardware()
             run["ollama_version"] = metadata(port, "/api/version").get("version")
             run["model"] = local_model(port, name)
+            if preset_id == VISION and "vision" not in (run["model"]["capabilities"] or []):
+                raise BenchError("Choose a model that Ollama lists as supporting images.")
             if preset["thinking"] == "prefer-off":
                 preset["think_requested"] = thinking_request(run["model"])
             for index in range(preset["repetitions"] + 1):

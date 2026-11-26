@@ -1,5 +1,7 @@
 """Exercise streamed measurements and report replay without a GPU or Ollama."""
 
+from base64 import b64decode
+from hashlib import sha256
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from contextlib import nullcontext
@@ -14,7 +16,7 @@ import unittest
 from unittest.mock import patch
 
 from bench_report import prompt_cache_evidence, summarize, trial_metrics
-from bench_presets import ANSWER, COLD, PRESETS, SHORT, thinking_request
+from bench_presets import ANSWER, COLD, DEEP, PRESETS, SHORT, VISION, thinking_request
 from bench_web import BenchServer
 from llm_bench import local_job, run_trial
 
@@ -58,6 +60,25 @@ class ReportTests(unittest.TestCase):
         for invalid in (None, 200, 201, -1, True):
             trial["ollama"]["prompt_eval_cached_count"] = invalid
             self.assertIsNone(trial_metrics(trial, 128)["prefill_tps"])
+
+    def test_new_presets_send_distinct_inputs_and_record_image_provenance(self) -> None:
+        frames = [b'{"response":"Chart description."}',
+                  b'{"done":true,"eval_count":32,"eval_duration":1000000}']
+        model = {"name": "test", "digest": "fixture"}
+        with patch("llm_bench.ollama_request", return_value=nullcontext(frames)) as request:
+            with patch("llm_bench.observe_residency", return_value={}):
+                for index in range(PRESETS[DEEP]["repetitions"] + 1):
+                    run_trial(11434, model, index, PRESETS[DEEP])
+                prompts = [call.args[2]["prompt"] for call in request.call_args_list]
+                self.assertEqual(len(set(prompts)), 9)
+                self.assertGreater(len(prompts[0]), 2000)
+                self.assertEqual(request.call_args.args[2]["options"]["num_ctx"], 4096)
+                trial = run_trial(11434, model, 1, PRESETS[VISION])
+                image, = request.call_args.args[2]["images"]
+                raw = b64decode(image, validate=True)
+                self.assertTrue(raw.startswith(b"\x89PNG\r\n\x1a\n"))
+                self.assertEqual(trial["image_sha256"], sha256(raw).hexdigest())
+                self.assertEqual(trial["status"], "complete")
 
     def test_cold_requires_residency_and_keeps_startup_out_of_warm_medians(self) -> None:
         preset = PRESETS[COLD]

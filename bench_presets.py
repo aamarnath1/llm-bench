@@ -3,11 +3,23 @@
 SHORT = "short-v1"
 ANSWER = "answer-v1"
 COLD = "cold-v1"
+DEEP = "deep-v1"
+VISION = "vision-v1"
 PRESETS = {
     SHORT: {
         "id": SHORT, "repetitions": 5, "minimum_decode_tokens": 128,
         "warmup_num_predict": 32, "keep_alive": "5m", "thinking": "model-default",
         "options": {"num_ctx": 2048, "num_predict": 256, "temperature": 0, "seed": 42},
+    },
+    DEEP: {
+        "id": DEEP, "repetitions": 8, "minimum_decode_tokens": 128,
+        "warmup_num_predict": 32, "keep_alive": "5m", "thinking": "prefer-off",
+        "options": {"num_ctx": 4096, "num_predict": 768, "temperature": 0, "seed": 42},
+    },
+    VISION: {
+        "id": VISION, "repetitions": 5, "minimum_decode_tokens": 16,
+        "warmup_num_predict": 32, "keep_alive": "5m", "thinking": "prefer-off",
+        "options": {"num_ctx": 4096, "num_predict": 320, "temperature": 0, "seed": 42},
     },
     ANSWER: {
         "id": ANSWER, "repetitions": 5, "minimum_decode_tokens": 128,
@@ -20,7 +32,10 @@ PRESETS = {
         "options": {"num_ctx": 2048, "num_predict": 256, "temperature": 0, "seed": 42},
     },
 }
-LABELS = {SHORT: "Short text test", ANSWER: "Answer responsiveness", COLD: "Startup vs warm"}
+LABELS = {
+    SHORT: "Short text test", DEEP: "Deep text test", VISION: "Image understanding",
+    ANSWER: "Answer responsiveness", COLD: "Startup vs warm",
+}
 
 
 def thinking_request(model: dict) -> bool | str | None:

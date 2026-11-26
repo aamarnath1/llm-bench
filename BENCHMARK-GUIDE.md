@@ -46,11 +46,14 @@ require no model downloads.
 
 ### macOS source preview
 
-The portable download is Windows x64. macOS is a source preview with automated fixture
-tests on Apple Silicon. Install [Ollama for macOS](https://docs.ollama.com/macos), start it,
-and run `python3 bench_web.py` from the extracted source with Python 3.10 or newer. Reports
-are written under `results/short-v1`. The hardware guide currently reads Windows hardware.
-Native Mac packaging and live Apple Silicon inference still need verification.
+1. Download and extract the [beta source ZIP](https://github.com/aamarnath1/llm-bench/archive/refs/tags/v0.1.0-beta.2.zip).
+2. Install and open [Ollama for macOS](https://docs.ollama.com/macos).
+3. Open Terminal in the extracted folder, run `python3 bench_web.py` with Python 3.10 or
+   newer, and open [127.0.0.1:8765](http://127.0.0.1:8765). Keep Terminal open during the test.
+
+Reports are saved in `results/short-v1`. The hardware guide currently reads Windows hardware.
+The Mac source preview is covered by automated tests on Apple Silicon. A live Ollama run on
+a Mac and native packaging still need verification.
 
 ### Run history
 
@@ -87,7 +90,8 @@ for license and runtime requirements, and verify placement with a real run.
 
 Each card links to the exact Ollama package and the original publisher's model card. The
 publisher card describes the model family, and the package page identifies the downloadable
-variant. The catalog is an unranked selection by task and resource envelope. [Hugging Face's 30-day
+variant. The catalog is an unranked selection by task and resource envelope. Cards include a
+dated snapshot of Ollama pulls for the full model family. [Hugging Face's 30-day
 downloads](https://huggingface.co/models?library=gguf&sort=downloads) measure activity on its Hub.
 The [Ollama catalog](https://ollama.com/search) is a separate discovery source. Popularity does
 not measure answer quality, hardware fit, or compatibility. Catalog browsing and inventory work
@@ -177,6 +181,18 @@ flowchart LR
 
 ## What the preset measures
 
+**Deep text test** (`deep-v1`) reads a fixed fictional route dataset and generates a longer
+reply across eight measured trials. It requests a 4,096-token context and 768 output tokens.
+It requests less thinking when the model exposes compatible controls. The test exercises
+sustained inference for one model. It does not measure power, temperatures,
+disk throughput, or general system stability.
+
+**Image understanding** (`vision-v1`) sends a bundled chart and a short question to a
+local model that Ollama reports supports images. It requests a 4,096-token context, runs
+five measured trials, and records the chart hash for replay. Generation speed requires at
+least 16 output tokens. This measures response performance. It does not score descriptions
+for accuracy. Prompt timings can include work caused by image input.
+
 `short-v1` runs one warm-up and five sequential visitor-guide prompts. It requests a 2,048-token
 context, a 256-token generation cap, temperature zero and a fixed seed. Each prompt starts with
 a different reserve name to reduce prefix-cache reuse. Ollama still applies the installed model's
@@ -217,7 +233,8 @@ load, first-visible-text, and total times. The warm medians exclude that request
 caches can still be warm, and other clients can change residency after an observation. Use a quiet
 Ollama instance for comparisons.
 
-This is a short English text-generation performance test. A model's tokenizer, template, thinking
+The presets use fixed English prompts, with an image added for the image test. A model's
+tokenizer, template, thinking
 policy, output length, and residency can change the result. For a hardware comparison, keep the
 model digest, Ollama version, server settings, preset, and workload conditions aligned. The five
 trials describe one run's spread.
