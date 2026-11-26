@@ -24,5 +24,9 @@ python3 -m PyInstaller --noconfirm --onedir --windowed --target-arch arm64 \
 
 app="$scratch/dist/LLM Bench.app"
 codesign --verify --deep --strict "$app"
-ditto -c -k --sequesterRsrc --keepParent "$app" "$archive"
+package="$scratch/LLM Bench"
+mkdir "$package"
+mv "$app" "$package/"
+cp "$project/README.md" "$package/"
+ditto -c -k --sequesterRsrc --keepParent "$package" "$archive"
 (cd "$destination" && shasum -a 256 "$(basename "$archive")" > "$(basename "$archive").sha256")

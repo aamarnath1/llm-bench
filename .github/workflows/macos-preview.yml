@@ -26,7 +26,9 @@ jobs:
         run: |
           set -euo pipefail
           ditto -x -k dist/llm-bench-macos-arm64.zip "$RUNNER_TEMP/llm-bench"
-          app="$RUNNER_TEMP/llm-bench/LLM Bench.app"
+          package="$RUNNER_TEMP/llm-bench/LLM Bench"
+          test -f "$package/README.md"
+          app="$package/LLM Bench.app"
           codesign --verify --deep --strict "$app"
           executable="$app/Contents/MacOS/LLM Bench"
           "$executable" --port 18824 --out "$RUNNER_TEMP/reports" > "$RUNNER_TEMP/llm-bench.log" 2>&1 &
