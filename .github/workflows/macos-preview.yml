@@ -1,7 +1,7 @@
 name: Mac app preview
 on:
   push:
-    branches: [feature/macos-app]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
