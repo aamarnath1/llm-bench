@@ -43,6 +43,9 @@ function showConnection(state, label) {
 
 function updateControls() {
   const busy = running || starting || downloading || startingDownload;
+  byId("start-action").textContent = running || downloading ? "See progress"
+    : ollamaOnline ? model.options.length >= 2 ? "Choose a model and test it" : "Get a starter model"
+    : byId("connection").dataset.state === "offline" ? "Set up Ollama" : "Set up and run a test";
   byId("test-controls").hidden = !running && model.options.length < 2;
   model.disabled = busy || model.options.length < 2;
   presetPicker.disabled = model.disabled || !presets.length;

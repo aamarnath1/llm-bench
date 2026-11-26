@@ -21,7 +21,8 @@
     </nav>
     <section class="intro" id="start" aria-labelledby="welcome-title">
       <h1>Try AI on this computer</h1>
-      <p>A local AI model can write, summarize, or help with code. Ollama runs the model here, so your local test prompts stay on this computer. Once downloaded, local models can work offline.</p>
+      <p>Local AI can write, summarize, or help with code. Ollama runs the model on this computer and keeps your test prompts here. Downloaded models can work offline.</p>
+      <a class="primary start-action" id="start-action" href="#setup-title">Set up and run a test</a>
     </section>
     <section class="hardware device-overview" aria-labelledby="hardware-title">
       <div class="result-header">
@@ -33,7 +34,7 @@
     </section>
     <div class="workspace">
       <section class="setup" aria-labelledby="setup-title">
-        <h2 id="setup-title">Try a quick test</h2>
+        <h2 id="setup-title" tabindex="-1">Try a quick test</h2>
         <form id="run-form">
           <p id="model-status" class="hint" role="status">Connecting to Ollama…</p>
           <div id="setup-help" class="setup-help" hidden>

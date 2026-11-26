@@ -69,6 +69,8 @@ button:disabled { cursor: default; }
 .primary { display: flex; width: 100%; justify-content: space-between; align-items: center; padding: 11px 14px; border: 1px solid transparent; color: var(--on-accent); background: var(--accent); }
 .primary:hover:not(:disabled) { background: var(--accent-hover); }
 .primary:disabled { color: var(--muted); background: var(--subtle); border-color: var(--line); }
+.start-action { display: inline-flex; width: auto; margin-top: 14px; text-decoration: none; }
+#setup-title { scroll-margin-top: 16px; }
 .hint { font-size: .82rem; overflow-wrap: anywhere; }
 .hint:empty { display: none; }
 .stop, .action-status { margin-top: 8px; }
