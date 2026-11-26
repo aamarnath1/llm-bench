@@ -1,0 +1,253 @@
+"""Exercise streamed measurements and report replay without a GPU or Ollama."""
+
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from contextlib import nullcontext
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from threading import Thread
+import unittest
+from unittest.mock import patch
+
+from bench_report import prompt_cache_evidence, summarize, trial_metrics
+from bench_presets import ANSWER, COLD, PRESETS, SHORT, thinking_request
+from bench_web import BenchServer
+from llm_bench import local_job, run_trial
+
+
+class ReportTests(unittest.TestCase):
+    """Check that missing data and short outputs cannot inflate rates."""
+
+    def test_answer_preset_requests_supported_thinking(self) -> None:
+        self.assertIs(thinking_request({"capabilities": ["thinking"]}), False)
+        self.assertIs(thinking_request({"thinking": {"values": [True, False]}}), False)
+        self.assertEqual(thinking_request({"thinking": {"values": ["low", "high"]}}), "low")
+        self.assertIsNone(thinking_request({"thinking": {"values": ["medium"]}}))
+        self.assertIsNone(thinking_request({"capabilities": ["completion"]}))
+        frames = [b'{"response":"visible"}',
+                  b'{"done":true,"eval_count":45,"eval_duration":1000000}']
+        preset = {**PRESETS[ANSWER], "think_requested": False}
+        model = {"name": "test", "digest": "fixture"}
+        with patch("llm_bench.ollama_request", return_value=nullcontext(frames)) as request:
+            with patch("llm_bench.observe_residency", return_value={}):
+                trial = run_trial(11434, model, 1, preset)
+                body = request.call_args.args[2]
+                self.assertIs(body["think"], False)
+                self.assertEqual(body["options"]["num_predict"], 768)
+                self.assertEqual(trial["status"], "complete")
+                self.assertIsNotNone(trial["client"]["first_text_ns"])
+                run_trial(11434, model, 1, PRESETS[SHORT])
+                self.assertNotIn("think", request.call_args.args[2])
+
+    def test_rates_require_valid_counters(self) -> None:
+        trial = {"status": "complete", "ollama": {
+            "eval_count": 256, "eval_duration": 2_000_000_000,
+            "prompt_eval_count": 200, "prompt_eval_cached_count": 50,
+            "prompt_eval_duration": 300_000_000,
+        }, "client": {"elapsed_ns": 3_000_000_000}}
+        self.assertEqual(trial_metrics(trial, 128), {
+            "decode_tps": 128, "prefill_tps": 500, "first_text_ms": None, "wall_ms": 3000,
+        })
+        for invalid in (None, 0, -1, True):
+            trial["ollama"]["eval_duration"] = invalid
+            self.assertIsNone(trial_metrics(trial, 128)["decode_tps"])
+        for invalid in (None, 200, 201, -1, True):
+            trial["ollama"]["prompt_eval_cached_count"] = invalid
+            self.assertIsNone(trial_metrics(trial, 128)["prefill_tps"])
+
+    def test_cold_requires_residency_and_keeps_startup_out_of_warm_medians(self) -> None:
+        preset = PRESETS[COLD]
+        model = {"name": "test", "digest": "fixture"}
+        frames = [b'{"response":"visible"}', b'{"done":true,"eval_count":256,'
+                  b'"eval_duration":1000000,"load_duration":2000000}']
+        resident = {"name": "alias", "digest": model["digest"]}
+        with patch("llm_bench.ollama_request", return_value=nullcontext(frames)) as request:
+            with patch("llm_bench.observe_residency", return_value={}):
+                with patch("llm_bench.metadata", return_value={"models": [resident]}):
+                    refused = run_trial(11434, model, 0, preset)
+                    self.assertIn("empty Ollama model list", refused["error"])
+                    request.assert_not_called()
+                    warm = run_trial(11434, model, 1, preset)
+                with patch("llm_bench.metadata", return_value={"models": []}):
+                    cold = run_trial(11434, model, 0, preset)
+                    lost = run_trial(11434, model, 2, preset)
+                with patch("llm_bench.metadata", return_value={}):
+                    unknown = run_trial(11434, model, 0, preset)
+        self.assertEqual(request.call_count, 2)
+        self.assertIn("not the only resident", lost["error"])
+        self.assertIn("Could not verify", unknown["error"])
+        cold["client"]["elapsed_ns"] = 10_000_000
+        warm["client"]["elapsed_ns"] = 3_000_000
+        run = {"schema_version": 1, "preset": preset, "status": "partial", "trials": [cold, warm]}
+        summary = summarize(run)
+        self.assertEqual(summary["startup"]["load_ms"], 2)
+        self.assertEqual(summary["startup"]["wall_ms"], 10)
+        self.assertEqual(summary["metrics"]["wall_ms"]["median"], 3)
+        cold["resident_before"]["model_count"] = 1
+        with self.assertRaisesRegex(ValueError, "residency evidence"):
+            summarize(run)
+
+    def test_cli_stream_and_replay(self) -> None:
+        requests = []
+        split = {"name": "test:latest", "digest": "fake", "size": 100, "size_vram": 80,
+                 "context_length": 2048}
+
+        class Ollama(BaseHTTPRequestHandler):
+            """Small Ollama stand-in with normal, short, and incomplete streams."""
+
+            def log_message(self, format: str, *args: object) -> None:
+                """Suppress fixture HTTP logs."""
+
+            def do_GET(self) -> None:
+                """Provide version, installed model, and placement metadata."""
+                value = {"/api/version": {"version": "fixture"}, "/api/tags": {"models": [split]},
+                         "/api/ps": {"models": [split]}}[self.path]
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps(value).encode())
+
+            def do_POST(self) -> None:
+                """Provide model capabilities or stream a fixture inference result."""
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                self.send_response(200)
+                self.end_headers()
+                if self.path == "/api/show":
+                    self.wfile.write(b'{"capabilities":["completion"],"system":"fixture secret"}')
+                    return
+                requests.append(body)
+                self.wfile.write(b'{"thinking":"private output"}\n{"response":" "}\n')
+                self.wfile.write(b'{"response":"vis')
+                self.wfile.write(b'ible"}\n')
+                if len(requests) == 3:
+                    return
+                if len(requests) == 4:
+                    self.wfile.write(b'{"done":true}\n')
+                    return
+                output = 12 if len(requests) == 2 else body["options"]["num_predict"]
+                final = {"done": True, "done_reason": "stop", "eval_count": output,
+                         "eval_duration": 2_000_000_000, "prompt_eval_count": 200,
+                         "prompt_eval_duration": 300_000_000}
+                if len(requests) > 3:
+                    final["prompt_eval_cached_count"] = 50
+                    final["done_reason"] = "length"
+                self.wfile.write((json.dumps(final) + "\n").encode())
+
+        script = Path(__file__).with_name("llm_bench.py")
+        cli = [sys.executable, "-B", str(script)]
+        with TemporaryDirectory() as directory, HTTPServer(("127.0.0.1", 0), Ollama) as server:
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                command = ["--model", "test", "--port", str(server.server_port), "--out", directory]
+                busy_output = Path(directory) / "busy"
+                with local_job(server.server_port):
+                    busy = subprocess.run(cli + command[:-1] + [str(busy_output)],
+                                          capture_output=True, timeout=10, check=False)
+                self.assertNotEqual(busy.returncode, 0)
+                busy_result, = busy_output.glob("*/result.json")
+                self.assertIn("Another LLM Bench job", busy_result.read_text())
+                self.assertFalse(requests)
+                result = subprocess.run(cli + command, capture_output=True, timeout=10, check=False)
+            finally:
+                server.shutdown()
+                thread.join(timeout=5)
+
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertEqual(len(requests), 6)
+            self.assertTrue(all(request["stream"] for request in requests))
+            self.assertEqual({request["model"] for request in requests}, {"test:latest"})
+            self.assertEqual(requests[0]["options"]["num_predict"], 32)
+            self.assertEqual({request["options"]["num_predict"] for request in requests[1:]}, {256})
+            self.assertEqual(len({request["prompt"] for request in requests}), 6)
+
+            path, = Path(directory).glob("*/result.json")
+            raw = path.read_text(encoding="utf-8")
+            run = json.loads(raw)
+            self.assertEqual(run["status"], "partial")
+            self.assertIn("before its final frame", run["trials"][2]["error"])
+            self.assertIn("without valid generation counters", run["trials"][3]["error"])
+            self.assertNotIn("private output", raw)
+            self.assertNotIn("fixture secret", raw)
+            self.assertEqual(len(run["model"]["configuration_sha256"]["system"]), 64)
+            self.assertEqual(prompt_cache_evidence(run), {"reported_trials": 2, "hit_trials": 2})
+            for trial in run["trials"]:
+                client = trial["client"]
+                self.assertLessEqual(client["first_thinking_ns"], client["first_text_ns"])
+                self.assertLessEqual(client["first_text_ns"], client["elapsed_ns"])
+
+            summary = run["summary"]
+            self.assertEqual(summarize(run), summary)
+            self.assertEqual(summary["completed"], 3)
+            self.assertEqual(summary["short_outputs"], 1)
+            self.assertEqual(summary["placement"], ["mixed"])
+            self.assertEqual(summary["metrics"]["decode_tps"]["median"], 128)
+            self.assertEqual(summary["metrics"]["decode_tps"]["n"], 2)
+            self.assertEqual(summary["metrics"]["prefill_tps"]["median"], 500)
+            self.assertEqual(summary["metrics"]["prefill_tps"]["n"], 2)
+
+            with self.assertRaisesRegex(ValueError, "Completed trial count"):
+                summarize({**run, "status": "complete"})
+
+            invalid = json.loads(raw)
+            invalid["trials"][-1]["ollama"]["eval_count"] = 0
+            with self.assertRaisesRegex(ValueError, "valid generation counters"):
+                summarize(invalid)
+            invalid = json.loads(raw)
+            timing = invalid["trials"][-1]["client"]
+            timing["first_text_ns"] = timing["elapsed_ns"] + 1
+            with self.assertRaisesRegex(ValueError, "outside the request"):
+                summarize(invalid)
+
+            replay = cli + ["--replay", str(path)]
+            verified = subprocess.run(replay, capture_output=True, timeout=10, check=True)
+            self.assertEqual(verified.stdout.decode().splitlines(),
+                             path.with_name("summary.md").read_text().splitlines())
+            self.assertIn(b"Visible text: 3 of 3 completed trials", verified.stdout)
+            self.assertIn(b"streamed thinking in 3 of 3 completed trials", verified.stdout)
+            self.assertIn(b"stopped at the output limit in 2 of 3 completed trials", verified.stdout)
+            run["trials"][-1]["ollama"]["eval_count"] = 128
+            path.write_text(json.dumps(run), encoding="utf-8")
+            corrupted = subprocess.run(replay, capture_output=True, timeout=10, check=False)
+            self.assertEqual(corrupted.returncode, 1)
+            self.assertIn(b"disagree with the raw measurements", corrupted.stderr)
+
+            folder = Path(directory) / ("a" * 32)
+            folder.mkdir()
+            recovered = {**json.loads(raw), "status": "running", "run_id": folder.name}
+            (folder / "result.json").write_text(json.dumps(recovered), encoding="utf-8")
+            newer = path.stat().st_mtime + 10
+            os.utime(path, (newer, newer))
+            with BenchServer(0, 11434, Path(directory)) as dashboard:
+                state = dashboard.snapshot()
+                self.assertFalse(state["running"])
+                self.assertEqual(state["result"]["run_id"], folder.name)
+                self.assertEqual(state["exports"], ["result.json", "summary.md"])
+                history = dashboard.history()
+                self.assertEqual([row["run_id"] for row in history], [folder.name])
+                self.assertNotIn("trials", history[0])
+                self.assertTrue(history[0]["markdown"])
+                thread = Thread(target=dashboard.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    connection = HTTPConnection("127.0.0.1", dashboard.server_port, timeout=5)
+                    try:
+                        connection.request("GET", f"/reports/{folder.name}/summary.md")
+                        response = connection.getresponse()
+                        self.assertEqual(response.status, 200)
+                        self.assertIn(b"Checkpoint saved during the run", response.read())
+                    finally:
+                        connection.close()
+                    self.assertFalse((folder / "summary.md").exists())
+                finally:
+                    dashboard.shutdown()
+                    thread.join(timeout=5)
+                dashboard.running = True
+                self.assertEqual(dashboard.history(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

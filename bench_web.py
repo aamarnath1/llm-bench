@@ -1,0 +1,367 @@
+"""Serve the local LLM Bench browser interface."""
+
+import argparse
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import logging
+import os
+from pathlib import Path
+import re
+import sys
+from threading import Event, Lock, Thread
+from uuid import uuid4
+import webbrowser
+
+from bench_catalog import MODELS, STARTER, catalog_matches, model_guide
+from bench_presets import LABELS, PRESETS, SHORT
+from bench_report import count, prompt_cache_evidence, render, summarize
+from llm_bench import (
+    BenchError, benchmark, installed_models, local_job, ollama_request, read_object, replay_result,
+)
+
+
+LOG = logging.getLogger(__name__)
+ASSETS = Path(__file__).with_name("web")
+STATIC = {
+    "/": ("index.html", "text/html"),
+    "/app.js": ("app.js", "text/javascript"),
+    "/style.css": ("style.css", "text/css"),
+}
+REPORTS = {"result.json": "application/json", "summary.md": "text/markdown"}
+RUN_ID = re.compile(r"[a-f0-9]{32}")
+
+
+class BenchServer(ThreadingHTTPServer):
+    """Track one browser-started job and serve its checkpointed observations."""
+
+    def __init__(self, port: int, ollama_port: int, output: Path) -> None:
+        """Bind to loopback and find the most recent saved report."""
+        self.ollama_port = ollama_port
+        self.output = output
+        self.lock = Lock()
+        self.latest, self.checkpoint = self.restore()
+        self.running = False
+        self.stop = Event()
+        self.error = None
+        self.pull = {"status": "idle"}
+        super().__init__(("127.0.0.1", port), BenchHandler)
+
+    def restore(self) -> tuple[str | None, bytes | None]:
+        """Recover the newest coherent checkpoint even if Markdown was never written."""
+        for run, payload in self.saved_runs():
+            return run["run_id"], payload
+        return None, None
+
+    def saved_runs(self, exclude: str | None = None) -> Iterator[tuple[dict, bytes]]:
+        """Yield validated checkpoints from newest to oldest."""
+        candidates = []
+        for path in self.output.glob("*/result.json"):
+            if path.parent.name != exclude and RUN_ID.fullmatch(path.parent.name):
+                try:
+                    candidates.append((path.stat().st_mtime_ns, path))
+                except OSError:
+                    continue
+        for _, path in sorted(candidates, reverse=True):
+            try:
+                payload = path.read_bytes()
+                run = json.loads(payload)
+                if run["run_id"] != path.parent.name:
+                    continue
+                summary = summarize(run)
+                if summary != run["summary"]:
+                    continue
+                render(run, summary=summary)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
+                continue
+            yield run, payload
+
+    def history(self) -> list[dict]:
+        """Return saved run summaries without sending raw trial data for every run."""
+        with self.lock:
+            active = self.latest if self.running else None
+        rows = []
+        for run, _ in self.saved_runs(exclude=active):
+            identifier = run["run_id"]
+            rows.append({
+                **{key: run.get(key) for key in (
+                    "run_id", "started_at", "status", "model", "ollama_version",
+                    "preset", "summary", "host_hardware",
+                )},
+                "markdown": True,
+                "prompt_cache": prompt_cache_evidence(run),
+            })
+        return rows
+
+    def start(self, name: str, preset_id: str = SHORT) -> bool:
+        """Start a job unless this server already owns an active run."""
+        with self.lock:
+            if self.running or self.pull["status"] == "running":
+                return False
+            self.latest = uuid4().hex
+            self.checkpoint = None
+            self.running = True
+            self.stop.clear()
+            self.error = None
+            Thread(target=self.work, args=(name, self.latest, preset_id), daemon=True).start()
+        return True
+
+    def request_stop(self) -> bool:
+        """Stop the active benchmark at its next trial boundary."""
+        with self.lock:
+            if not self.running:
+                return False
+            self.stop.set()
+        return True
+
+    def start_pull(self, name: str) -> bool:
+        """Download a catalog model in the same job slot as benchmarks."""
+        with self.lock:
+            if self.running or self.pull["status"] == "running":
+                return False
+            self.pull = {"status": "running", "model": name}
+            Thread(target=self.download, args=(name,), daemon=True).start()
+        return True
+
+    def download(self, name: str) -> None:
+        """Stream Ollama layer progress until the installed model is verified."""
+        outcome = {"status": "failed", "error": "Ollama did not finish the download. Try again."}
+        try:
+            body = {"model": name, "stream": True}
+            with local_job(self.ollama_port), ollama_request(
+                self.ollama_port, "/api/pull", body,
+            ) as response:
+                for line in response:
+                    if not line.strip():
+                        continue
+                    frame = read_object(line)
+                    if frame.get("status") == "success":
+                        break
+                    total = count(frame.get("total"))
+                    completed = count(frame.get("completed"))
+                    progress = (completed * 100 // total
+                                if total and completed is not None and completed <= total else None)
+                    with self.lock:
+                        self.pull = {"status": "running", "model": name, "layer_percent": progress}
+                else:
+                    raise BenchError("Ollama closed the download before confirming success")
+            if not any(row["name"] == name for row in installed_models(self.ollama_port)):
+                raise BenchError("Ollama did not list the model after the download")
+            outcome = {"status": "complete"}
+        except BenchError as exc:
+            outcome["error"] = f"{exc}. Check Ollama and retry."
+        finally:
+            with self.lock:
+                self.pull = {**outcome, "model": name}
+
+    def work(self, name: str, run_id: str, preset_id: str) -> None:
+        """Run the same engine used by the CLI and release the job slot."""
+        try:
+            benchmark(name, self.ollama_port, self.output, run_id=run_id,
+                      on_checkpoint=self.publish, stop=self.stop, preset_id=preset_id)
+        except Exception:
+            LOG.exception("Benchmark worker failed")
+            with self.lock:
+                self.error = "The benchmark worker stopped. See the launcher log for details."
+        finally:
+            with self.lock:
+                self.running = False
+
+    def publish(self, payload: bytes) -> None:
+        """Publish the immutable checkpoint after the file has been replaced."""
+        with self.lock:
+            self.checkpoint = payload
+
+    def snapshot(self) -> dict:
+        """Load the latest checkpoint, including partially completed attempts."""
+        with self.lock:
+            identifier, running, error = self.latest, self.running, self.error
+            payload = self.checkpoint
+            pull = self.pull
+            stopping = running and self.stop.is_set()
+        files = []
+        if identifier and payload and not running:
+            folder = self.output / identifier
+            if (folder / "result.json").is_file():
+                files = list(REPORTS)
+        return {"running": running, "stopping": stopping,
+                "result": json.loads(payload) if payload else None,
+                "error": error, "exports": files, "pull": pull}
+
+
+class BenchHandler(BaseHTTPRequestHandler):
+    """Serve a fixed dashboard and the local benchmark API."""
+
+    server: BenchServer
+
+    def log_message(self, format: str, *args: object) -> None:
+        """Keep periodic progress requests out of the launcher log."""
+        if self.path != "/api/run" or self.command != "GET":
+            super().log_message(format, *args)
+
+    def respond(self, status: int, body: bytes, mime: str, filename: str = "") -> None:
+        """Return an uncached response with no external resource permissions."""
+        self.send_response(status)
+        self.send_header("Content-Type", f"{mime}; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
+        if filename:
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+        self.end_headers()
+        self.wfile.write(body)
+
+    def respond_json(self, status: int, data: dict) -> None:
+        """Encode an API response."""
+        self.respond(status, json.dumps(data).encode(), "application/json")
+
+    def local_request(self) -> bool:
+        """Accept the address served by this process and same-origin browser writes."""
+        host = f"127.0.0.1:{self.server.server_port}"
+        if self.headers.get("Host") == host:
+            if self.command == "GET" or (
+                self.headers.get("Origin") in (None, f"http://{host}")
+                and self.headers.get("X-LLM-Bench") == "1"
+            ):
+                return True
+        self.respond_json(403, {"error": "Open the dashboard at its loopback address."})
+        return False
+
+    def do_GET(self) -> None:
+        """Serve the page, job state, model selection, or a named export."""
+        if not self.local_request():
+            return
+        if self.path in STATIC:
+            name, mime = STATIC[self.path]
+            self.respond(200, (ASSETS / name).read_bytes(), mime)
+        elif self.path == "/favicon.ico":
+            self.respond(204, b"", "image/x-icon")
+        elif self.path == "/api/models":
+            try:
+                installed = installed_models(self.server.ollama_port)
+                digests = {row["name"]: row["digest"].removeprefix("sha256:") for row in installed}
+                matches = catalog_matches(installed)
+                catalog_digests = {tag: digests[name] for tag, name in matches.items()}
+                models = sorted(digests)
+                self.respond_json(200, {"models": models, "starter": STARTER,
+                                        "catalog_installed": matches,
+                                        "catalog_digests": catalog_digests})
+            except BenchError:
+                self.respond_json(503, {"error": "Start Ollama, then refresh the model list."})
+        elif self.path == "/api/run":
+            self.respond_json(200, self.server.snapshot())
+        elif self.path == "/api/history":
+            self.respond_json(200, {"runs": self.server.history()})
+        elif self.path == "/api/guide":
+            self.respond_json(200, model_guide())
+        elif self.path == "/api/presets":
+            self.respond_json(200, {"presets": [
+                {**preset, "label": LABELS[key]} for key, preset in PRESETS.items()
+            ]})
+        else:
+            match = re.fullmatch(r"/reports/([a-f0-9]{32})/(result\.json|summary\.md)", self.path)
+            if match:
+                identifier, name = match.groups()
+                with self.server.lock:
+                    active = self.server.running and identifier == self.server.latest
+                if active:
+                    self.respond_json(409, {"error": "A benchmark is still running."})
+                    return
+                folder = self.server.output / identifier
+                try:
+                    try:
+                        body = (folder / name).read_bytes()
+                    except FileNotFoundError:
+                        if name != "summary.md":
+                            raise
+                        body = replay_result(folder / "result.json").encode("utf-8")
+                except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
+                    pass
+                else:
+                    self.respond(200, body, REPORTS[name], name)
+                    return
+            self.respond_json(404, {"error": "Resource not found"})
+
+    def do_POST(self) -> None:
+        """Start a benchmark for the selected installed model."""
+        if not self.local_request():
+            return
+        if self.path == "/api/run/stop":
+            if self.server.request_stop():
+                self.respond_json(202, {"stopping": True})
+            else:
+                self.respond_json(409, {"error": "The benchmark has already finished."})
+            return
+        if self.path not in ("/api/run", "/api/pull"):
+            self.respond_json(404, {"error": "Resource not found"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            preset_id = SHORT
+            if length == 0 and self.path == "/api/pull":
+                name = STARTER
+            elif 1 <= length <= 2048 and self.headers.get_content_type() == "application/json":
+                payload = json.loads(self.rfile.read(length))
+                name = payload["model"]
+                preset_id = payload.get("preset", SHORT)
+            else:
+                raise ValueError
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError
+        except (ValueError, KeyError, TypeError):
+            self.respond_json(400, {"error": "Choose an installed model."})
+            return
+        if self.path == "/api/pull":
+            if name not in MODELS:
+                self.respond_json(400, {"error": "Choose a model from the starter guide."})
+                return
+            accepted = self.server.start_pull(name)
+        else:
+            if not isinstance(preset_id, str) or preset_id not in PRESETS:
+                self.respond_json(400, {"error": "Choose a supported benchmark preset."})
+                return
+            accepted = self.server.start(name, preset_id)
+        if accepted:
+            self.respond_json(202, {"running": True})
+        else:
+            self.respond_json(409, {"error": "Wait for the current download or benchmark."})
+
+
+def main() -> int:
+    """Launch the local browser dashboard."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    bundled = getattr(sys, "frozen", False)
+    output = Path("results") / "short-v1"
+    if bundled:
+        app_data = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
+        output = app_data / "LLM Bench" / output
+    parser.add_argument("--port", type=int, default=0 if bundled else 8765, help="Dashboard port")
+    parser.add_argument("--ollama-port", type=int, default=11434, help="Local Ollama port")
+    parser.add_argument("--out", type=Path, default=output)
+    parser.add_argument("--no-browser", action="store_true", help="Skip automatic browser launch")
+    parser.add_argument("--replay", type=Path, help="Verify a JSON report and output its Markdown")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    if args.replay:
+        try:
+            sys.stdout.write(replay_result(args.replay))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            LOG.error("%s", exc)
+            return 1
+        return 0
+    with BenchServer(args.port, args.ollama_port, args.out) as server:
+        url = f"http://127.0.0.1:{server.server_port}"
+        LOG.info("Open %s", url)
+        LOG.info("Reports: %s", args.out.resolve())
+        if bundled and not args.no_browser:
+            Thread(target=webbrowser.open, args=(url,), daemon=True).start()
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            LOG.info("Dashboard stopped")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

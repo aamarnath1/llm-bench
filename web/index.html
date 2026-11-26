@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LLM Bench</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <div class="wordmark"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>LLM Bench</div>
+      <span class="connection" id="connection" data-state="checking"><i aria-hidden="true"></i><span>Checking Ollama</span></span>
+    </div>
+  </header>
+  <main class="shell">
+    <div class="intro">
+      <h1>Benchmark your local model</h1>
+      <p>See how fast it starts responding, how quickly it generates text, and where it runs.</p>
+    </div>
+    <section class="results hardware" aria-labelledby="hardware-title">
+      <div class="result-header">
+        <div><h2 id="hardware-title">This PC</h2><p id="hardware-status" class="hint" role="status">Reading hardware…</p></div>
+        <button type="button" class="quiet" id="refresh-hardware">Refresh hardware</button>
+      </div>
+      <dl id="hardware-facts" class="hardware-facts"></dl>
+      <details class="method" id="model-guide">
+        <summary>Find a model to download</summary>
+        <p class="hint" id="guide-method"></p>
+        <p class="hint">GPU capacity is not free VRAM. Shared memory uses system RAM. Actual fit depends on the runtime, context, drivers, and other apps.</p>
+        <div class="catalog" id="catalog"></div>
+        <p id="guide-download-status" class="hint" role="status" hidden></p>
+        <p class="hint">Explore <a href="https://ollama.com/search" rel="noreferrer">Ollama models</a> or <a href="https://huggingface.co/models?library=gguf&amp;sort=downloads" rel="noreferrer">GGUF repos by Hugging Face downloads (last 30 days)</a>. Use download counts to discover models. Check the exact weight file, license, and memory fit before installing.</p>
+      </details>
+    </section>
+    <div class="workspace">
+      <section class="setup" aria-labelledby="setup-title">
+        <h2 id="setup-title">New benchmark</h2>
+        <form id="run-form">
+          <div class="field-heading"><label for="model">Installed model</label><button type="button" class="quiet" id="refresh">Refresh</button></div>
+          <select id="model" required disabled></select>
+          <p id="model-status" class="hint" role="status">Connecting to Ollama…</p>
+          <div id="starter-main">
+            <div id="starter" class="starter" hidden>
+              <p id="starter-info" class="hint"></p>
+              <button type="button" class="secondary" id="download">Download starter model</button>
+            </div>
+          </div>
+          <details id="setup-help" class="setup-help" hidden>
+            <summary>Ollama setup</summary>
+            <p id="install-help" class="hint"><a href="https://ollama.com/download">Get Ollama</a> if you don’t have it installed.</p>
+          </details>
+          <p id="download-status" class="hint" role="status" hidden></p>
+          <progress id="download-progress" max="100" aria-label="Current download layer" hidden></progress>
+          <div class="preset">
+            <label for="preset">Benchmark preset</label>
+            <select id="preset" disabled></select>
+            <span id="preset-summary">Loading presets…</span>
+            <span id="preset-description"></span>
+          </div>
+          <button class="primary" id="run" disabled><span id="run-label">Run benchmark</span> <span aria-hidden="true">→</span></button>
+          <button type="button" class="secondary stop" id="stop" hidden>Stop after current trial</button>
+          <p id="action-status" class="hint action-status" role="status"></p>
+        </form>
+      </section>
+      <section class="results" aria-labelledby="results-title">
+        <div class="result-header">
+          <div><h2 id="results-title">Latest result</h2><p id="run-status" class="hint" role="status">Loading results…</p></div>
+          <div class="exports" id="exports" hidden>
+            <a class="secondary" id="markdown" aria-label="Download Markdown" hidden><span aria-hidden="true">↓</span> Markdown</a>
+            <a class="secondary" id="json" aria-label="Download JSON" hidden><span aria-hidden="true">↓</span> JSON</a>
+          </div>
+        </div>
+        <progress id="progress" aria-label="Measured trials attempted" max="5" hidden></progress>
+        <div id="details" hidden>
+          <div class="model-summary">
+            <h3 id="model-name"></h3>
+            <p id="configuration" class="hint"></p>
+            <p id="answer-count" class="answer-count"></p>
+          </div>
+          <section id="startup-result" class="model-summary" aria-labelledby="startup-title" hidden>
+            <h3 id="startup-title">Startup request</h3>
+            <p id="startup-detail" class="hint"></p>
+          </section>
+          <h3 id="warm-heading" class="warm-heading" hidden>Warm trials</h3>
+          <dl id="metrics" class="metrics" aria-label="Median per measured trial"></dl>
+          <p id="notes" class="hint notes" hidden></p>
+          <details class="method" id="trial-detail" hidden>
+            <summary>Trial timings</summary>
+            <div class="table-scroll" tabindex="0" role="region" aria-label="Trial timing table">
+              <table>
+                <thead><tr><th scope="col">Trial</th><th scope="col">Load</th><th scope="col">Prompt</th><th scope="col">Decode</th><th scope="col">Total</th></tr></thead>
+                <tbody id="trial-rows"></tbody>
+              </table>
+            </div>
+            <p class="hint">Ollama reports the first three timings. Total is measured by the app.</p>
+          </details>
+          <details class="method">
+            <summary>How to read these metrics</summary>
+            <p>This test measures performance on one short text workload. Match the model, runtime settings, and test conditions when comparing runs.</p>
+            <p>Each value is the median of the trials with a valid measurement. Higher is faster for tokens per second. Lower is faster for time.</p>
+            <p>Decode can include thinking tokens. Trials under 128 output tokens are excluded from decode speed. Prompt processing speed requires Ollama to report cached input tokens.</p>
+          </details>
+        </div>
+      </section>
+    </div>
+    <section class="results history" aria-labelledby="history-title">
+      <div class="result-header">
+        <div><h2 id="history-title">Run history</h2><p class="hint">Reports are saved automatically on this machine.</p></div>
+        <button type="button" class="quiet" id="refresh-history">Refresh history</button>
+      </div>
+      <p id="history-status" class="hint notes" role="status">Loading saved runs…</p>
+      <div id="comparison" hidden>
+        <div class="run-pickers">
+          <label>Run A<select id="run-a"></select></label>
+          <label>Run B<select id="run-b"></select></label>
+        </div>
+        <p id="compare-note" class="hint notes" hidden></p>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Run comparison table">
+          <table>
+            <thead><tr><th scope="col">Measurement</th><th scope="col">Run A</th><th scope="col">Run B</th></tr></thead>
+            <tbody id="compare-rows"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
