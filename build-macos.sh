@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
+  echo 'Build on an Apple Silicon Mac.' >&2
+  exit 1
+fi
+
+project="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+destination="${1:-"$project/dist"}"
+mkdir -p "$destination"
+archive="$destination/llm-bench-macos-arm64.zip"
+if [[ -e "$archive" ]]; then
+  echo "Archive already exists: $archive" >&2
+  exit 1
+fi
+
+scratch="$(mktemp -d -t llm-bench-mac)"
+trap 'rm -rf -- "$scratch"' EXIT
+python3 -m PyInstaller --noconfirm --onedir --windowed --target-arch arm64 \
+  --name 'LLM Bench' --osx-bundle-identifier com.aamarnath1.llmbench \
+  --distpath "$scratch/dist" --workpath "$scratch/work" --specpath "$scratch" \
+  --add-data "$project/web:web" "$project/bench_macos.py"
+
+app="$scratch/dist/LLM Bench.app"
+codesign --verify --deep --strict "$app"
+ditto -c -k --sequesterRsrc --keepParent "$app" "$archive"
+(cd "$destination" && shasum -a 256 "$(basename "$archive")" > "$(basename "$archive").sha256")

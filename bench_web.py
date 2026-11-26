@@ -1,7 +1,7 @@
 """Serve the local LLM Bench browser interface."""
 
 import argparse
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
@@ -329,13 +329,16 @@ class BenchHandler(BaseHTTPRequestHandler):
             self.respond_json(409, {"error": "Wait for the current download or benchmark."})
 
 
-def main() -> int:
+def main(launcher: Callable[[BenchServer, str], None] | None = None) -> int:
     """Launch the local browser dashboard."""
     parser = argparse.ArgumentParser(description=__doc__)
     bundled = getattr(sys, "frozen", False)
     output = Path("results") / "short-v1"
     if bundled:
-        app_data = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
+        if sys.platform == "darwin":
+            app_data = Path.home() / "Library" / "Application Support"
+        else:
+            app_data = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
         output = app_data / "LLM Bench" / output
     parser.add_argument("--port", type=int, default=0 if bundled else 8765, help="Dashboard port")
     parser.add_argument("--ollama-port", type=int, default=11434, help="Local Ollama port")
@@ -355,6 +358,9 @@ def main() -> int:
         url = f"http://127.0.0.1:{server.server_port}"
         LOG.info("Open %s", url)
         LOG.info("Reports: %s", args.out.resolve())
+        if launcher is not None and not args.no_browser:
+            launcher(server, url)
+            return 0
         if bundled and not args.no_browser:
             Thread(target=webbrowser.open, args=(url,), daemon=True).start()
         try:
