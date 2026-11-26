@@ -30,6 +30,7 @@ try {
     Copy-Item -LiteralPath (Join-Path (Split-Path $pythonPath) 'LICENSE.txt') `
         -Destination (Join-Path $bundle 'PYTHON-LICENSE.txt')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'README.md'),
+        (Join-Path $PSScriptRoot 'BENCHMARK-GUIDE.md'),
         (Join-Path $PSScriptRoot 'WINDOWS-BETA.md') -Destination $bundle
     New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
     Compress-Archive -LiteralPath $bundle -DestinationPath $archive

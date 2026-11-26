@@ -1,0 +1,229 @@
+# LLM Bench benchmark guide
+
+[Quick start](README.md)
+
+## Run from source
+
+To open the dashboard, start Ollama and launch the local server from the project directory:
+
+```powershell
+uv run --python 3.13 python bench_web.py
+```
+
+Open [127.0.0.1:8765](http://127.0.0.1:8765). Choose an installed model, run the benchmark, and
+download either report. Use `python bench_web.py` if Python 3.10 or newer is already on your path.
+If you need a model, select **Download starter model** in the dashboard. Ollama downloads the
+roughly 398 MB starter on request, and the dashboard selects it when installation is confirmed.
+Keep the launcher open during the run. Avoid running other inference jobs while measuring.
+Use **Stop after current trial** to save the work captured so far and skip remaining trials.
+After a launcher interruption, the dashboard can recover the latest valid JSON checkpoint.
+It can regenerate Markdown for that checkpoint without changing the saved JSON.
+Two LLM Bench jobs from the same user cannot use the same Ollama port at the same time.
+
+### Portable Windows build
+
+Extract the Windows x64 ZIP and double-click `LLM Bench.exe`. Keep the accompanying `_internal`
+folder with it. The launcher opens the dashboard in your browser and saves reports under
+`%LOCALAPPDATA%\LLM Bench\results\short-v1`. Start Ollama to run a benchmark. Closing the
+launcher stops the dashboard.
+
+The portable ZIP includes Python and the Windows beta checklist. Ollama and model weights use
+your existing installation or the download controls in the app. The beta launcher is unsigned.
+Compare the ZIP's SHA-256 with the supplied `.sha256` file when collecting beta results.
+
+To verify a downloaded report without installing Python, open PowerShell in the extracted
+folder and run `& '.\LLM Bench.exe' --replay 'C:\path\to\result.json'`. Successful replay prints
+the reconstructed Markdown. Replay verifies the saved statistics against the recorded inputs
+and checks that completed trials contain generation counters and consistent client timings.
+Newer versions may add explanations when replaying older reports.
+
+To build the ZIP from source on Windows x64 with uv installed, run `./build-windows.ps1`.
+Use `-OutputDirectory` to select a destination other than `dist`.
+
+To test the dashboard and runner from source, run
+`python -m unittest test_llm_bench test_bench_catalog`. These tests use local fixtures and
+require no model downloads.
+
+### macOS source preview
+
+The portable download is Windows x64. macOS is a source preview with automated fixture
+tests on Apple Silicon. Install [Ollama for macOS](https://docs.ollama.com/macos), start it,
+and run `python3 bench_web.py` from the extracted source with Python 3.10 or newer. Reports
+are written under `results/short-v1`. The hardware guide currently reads Windows hardware.
+Native Mac packaging and live Apple Silicon inference still need verification.
+
+### Run history
+
+The dashboard automatically loads saved runs from its report directory. Select any two under
+**Run history** to see metrics side by side and download their original reports. **Trial timings**
+shows load, prompt processing, decode, and total time for each trial in the latest run.
+
+The portable app uses your local app data folder by default, so reports survive replacing the
+extracted program. To keep reports beside the executable instead, open PowerShell in the
+extracted folder and launch `& '.\LLM Bench.exe' --out '.\results'`.
+
+If you already have models, the optional starter download is under **Ollama setup**.
+
+### Hardware and model guide
+
+**This PC** reads the CPU, usable and available physical RAM, and each Windows DXGI hardware
+adapter. Shared GPU memory is a Windows-reported limit backed by system RAM. Dedicated memory is
+capacity. The app does not measure free VRAM or assume Ollama picked a specific adapter. Hardware
+data stays local and is included in new JSON benchmark reports for reproduction.
+If Windows cannot finish reading adapters, GPU inventory is shown as unavailable.
+
+**Find a model to download** lists starter, general text, code, and reasoning options with exact
+Ollama tags, reference manifest IDs, and download sizes from each manifest's config and layer
+byte counts. Actual transfers can be smaller when Ollama already has matching layers.
+If an installed tag points to a different manifest, its card shows both revision IDs and
+identifies the catalog revision as the basis for the estimate. Downloads use the existing
+Ollama installation and require an explicit click. The estimate uses the larger of 1 GiB or 25%
+headroom above the displayed download size at the short preset's context. It looks for one GPU
+with enough dedicated capacity or enough available system RAM to try a run. Ollama may still
+load the whole model on the GPU when the estimate exceeds dedicated capacity.
+It never sums adapters or treats shared memory as additional RAM. Model sizes and memory use can
+change with model revisions, runtime options, and drivers. Consult the publisher's model card
+for license and runtime requirements, and verify placement with a real run.
+
+Each card links to the exact Ollama package and the original publisher's model card. The
+publisher card describes the model family, and the package page identifies the downloadable
+variant. The catalog is an unranked selection by task and resource envelope. [Hugging Face's 30-day
+downloads](https://huggingface.co/models?library=gguf&sort=downloads) measure activity on its Hub.
+The [Ollama catalog](https://ollama.com/search) is a separate discovery source. Popularity does
+not measure answer quality, hardware fit, or compatibility. Catalog browsing and inventory work
+offline, and source links open only when selected.
+
+### Release checks
+
+| Assumption | Evidence required |
+| --- | --- |
+| A candidate fits on Windows | Verify driver support and observed placement on discrete NVIDIA, AMD, Intel/UMA, and a CPU-only machine before making broad compatibility claims. |
+| A faster generator responds faster | Compare visible-answer rate and first visible text, then run a separately versioned responsiveness preset with controlled thinking and context. |
+| Two runs are comparable | Match the model digest, preset, runtime, effective context, memory placement, and runtime settings. Capture settings before publishing hardware comparisons. |
+| A second runtime improves onboarding | Test with existing LM Studio users. Its native API must expose enough evidence to label all displayed metrics. Keep unsupported counters unavailable. |
+| Public onboarding succeeds | Extract on a clean Windows x64 machine; verify the unsigned-launch experience, actual downloads, measured output, restart recovery, and both exports. |
+
+Use the [Windows beta checklist](WINDOWS-BETA.md) to collect the same setup, hardware, and run
+evidence across test PCs.
+
+On an NVIDIA test PC, a separate Ollama process with `CUDA_VISIBLE_DEVICES=-1` can exercise
+CPU inference. Keep that process on its own loopback port. Run the same model digest and preset
+with and without GPU access. Confirm that Ollama's `/api/ps` reports zero `size_vram` for the
+CPU run, the result shows CPU placement, and the GPU still appears under **This PC**. This checks
+how the app reports CPU inference. Use a PC without a discrete GPU to validate its hardware guide.
+[Ollama hardware support](https://docs.ollama.com/gpu#gpu-selection)
+
+### Runtime support
+
+Ollama is the first release's runtime. LM Studio is a candidate for a separate preset for
+people who already use it. A local native API trial with Qwen2.5 Coder 1.5B at a 2,048-token
+context exposed streamed answer timing, output and reasoning token counts, a server-calculated
+generation rate, and the loaded instance configuration. The two warm requests took 28 ms and
+241 ms to return the first visible text. That spread merits more trials and cache checks
+before interpreting it as a runtime performance comparison.
+
+An LM Studio connector could replay client latency from the stream timestamps and report
+LM Studio's rate as a runtime-supplied metric. The tested responses did not expose a raw decode
+duration, cached input count, model artifact digest, or CPU/GPU model residency. Keep those
+measurements unavailable until a reliable source exists. A connector would also need
+authentication and error-path testing with existing LM Studio users.
+[LM Studio chat metrics](https://lmstudio.ai/docs/developer/rest/chat) ·
+[Streaming events](https://lmstudio.ai/docs/developer/rest/streaming-events) ·
+[Loaded instance metadata](https://lmstudio.ai/docs/developer/rest/list)
+
+### Command line
+
+Install [Ollama](https://ollama.com/download), start it if needed, and run `ollama list` to pick an
+installed local text-generation model. If you need a small model, try
+`ollama pull qwen2.5:0.5b-instruct`. With Python 3.10 or newer:
+
+```powershell
+python llm_bench.py --model qwen2.5:0.5b-instruct
+```
+
+Use `uv run --python 3.13 python` in place of `python` if you use uv. The CLI talks to loopback
+port 11434 by default. Use `--port` if your local Ollama instance uses a different port. If the
+warm-up fails, the report records the HTTP status. Check the Ollama server log for the model-loading
+error.
+
+New runs create `results/short-v1/<run-id>/result.json` and `summary.md`. To check the saved
+statistics and regenerate the Markdown from the raw counters:
+
+```powershell
+python llm_bench.py --replay results/short-v1/<run-id>/result.json
+```
+
+Replace `<run-id>` with the directory printed by the runner. A replay exits nonzero if the raw
+counters, trial order, or completion state disagree. The source CLI and portable launcher
+both support replay.
+It works with Ollama stopped. JSON is checkpointed after
+every attempt. A Ctrl+C writes a cancelled report with the work captured so far. Model output text
+is discarded and the runner never executes it.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    CLI[CLI] --> Runner[Python runner and short preset]
+    Runner --> API[Ollama HTTP API on loopback]
+    API --> Model[Installed model on CPU or GPU]
+    API --> Runner
+    Runner --> JSON[JSON with raw counters and trial status]
+    JSON --> Report[Deterministic report calculation]
+    Report --> Markdown[Markdown summary]
+    UI[Local dashboard] --> Runner
+    Report --> UI
+```
+
+## What the preset measures
+
+`short-v1` runs one warm-up and five sequential visitor-guide prompts. It requests a 2,048-token
+context, a 256-token generation cap, temperature zero and a fixed seed. Each prompt starts with
+a different reserve name to reduce prefix-cache reuse. Ollama still applies the installed model's
+template and default thinking behavior. The JSON records the preset, prompt hashes, model digest,
+quantization, Ollama version and any placement and context that Ollama reports.
+
+| Metric | Calculation |
+| --- | --- |
+| Decode tokens/s | `eval_count × 1,000,000,000 / eval_duration` for completed trials with at least 128 output tokens. Includes any thinking tokens Ollama counted. |
+| Uncached prompt tokens/s | `(prompt_eval_count - prompt_eval_cached_count) × 1,000,000,000 / prompt_eval_duration`. Unavailable if the runtime omits the cache counter. |
+| First visible text | Time from starting the client request to receiving the first non-whitespace response chunk. Thinking chunks are tracked separately. |
+| Client elapsed | Time from starting the client request to receiving Ollama's terminal frame. |
+
+Ollama defines the prompt token count as the total input and the prompt duration as time
+spent evaluating uncached tokens. Some versions or runners omit the cache count. An omitted
+count is unknown, while a reported zero means that no tokens came from the cache.
+[Ollama usage metrics](https://github.com/ollama/ollama/blob/v0.40.18/docs/api/usage.mdx)
+
+The report shows median, range, and valid sample count for each metric. The warm-up is excluded
+from the aggregates and does not force a cold load. If a model stops early, latency can still be
+reported. The Markdown shows how many completed trials produced visible text, streamed
+thinking, or stopped at the output limit. Observed placement describes model residency rather
+than total device memory use.
+
+The **Answer responsiveness** preset (`--preset answer-v1`) uses the same prompts and context
+with a 768-token output budget. When the model advertises thinking controls, it requests off or
+an advertised low setting. With older Ollama versions that advertise only the thinking
+capability, it requests off through the legacy API. Other models use their defaults. The
+requested setting and the observed thinking and visible-text timestamps are saved separately.
+First visible text is measured only in trials where text actually arrived. Compare the
+visible-answer count alongside the latency and compare speeds within the same preset.
+
+**Startup vs warm** (`--preset cold-v1`) starts with one measured request after `/api/ps`
+shows no loaded models. It never explicitly unloads another model. If Ollama lists any loaded
+models, wait for idle unload and retry. Then the app runs five warm prompt variants and checks
+that the selected digest is the only resident before each request. The first request has its own
+load, first-visible-text, and total times. The warm medians exclude that request. Windows file
+caches can still be warm, and other clients can change residency after an observation. Use a quiet
+Ollama instance for comparisons.
+
+This is a short English text-generation performance test. A model's tokenizer, template, thinking
+policy, output length, and residency can change the result. For a hardware comparison, keep the
+model digest, Ollama version, server settings, preset, and workload conditions aligned. The five
+trials describe one run's spread.
+
+New reports fingerprint the model settings exposed by Ollama, including its parameter text and
+prompt template when present. The report carries hashes rather than copying those strings.
+History also shows how many completed trials reported cache hits. Matching fingerprints are
+limited evidence. Daemon settings such as cache precision and flash attention remain unverified
+through the Ollama API used by this app.
