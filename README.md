@@ -4,6 +4,8 @@
 
 **[Download for Windows x64](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.3/llm-bench-windows-x64.zip)** · **[Download for Apple Silicon](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.3/llm-bench-macos-arm64.zip)** · [Release notes](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.3)
 
+These downloads are beta.3. The [V2 preview](V2-PLAN.md) adds guided setup, Mac hardware estimates, and a clearer quick-test result.
+
 ## Try it in three steps
 
 1. **Start Ollama.** Already have it? Open it. Otherwise, [download and install Ollama](https://ollama.com/download).

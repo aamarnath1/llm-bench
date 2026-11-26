@@ -164,6 +164,8 @@ thead th { background: var(--subtle); color: var(--muted); }
   .setup, .workspace .results { padding: 16px; }
   .run-pickers { grid-template-columns: minmax(0, 1fr); gap: 5px; }
   .device-overview .hardware-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .section-nav a, .quiet, .secondary { min-height: 44px; }
+  .section-nav a { display: inline-flex; align-items: center; }
 }
 
 @media (max-width: 400px) {

@@ -25,6 +25,7 @@ let catalogInstalled = {};
 let catalogDigests = {};
 let ollamaOnline = false;
 let pullStatus = "idle";
+let pulledModel = null;
 let stopping = false;
 let sendingStop = false;
 let modelRefresh = 0;
@@ -47,16 +48,24 @@ function updateControls() {
   presetPicker.disabled = model.disabled || !presets.length;
   runButton.disabled = model.disabled || !model.value || !presetPicker.value;
   download.disabled = busy;
+  const downloaded = byId("test-downloaded-model");
+  downloaded.hidden = pullStatus !== "complete" || ![...model.options].some((option) =>
+    option.value === (catalogInstalled[pulledModel] || pulledModel));
+  downloaded.disabled = busy || !ollamaOnline;
   for (const button of byId("catalog").querySelectorAll("button")) {
     const tag = button.dataset.model;
     const present = Object.hasOwn(catalogInstalled, tag);
     const digest = catalogDigests[tag];
     const checked = button.dataset.checkedDigest;
-    const revision = button.closest("article").querySelector(".catalog-revision");
+    const article = button.closest("article");
+    const revision = article.querySelector(".catalog-revision");
     const differs = digest && !digest.startsWith(checked);
+    article.dataset.fit = differs ? "Fit unknown" : article.dataset.catalogFit;
+    article.querySelector(".fit-label").textContent = article.dataset.fit;
+    article.querySelector(".fit-estimate").hidden = Boolean(differs);
     revision.hidden = !differs;
     revision.textContent = differs
-      ? `Installed revision ${digest.slice(0, 12)} differs from catalog revision ${checked}. The estimate uses the catalog revision.`
+      ? `The installed version differs from the catalog download. Its memory fit is unknown until you test it. (${digest.slice(0, 12)} vs. ${checked})`
       : "";
     button.disabled = busy || !ollamaOnline;
     button.textContent = present ? "Use installed model" : "Download model";
@@ -65,6 +74,17 @@ function updateControls() {
     : starting ? "Starting…" : presetPicker.value === "short-v1" ? "Run quick test" : "Run selected test";
   stopButton.hidden = !running || stopping;
   stopButton.disabled = sendingStop;
+  filterCatalog();
+}
+
+function selectModelToTest(name) {
+  if (![...model.options].some((option) => option.value === name)) return;
+  model.value = name;
+  updateControls();
+  if (!runButton.disabled) {
+    runButton.focus();
+    runButton.scrollIntoView({block: "center"});
+  }
 }
 
 function describePreset() {
@@ -185,11 +205,12 @@ function showPull(pull) {
     running: pull.layer_percent == null ? "Preparing or verifying model…"
       : `Downloading ${pull.model || "model"} · current file ${pull.layer_percent}%`,
     complete: `${pull.model || starter || "Model"} is ready to test.`,
-    failed: pull.error,
+    failed: "Download failed. Check your internet connection and available disk space, then try again.",
   }[pull.status];
   const guideStatus = byId("guide-download-status");
   guideStatus.hidden = status.hidden;
   guideStatus.textContent = status.textContent;
+  pulledModel = pull.model ?? null;
   if (pull.status === "complete" && pullStatus !== "complete") refreshModels(pull.model || starter);
   pullStatus = pull.status;
 }
@@ -199,7 +220,7 @@ function gib(bytes) {
 }
 
 function seconds(ms) {
-  return `${format.format(ms / 1000)} s`;
+  return ms > 0 && ms < 5 ? "<0.01 s" : `${format.format(ms / 1000)} s`;
 }
 
 function filterCatalog() {
@@ -208,7 +229,8 @@ function filterCatalog() {
   for (const entry of byId("catalog").children) {
     entry.hidden = Boolean((task && entry.dataset.task !== task) || (fit && entry.dataset.fit !== fit));
   }
-  byId("catalog-empty").hidden = [...byId("catalog").children].some((entry) => !entry.hidden);
+  const entries = [...byId("catalog").children];
+  byId("catalog-empty").hidden = !entries.length || entries.some((entry) => !entry.hidden);
 }
 
 function describeInstaller(system) {
@@ -226,6 +248,7 @@ function describeInstaller(system) {
 
 async function refreshGuide() {
   const status = byId("hardware-status");
+  const catalogStatus = byId("catalog-status");
   const button = byId("refresh-hardware");
   button.disabled = true;
   try {
@@ -268,7 +291,7 @@ async function refreshGuide() {
     byId("catalog").replaceChildren(...ordered.map((entry) => {
       const article = document.createElement("article");
       article.dataset.task = entry.task;
-      article.dataset.fit = entry.fit;
+      article.dataset.catalogFit = entry.fit;
       const title = document.createElement("h3");
       title.textContent = entry.name;
       const links = document.createElement("p");
@@ -319,9 +342,7 @@ async function refreshGuide() {
       pull.dataset.checkedDigest = entry.checked_digest;
       pull.addEventListener("click", () => {
         if (Object.hasOwn(catalogInstalled, entry.tag)) {
-          model.value = catalogInstalled[entry.tag];
-          updateControls();
-          runButton.focus();
+          selectModelToTest(catalogInstalled[entry.tag]);
         } else downloadModel(entry.tag);
       });
       const information = document.createElement("details");
@@ -329,13 +350,17 @@ async function refreshGuide() {
       const label = document.createElement("summary");
       label.textContent = "Model sources";
       information.append(label, popularity, links);
-      article.append(title, task, fit, reason, memory, revision, pull, information);
+      const estimate = document.createElement("div");
+      estimate.className = "fit-estimate";
+      estimate.append(reason, memory);
+      article.append(title, task, fit, estimate, revision, pull, information);
       return article;
     }));
-    filterCatalog();
+    catalogStatus.textContent = "";
     updateControls();
   } catch (error) {
     status.textContent = error.message;
+    catalogStatus.textContent = "Couldn’t refresh model estimates. Use Refresh specs above to try again.";
   } finally {
     button.disabled = false;
   }
@@ -506,7 +531,9 @@ function showAnswer(summary, completed, capped) {
   const message = byId("result-summary");
   const {first_text_ms: first, wall_ms: total} = summary.metrics;
   message.hidden = !completed.length;
-  const wait = first.n ? `The answer appeared after ${seconds(first.median)} (typical wait).`
+  const wait = first.n === summary.completed && first.n
+    ? `The answer appeared after ${seconds(first.median)} (typical wait).`
+    : first.n ? `When an answer appeared, the typical wait was ${seconds(first.median)}.`
     : "The model finished without showing an answer.";
   const finish = total.n ? ` A typical request ended after ${seconds(total.median)}.` : "";
   const limited = capped ? " Some replies reached the test’s length limit." : "";
@@ -594,12 +621,22 @@ function showComparison() {
     const waitA = a.summary.metrics.first_text_ms;
     const waitB = b.summary.metrics.first_text_ms;
     const sameTest = JSON.stringify(a.preset) === JSON.stringify(b.preset);
-    if (sameTest && a.status === "complete" && b.status === "complete" && waitA.n && waitB.n) {
-      const delta = waitB.median - waitA.median;
+    if (a.run_id === b.run_id) {
       plain.hidden = false;
-      const gap = Math.abs(delta);
-      plain.textContent = gap < 10 ? "The typical waits for an answer were almost the same."
-        : `In these runs, B started answering ${seconds(gap)} ${delta < 0 ? "sooner" : "later"} than A.`;
+      plain.textContent = "Choose two different runs to compare.";
+    } else if (sameTest && a.status === "complete" && b.status === "complete") {
+      plain.hidden = false;
+      if (waitA.n < a.summary.completed || waitB.n < b.summary.completed) {
+        plain.textContent = "Some trials produced no visible answer. Compare the answer counts before comparing wait times.";
+      } else if (waitA.n >= 2 && waitB.n >= 2) {
+        const delta = waitB.median - waitA.median;
+        const overlap = waitA.min <= waitB.max && waitB.min <= waitA.max;
+        plain.textContent = overlap
+          ? `Typical wait was ${seconds(waitA.median)} for A and ${seconds(waitB.median)} for B. The ranges overlap.`
+          : `In these runs, B’s typical wait was ${seconds(Math.abs(delta))} ${delta < 0 ? "shorter" : "longer"} than A’s.`;
+      } else {
+        plain.hidden = true;
+      }
     }
     if (selected.some((run) => run.status !== "complete")) {
       notes.push("At least one run ended early or failed. Use the completed trial and sample counts.");
@@ -701,6 +738,8 @@ async function refreshRun() {
 
 byId("refresh").addEventListener("click", () => refreshModels());
 byId("check-ollama").addEventListener("click", () => refreshModels());
+byId("test-downloaded-model").addEventListener("click", () =>
+  selectModelToTest(catalogInstalled[pulledModel] || pulledModel));
 byId("refresh-history").addEventListener("click", refreshHistory);
 byId("run-a").addEventListener("change", showComparison);
 byId("run-b").addEventListener("change", showComparison);

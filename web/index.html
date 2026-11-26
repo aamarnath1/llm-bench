@@ -103,7 +103,7 @@
             <div class="answer-track" aria-hidden="true"><span id="answer-wait"></span></div>
             <figcaption id="answer-timing-text" class="hint"></figcaption>
           </figure>
-          <details class="method" id="answer-preview" hidden>
+          <details class="method" id="answer-preview" open hidden>
             <summary>See what the model wrote</summary>
             <blockquote id="answer-text"></blockquote>
             <p class="hint">An excerpt from the test. Judge the answer separately from its speed.</p>
@@ -150,8 +150,10 @@
         </select></label>
       </div>
       <div class="catalog" id="catalog"></div>
+      <p id="catalog-status" class="hint notes" role="status">Reading model estimates…</p>
       <p id="catalog-empty" class="hint notes" hidden>No models match those filters.</p>
       <p id="guide-download-status" class="hint" role="status" hidden></p>
+      <button type="button" class="secondary" id="test-downloaded-model" hidden>Test this model</button>
       <details class="method">
         <summary>How memory estimates work</summary>
         <p class="hint" id="guide-method"></p>
@@ -193,8 +195,8 @@
           <label>Run A<select id="run-a"></select></label>
           <label>Run B<select id="run-b"></select></label>
         </div>
-        <p id="compare-note" class="hint notes" hidden></p>
         <p id="compare-summary" class="compare-summary" hidden></p>
+        <p id="compare-note" class="hint notes" hidden></p>
         <div class="table-scroll" tabindex="0" role="region" aria-label="Run comparison table">
           <table>
             <thead><tr><th scope="col">Measurement</th><th scope="col">Run A</th><th scope="col">Run B</th></tr></thead>
