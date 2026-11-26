@@ -2,12 +2,13 @@
 
 from contextlib import nullcontext
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 import time
 import unittest
 from unittest.mock import Mock, patch
 
-from bench_catalog import GIB, STARTER, catalog_matches, model_fit
+from bench_catalog import GIB, STARTER, catalog_matches, model_fit, model_guide
 from bench_hardware import read_hardware, windows_adapters
 from bench_web import BenchServer
 
@@ -18,13 +19,31 @@ class CatalogTests(unittest.TestCase):
     def test_capacity_is_not_pooled_across_adapters(self) -> None:
         hardware = {"adapters": [{"dedicated_bytes": 4 * GIB, "shared_limit_bytes": 12 * GIB}] * 2,
                     "ram_available_bytes": 8 * GIB}
-        self.assertEqual(model_fit(4 * GIB, hardware), ("Check placement with a run", 5 * GIB))
+        self.assertEqual(model_fit(4 * GIB, hardware), ("May run slowly", 5 * GIB))
         hardware["ram_available_bytes"] = 2 * GIB
-        self.assertEqual(model_fit(4 * GIB, hardware)[0], "Limited memory headroom")
+        self.assertEqual(model_fit(4 * GIB, hardware)[0], "Probably too large")
         hardware["adapters"] = None
-        self.assertEqual(model_fit(4 * GIB, hardware)[0], "Fit unverified")
+        self.assertEqual(model_fit(4 * GIB, hardware)[0], "Fit unknown")
         hardware["adapters"] = [{"dedicated_bytes": 5 * GIB}]
-        self.assertEqual(model_fit(4 * GIB, hardware)[0], "GPU capacity candidate")
+        self.assertEqual(model_fit(4 * GIB, hardware)[0], "Good starting point")
+
+    def test_cpu_only_uses_available_system_memory(self) -> None:
+        hardware = {"memory_kind": "system", "adapters": [], "ram_available_bytes": 5 * GIB}
+        self.assertEqual(model_fit(4 * GIB, hardware), ("May run slowly", 5 * GIB))
+        self.assertEqual(model_fit(5 * GIB, hardware)[0], "Probably too large")
+
+    def test_apple_silicon_uses_one_memory_pool_and_leaves_headroom(self) -> None:
+        hardware = {"memory_kind": "unified", "ram_total_bytes": 8 * GIB, "adapters": []}
+        self.assertEqual(model_fit(4 * GIB, hardware), ("Good starting point", 5 * GIB))
+        self.assertEqual(model_fit(6 * GIB, hardware)[0], "May run slowly")
+        self.assertEqual(model_fit(8 * GIB, hardware)[0], "Probably too large")
+        with patch("bench_catalog.read_hardware", return_value=hardware):
+            guide = model_guide()
+        self.assertEqual(guide["context"], 2048)
+        starter = next(row for row in guide["models"] if row["tag"] == STARTER)
+        self.assertEqual(starter["budget_bytes"], 6 * GIB)
+        self.assertIn("unified memory pool", starter["fit_reason"])
+        self.assertEqual(model_fit(GIB, {"memory_kind": "unified"})[0], "Fit unknown")
 
     def test_catalog_accepts_existing_alias_by_digest(self) -> None:
         alias = {"name": "my-starter:latest", "digest": "sha256:a8b0c5157701" + "0" * 52}
@@ -37,6 +56,34 @@ class CatalogTests(unittest.TestCase):
             snapshot = read_hardware()
         self.assertIsNone(snapshot["adapters"])
         self.assertIsNone(snapshot["ram_available_bytes"])
+
+    def test_apple_silicon_inventory_includes_cpu_gpu_and_installed_memory(self) -> None:
+        outputs = [str(16 * GIB), "Apple M2", "1",
+                   '{"SPDisplaysDataType":[{"sppci_model":"Apple M2"}]}']
+        results = [Mock(stdout=output) for output in outputs]
+        with patch("bench_hardware.platform.system", return_value="Darwin"), patch(
+            "bench_hardware.platform.machine", return_value="x86_64"
+        ), patch("bench_hardware.subprocess.run", side_effect=results) as run:
+            snapshot = read_hardware()
+        self.assertEqual(snapshot, {
+            "system": "Darwin", "architecture": "arm64", "cpu": "Apple M2",
+            "graphics": "Apple M2", "memory_kind": "unified", "ram_total_bytes": 16 * GIB,
+            "ram_available_bytes": None, "adapters": None,
+        })
+        self.assertEqual(run.call_count, 4)
+        self.assertTrue(all(call.kwargs["timeout"] <= 3 for call in run.call_args_list))
+
+    def test_failed_mac_probes_keep_unknown_facts(self) -> None:
+        outcomes = [subprocess.TimeoutExpired("sysctl", 1), Mock(stdout="Apple M4"),
+                    Mock(stdout='{"SPDisplaysDataType": "unexpected"}')]
+        with patch("bench_hardware.platform.system", return_value="Darwin"), patch(
+            "bench_hardware.platform.machine", return_value="arm64"
+        ), patch("bench_hardware.subprocess.run", side_effect=outcomes):
+            snapshot = read_hardware()
+        self.assertEqual(snapshot["memory_kind"], "unified")
+        self.assertEqual(snapshot["cpu"], "Apple M4")
+        self.assertIsNone(snapshot["graphics"])
+        self.assertIsNone(snapshot["ram_total_bytes"])
 
     def test_adapter_description_failure_rejects_incomplete_inventory(self) -> None:
         factory = Mock()

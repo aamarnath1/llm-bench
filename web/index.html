@@ -15,61 +15,99 @@
     </div>
   </header>
   <main class="shell">
-    <div class="intro">
-      <h1>Benchmark your local model</h1>
-      <p>See how fast it starts responding, how quickly it generates text, and where it runs.</p>
-    </div>
+    <nav class="section-nav" aria-label="LLM Bench">
+      <a href="#start">Start</a><a href="#model-guide">Models</a><a href="#results-title">Results</a>
+      <a href="#history-title">History</a>
+    </nav>
+    <section class="intro" id="start" aria-labelledby="welcome-title">
+      <h1>Try AI on this computer</h1>
+      <p>A local AI model can write, summarize, or help with code. Ollama runs the model here, so your local test prompts stay on this computer. Once downloaded, local models can work offline.</p>
+    </section>
+    <section class="hardware device-overview" aria-labelledby="hardware-title">
+      <div class="result-header">
+        <div><h2 id="hardware-title">This computer</h2><p id="hardware-status" class="hint" role="status">Reading hardware…</p></div>
+        <button type="button" class="quiet" id="refresh-hardware">Refresh specs</button>
+      </div>
+      <dl id="hardware-facts" class="hardware-facts"></dl>
+      <p class="hint"><a href="#model-guide">See which models might fit</a></p>
+    </section>
     <div class="workspace">
       <section class="setup" aria-labelledby="setup-title">
-        <h2 id="setup-title">New benchmark</h2>
+        <h2 id="setup-title">Try a quick test</h2>
         <form id="run-form">
-          <div class="field-heading"><label for="model">Installed model</label><button type="button" class="quiet" id="refresh">Refresh</button></div>
-          <select id="model" required disabled></select>
           <p id="model-status" class="hint" role="status">Connecting to Ollama…</p>
-          <div id="starter-main">
-            <div id="starter" class="starter" hidden>
-              <p id="starter-info" class="hint"></p>
-              <button type="button" class="secondary" id="download">Download starter model</button>
-            </div>
+          <div id="setup-help" class="setup-help" hidden>
+            <h3>Get Ollama</h3>
+            <p>Ollama is the free app that runs the model on your computer.</p>
+            <ol>
+              <li><a id="ollama-download" href="https://ollama.com/download" target="_blank" rel="noopener">Download Ollama from Ollama.com</a></li>
+              <li id="install-help">Install and open Ollama, then return here.</li>
+              <li><button type="button" class="secondary" id="check-ollama">Check connection</button></li>
+            </ol>
           </div>
-          <details id="setup-help" class="setup-help" hidden>
-            <summary>Ollama setup</summary>
-            <p id="install-help" class="hint"><a href="https://ollama.com/download">Get Ollama</a> if you don’t have it installed.</p>
-          </details>
+          <div id="starter" class="starter" hidden>
+            <h3>Get a small starter model</h3>
+            <p id="starter-info" class="hint"></p>
+            <button type="button" class="primary" id="download">Download starter model</button>
+          </div>
           <p id="download-status" class="hint" role="status" hidden></p>
           <progress id="download-progress" max="100" aria-label="Current download layer" hidden></progress>
-          <div class="preset">
-            <label for="preset">Test type</label>
-            <select id="preset" aria-describedby="preset-description" disabled></select>
-            <span id="preset-summary"></span>
-            <span id="preset-description"></span>
+          <div id="test-controls" hidden>
+            <div class="field-heading"><label for="model">Model to test</label><button type="button" class="quiet" id="refresh">Refresh models</button></div>
+            <select id="model" required disabled></select>
+            <p class="hint" id="test-task"></p>
+            <button class="primary" id="run" disabled><span id="run-label">Run quick test</span> <span aria-hidden="true">→</span></button>
+            <button type="button" class="secondary stop" id="stop" hidden>Stop after current trial</button>
+            <details class="method test-options">
+              <summary>Other test types and settings</summary>
+              <div class="preset">
+                <label for="preset">Test type</label>
+                <select id="preset" aria-describedby="preset-description" disabled></select>
+                <span id="preset-summary"></span>
+                <span id="preset-description"></span>
+              </div>
+              <figure id="vision-preview" class="vision-preview" hidden>
+                <img src="/vision-chart.png" width="320" height="200"
+                     alt="Sample chart with three bars. Orange is tallest and green is shortest.">
+                <figcaption>The model describes this chart. The test measures speed and response time.</figcaption>
+              </figure>
+            </details>
           </div>
-          <figure id="vision-preview" class="vision-preview" hidden>
-            <img src="/vision-chart.png" width="320" height="200"
-                 alt="Sample chart with three bars. Orange is tallest and green is shortest.">
-            <figcaption>The model describes this chart. The test measures speed and response time.</figcaption>
-          </figure>
-          <button class="primary" id="run" disabled><span id="run-label">Run benchmark</span> <span aria-hidden="true">→</span></button>
-          <button type="button" class="secondary stop" id="stop" hidden>Stop after current trial</button>
           <p id="action-status" class="hint action-status" role="status"></p>
-          <p class="hint browse-models"><a id="browse-models" href="#model-guide">Browse models and check memory fit</a></p>
+          <p class="hint browse-models"><a href="#model-guide">Browse models by task</a></p>
         </form>
       </section>
       <section class="results" aria-labelledby="results-title">
         <div class="result-header">
-          <div><h2 id="results-title">Latest result</h2><p id="run-status" class="hint" role="status">Loading results…</p></div>
+          <div><h2 id="results-title">Your test result</h2><p id="run-status" class="hint" role="status">Loading results…</p></div>
           <div class="exports" id="exports" hidden>
             <a class="secondary" id="markdown" aria-label="Download Markdown" hidden><span aria-hidden="true">↓</span> Markdown</a>
             <a class="secondary" id="json" aria-label="Download JSON" hidden><span aria-hidden="true">↓</span> JSON</a>
           </div>
         </div>
         <progress id="progress" aria-label="Measured trials attempted" max="5" hidden></progress>
+        <ol class="timing-flow" aria-label="How the test measures a response">
+          <li><strong>Wait for the answer</strong><span>Time until you see the first text</span></li>
+          <li><strong>Watch it write</strong><span>How fast it produces text</span></li>
+          <li><strong>Finish</strong><span>Total time from request to end</span></li>
+        </ol>
+        <p class="hint">This test measures speed. Use the sample answer to see whether the model did the task well.</p>
         <div id="details" hidden>
           <div class="model-summary">
             <h3 id="model-name"></h3>
             <p id="placement" class="hint"></p>
             <p id="answer-count" class="answer-count"></p>
           </div>
+          <p id="result-summary" class="result-summary" hidden></p>
+          <figure id="answer-timeline" class="answer-timeline" hidden>
+            <div class="answer-track" aria-hidden="true"><span id="answer-wait"></span></div>
+            <figcaption id="answer-timing-text" class="hint"></figcaption>
+          </figure>
+          <details class="method" id="answer-preview" hidden>
+            <summary>See what the model wrote</summary>
+            <blockquote id="answer-text"></blockquote>
+            <p class="hint">An excerpt from the test. Judge the answer separately from its speed.</p>
+          </details>
           <section id="startup-result" class="model-summary" aria-labelledby="startup-title" hidden>
             <h3 id="startup-title">Startup request</h3>
             <p id="startup-detail" class="hint"></p>
@@ -95,19 +133,53 @@
             <p class="hint">Bars share one time scale. Total is measured separately by the app and includes waiting.</p>
           </details>
           <details class="method">
-            <summary>How to read these metrics</summary>
-            <ol class="timing-flow" aria-label="What happens during each request">
-              <li><strong>Load</strong><span>Prepare the model if needed</span></li>
-              <li><strong>Read input</strong><span>Process the prompt or image</span></li>
-              <li><strong>Generate</strong><span>Produce the reply</span></li>
-            </ol>
-            <p><strong>First visible text</strong> measures the wait until the answer starts. <strong>Total response time</strong> measures the whole request.</p>
-            <p>Each value is the median of the trials with a valid measurement. Higher is faster for tokens per second. Lower is faster for time.</p>
+            <summary>How we measure</summary>
+            <p>Each number is the middle value across trials that supplied a valid measurement. Higher is faster for tokens per second. Lower is faster for time.</p>
             <p>Generation speed can include thinking. Very short outputs are excluded from generation speed. Prompt processing speed requires Ollama to report cached input tokens.</p>
           </details>
         </div>
       </section>
     </div>
+    <section class="results hardware model-section" id="model-guide" aria-labelledby="guide-title">
+      <h2 id="guide-title">Find a model for this computer</h2>
+      <p>Memory estimates help you pick a download. A successful test shows what actually ran.</p>
+      <div class="catalog-controls">
+        <label class="catalog-filter">Task<select id="catalog-task"><option value="">All tasks</option></select></label>
+        <label class="catalog-filter">Estimated fit<select id="catalog-fit"><option value="">All estimates</option>
+          <option>Good starting point</option><option>May run slowly</option><option>Probably too large</option><option>Fit unknown</option>
+        </select></label>
+      </div>
+      <div class="catalog" id="catalog"></div>
+      <p id="catalog-empty" class="hint notes" hidden>No models match those filters.</p>
+      <p id="guide-download-status" class="hint" role="status" hidden></p>
+      <details class="method">
+        <summary>How memory estimates work</summary>
+        <p class="hint" id="guide-method"></p>
+        <p class="hint"><a href="https://modelfit.io/llm-memory-calculator/" rel="noreferrer">Explore memory sizes on ModelFit</a> · <a href="https://ollama.com/search" rel="noreferrer">Browse the Ollama catalog</a></p>
+        <p class="hint">Ollama download counts show activity across model families. They do not measure answer quality.</p>
+      </details>
+    </section>
+    <section class="results history cloud-reference" aria-labelledby="cloud-title">
+      <h2 id="cloud-title">How does this compare with ChatGPT or Claude?</h2>
+      <p>Compare two local runs below using the same test. For cloud models, public benchmarks show how long flagship and lower-cost models take to begin answering and finish over an API.</p>
+      <p class="hint">Cloud results depend on the provider and task. The published output rate below includes the wait before the answer. The local writing speed above uses the time Ollama spent generating.</p>
+      <details class="method">
+        <summary>See flagship and lower-cost examples</summary>
+        <p class="hint">Source: Artificial Analysis. Performance v3, snapshot from November 26, 2026. Figures average recent API workloads on OpenAI and Anthropic’s representative endpoints. Rates include reasoning tokens.</p>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Illustrative figures from Artificial Analysis">
+          <table>
+            <thead><tr><th scope="col">Cloud model and setting</th><th scope="col">Tier</th><th scope="col">Output Speed</th></tr></thead>
+            <tbody>
+              <tr><th scope="row"><a href="https://artificialanalysis.ai/models/gpt-6-2-astra" rel="noreferrer">GPT-6.2 Astra (Max)</a></th><td>Flagship</td><td>44 tok/s</td></tr>
+              <tr><th scope="row"><a href="https://artificialanalysis.ai/models/claude-opus-5-5" rel="noreferrer">Claude Opus 5.5 (Max, Default Fallback)</a></th><td>Flagship</td><td>117 tok/s</td></tr>
+              <tr><th scope="row"><a href="https://artificialanalysis.ai/models/gpt-6-luna" rel="noreferrer">GPT-6 Luna (Low)</a></th><td>Lower-cost</td><td>103 tok/s</td></tr>
+              <tr><th scope="row"><a href="https://artificialanalysis.ai/models/claude-haiku-5-5" rel="noreferrer">Claude Haiku 5.5 (Low)</a></th><td>Lower-cost</td><td>223 tok/s</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+      <p class="hint"><a href="https://artificialanalysis.ai/models" rel="noreferrer">See current cloud model benchmarks</a> · <a href="https://artificialanalysis.ai/methodology" rel="noreferrer">How they measure speed</a></p>
+    </section>
     <section class="results history" aria-labelledby="history-title">
       <div class="result-header">
         <div><h2 id="history-title">Run history</h2><p class="hint">Reports are saved automatically on this machine.</p></div>
@@ -122,6 +194,7 @@
           <label>Run B<select id="run-b"></select></label>
         </div>
         <p id="compare-note" class="hint notes" hidden></p>
+        <p id="compare-summary" class="compare-summary" hidden></p>
         <div class="table-scroll" tabindex="0" role="region" aria-label="Run comparison table">
           <table>
             <thead><tr><th scope="col">Measurement</th><th scope="col">Run A</th><th scope="col">Run B</th></tr></thead>
@@ -129,26 +202,6 @@
           </table>
         </div>
       </div>
-    </section>
-    <section class="results hardware" aria-labelledby="hardware-title">
-      <div class="result-header">
-        <div><h2 id="hardware-title">This PC</h2><p id="hardware-status" class="hint" role="status">Reading hardware…</p></div>
-        <button type="button" class="quiet" id="refresh-hardware">Refresh hardware</button>
-      </div>
-      <dl id="hardware-facts" class="hardware-facts"></dl>
-      <details class="method" id="model-guide">
-        <summary>Find a model to download</summary>
-        <p>Choose by task and estimated memory. Picks come from public model catalogs.</p>
-        <p class="hint"><a href="https://ollama.com/search" rel="noreferrer">Browse popular Ollama models</a> · <a href="https://huggingface.co/models?library=gguf&amp;sort=downloads" rel="noreferrer">Hugging Face downloads in the last 30 days</a></p>
-        <label class="catalog-filter">Filter by task<select id="catalog-task"><option value="">All tasks</option></select></label>
-        <div class="catalog" id="catalog"></div>
-        <p id="guide-download-status" class="hint" role="status" hidden></p>
-        <details class="method">
-          <summary>How we estimate fit and count popularity</summary>
-          <p class="hint" id="guide-method"></p>
-          <p class="hint">Ollama counts are snapshots for whole model families. Download counts show activity on each site and do not measure quality.</p>
-        </details>
-      </details>
     </section>
   </main>
 </body>

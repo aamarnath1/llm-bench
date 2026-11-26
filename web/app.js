@@ -7,10 +7,10 @@ const stopButton = byId("stop");
 const download = byId("download");
 const presetPicker = byId("preset");
 const metrics = [
-  ["decode_tps", "Generation speed", "tok/s", "How fast the model generates text."],
-  ["first_text_ms", "First visible text", "ms", "Wait before the answer appears."],
-  ["wall_ms", "Total response time", "ms", "From request to finished response."],
-  ["prefill_tps", "Prompt processing", "tok/s", "How fast the model reads uncached input."],
+  ["first_text_ms", "Wait for the answer", "ms", "Time until the first answer text appears."],
+  ["decode_tps", "Writing speed", "tok/s", "Text pieces generated per second. This can include thinking tokens."],
+  ["wall_ms", "Time to finish", "ms", "Time from request to the end of the response."],
+  ["prefill_tps", "Reading the prompt", "tok/s", "How fast the model reads input that it hasn’t cached."],
 ];
 const format = new Intl.NumberFormat(undefined, {maximumFractionDigits: 2});
 let running = false;
@@ -20,6 +20,7 @@ let refreshNumber = 0;
 let downloading = false;
 let startingDownload = false;
 let starter = null;
+let catalog = [];
 let catalogInstalled = {};
 let catalogDigests = {};
 let ollamaOnline = false;
@@ -29,6 +30,7 @@ let sendingStop = false;
 let modelRefresh = 0;
 let savedRuns = [];
 let lastSavedRun = null;
+let lastRunModel = null;
 let historyRefresh = 0;
 let presets = [];
 
@@ -40,6 +42,7 @@ function showConnection(state, label) {
 
 function updateControls() {
   const busy = running || starting || downloading || startingDownload;
+  byId("test-controls").hidden = !running && model.options.length < 2;
   model.disabled = busy || model.options.length < 2;
   presetPicker.disabled = model.disabled || !presets.length;
   runButton.disabled = model.disabled || !model.value || !presetPicker.value;
@@ -49,17 +52,17 @@ function updateControls() {
     const present = Object.hasOwn(catalogInstalled, tag);
     const digest = catalogDigests[tag];
     const checked = button.dataset.checkedDigest;
-    const revision = button.previousElementSibling;
+    const revision = button.closest("article").querySelector(".catalog-revision");
     const differs = digest && !digest.startsWith(checked);
     revision.hidden = !differs;
     revision.textContent = differs
       ? `Installed revision ${digest.slice(0, 12)} differs from catalog revision ${checked}. The estimate uses the catalog revision.`
       : "";
-    button.disabled = busy || !ollamaOnline || present;
-    button.textContent = present ? "Installed" : "Download with Ollama";
+    button.disabled = busy || !ollamaOnline;
+    button.textContent = present ? "Use installed model" : "Download model";
   }
   byId("run-label").textContent = running ? (stopping ? "Stopping…" : "Benchmark running…")
-    : starting ? "Starting…" : "Run benchmark";
+    : starting ? "Starting…" : presetPicker.value === "short-v1" ? "Run quick test" : "Run selected test";
   stopButton.hidden = !running || stopping;
   stopButton.disabled = sendingStop;
 }
@@ -78,7 +81,11 @@ function describePreset() {
     "cold-v1": "Compares the first request with later requests. Wait for Ollama to unload its models first.",
   };
   byId("preset-description").textContent = descriptions[preset.id];
+  byId("test-task").textContent = preset.id === "short-v1"
+    ? "Ask the model to write a guide to a fictional nature reserve and time the reply."
+    : `${preset.label} · ${descriptions[preset.id]}`;
   byId("vision-preview").hidden = preset.id !== "vision-v1";
+  updateControls();
 }
 
 async function loadPresets() {
@@ -115,8 +122,8 @@ async function refreshModels(selectTag = null) {
   const number = ++modelRefresh;
   const refresh = byId("refresh");
   const status = byId("model-status");
-  const recovering = byId("connection").dataset.state === "offline";
   refresh.disabled = true;
+  byId("check-ollama").disabled = true;
   showConnection("checking", "Checking Ollama");
   status.textContent = "Checking Ollama…";
   try {
@@ -124,24 +131,19 @@ async function refreshModels(selectTag = null) {
     if (number !== modelRefresh) return;
     const {models} = data;
     starter = data.starter;
-    const previous = selectTag || model.value;
+    const previous = selectTag || model.value || lastRunModel;
     catalogInstalled = data.catalog_installed || {};
     catalogDigests = data.catalog_digests || {};
     ollamaOnline = true;
     model.replaceChildren(new Option("Choose a model", ""),
       ...models.map((name) => new Option(name, name)));
     if (models.includes(previous)) model.value = previous;
+    else if (Object.hasOwn(catalogInstalled, starter)) model.value = catalogInstalled[starter];
     else if (models.length === 1) model.value = models[0];
-    const hasStarter = models.includes(starter) || Object.hasOwn(catalogInstalled, starter);
-    byId("starter").hidden = hasStarter;
-    const setup = byId("setup-help");
-    const starterPanel = models.length ? setup : byId("starter-main");
-    if (byId("starter").parentElement !== starterPanel) starterPanel.append(byId("starter"));
-    byId("install-help").hidden = true;
-    setup.hidden = !models.length || hasStarter;
-    if (recovering) setup.open = false;
-    byId("starter-info").textContent = `${starter} · about 398 MB`;
-    status.textContent = models.length ? "" : "Download the starter model to run your first test.";
+    byId("starter").hidden = Boolean(models.length);
+    byId("setup-help").hidden = true;
+    describeStarter();
+    status.textContent = models.length ? "" : "Ollama is ready. Choose a model to get started.";
     showConnection("online", "Ollama connected");
   } catch (error) {
     if (number !== modelRefresh) return;
@@ -151,17 +153,23 @@ async function refreshModels(selectTag = null) {
     ollamaOnline = false;
     starter = null;
     byId("starter").hidden = true;
-    status.textContent = error.message;
+    status.textContent = error.message.startsWith("Can’t reach") ? error.message : "";
     byId("setup-help").hidden = false;
-    byId("setup-help").open = true;
-    byId("install-help").hidden = false;
-    showConnection("offline", "Ollama offline");
+    showConnection("offline", "Ollama not connected");
   } finally {
     if (number === modelRefresh) {
       refresh.disabled = false;
+      byId("check-ollama").disabled = false;
       updateControls();
     }
   }
+}
+
+function describeStarter() {
+  const entry = catalog.find((item) => item.tag === starter);
+  byId("starter-info").textContent = entry
+    ? `${entry.name} · ${Math.round(entry.download_bytes / 1e6)} MB. Try a short writing task. ${entry.fit_reason}`
+    : "Try a small model on a short writing task. See more choices in the model guide.";
 }
 
 function showPull(pull) {
@@ -175,8 +183,8 @@ function showPull(pull) {
   status.textContent = {
     idle: "",
     running: pull.layer_percent == null ? "Preparing or verifying model…"
-      : `Downloading model · current layer ${pull.layer_percent}%`,
-    complete: `${pull.model || starter || "Model"} installed.`,
+      : `Downloading ${pull.model || "model"} · current file ${pull.layer_percent}%`,
+    complete: `${pull.model || starter || "Model"} is ready to test.`,
     failed: pull.error,
   }[pull.status];
   const guideStatus = byId("guide-download-status");
@@ -190,19 +198,50 @@ function gib(bytes) {
   return Number.isFinite(bytes) ? `${format.format(bytes / 1024 ** 3)} GiB` : "Unavailable";
 }
 
+function seconds(ms) {
+  return `${format.format(ms / 1000)} s`;
+}
+
+function filterCatalog() {
+  const task = byId("catalog-task").value;
+  const fit = byId("catalog-fit").value;
+  for (const entry of byId("catalog").children) {
+    entry.hidden = Boolean((task && entry.dataset.task !== task) || (fit && entry.dataset.fit !== fit));
+  }
+  byId("catalog-empty").hidden = [...byId("catalog").children].some((entry) => !entry.hidden);
+}
+
+function describeInstaller(system) {
+  const link = byId("ollama-download");
+  if (system === "Darwin") {
+    link.href = "https://ollama.com/download/Ollama.dmg";
+    link.textContent = "Download the Mac installer";
+    byId("install-help").textContent = "Open the download, move Ollama into Applications, and open it. Then return here.";
+  } else if (system === "Windows") {
+    link.href = "https://ollama.com/download/OllamaSetup.exe";
+    link.textContent = "Download the Windows installer";
+    byId("install-help").textContent = "Open the downloaded installer, then open Ollama from the Start menu and return here.";
+  }
+}
+
 async function refreshGuide() {
   const status = byId("hardware-status");
   const button = byId("refresh-hardware");
   button.disabled = true;
   try {
     const {hardware, models, checked, context} = await request("/api/guide");
-    const ram = hardware.ram_total_bytes == null ? "Unavailable"
+    catalog = models;
+    describeInstaller(hardware.system);
+    describeStarter();
+    const ram = hardware.ram_available_bytes == null ? gib(hardware.ram_total_bytes)
       : `${gib(hardware.ram_available_bytes)} available of ${gib(hardware.ram_total_bytes)}`;
+    const unified = hardware.memory_kind === "unified";
     const gpu = hardware.adapters?.map((adapter) => ["GPU", [adapter.name,
-      `${gib(adapter.dedicated_bytes)} dedicated`, `${gib(adapter.shared_limit_bytes)} shared limit`,
+      `${gib(adapter.dedicated_bytes)} dedicated`,
     ].join(" · ")]);
-    const facts = [["CPU", hardware.cpu || "Unavailable"], ["System RAM", ram],
-      ...(gpu?.length ? gpu : [["GPU", gpu ? "No physical DXGI adapter listed" : "Unavailable"]])];
+    const facts = [[unified ? "Chip" : "Processor", hardware.cpu || "Unavailable"],
+      [unified ? "Unified memory" : "System memory", ram],
+      ...(gpu?.length ? gpu : [["Graphics", hardware.graphics || (gpu ? "None detected" : "Unavailable")]])];
     byId("hardware-facts").replaceChildren(...facts.map(([label, value]) => {
       const item = document.createElement("div");
       const term = document.createElement("dt");
@@ -212,20 +251,24 @@ async function refreshGuide() {
       item.append(term, detail);
       return item;
     }));
-    status.textContent = `${hardware.system} ${hardware.architecture} · Local hardware snapshot`;
-    byId("guide-method").textContent = `Curated by task and download size. Model sizes checked ${checked}. ` +
-      `Estimated memory at ${format.format(context)} context tokens is download size plus the larger of 1 GiB and 25%. ` +
-      "GPU checks use dedicated capacity on one adapter. Ollama may still use the GPU " +
-      "when this estimate exceeds its capacity. Free VRAM and Ollama compatibility are unverified.";
+    status.textContent = unified ? "Memory is shared by macOS, your apps, and your graphics chip."
+      : hardware.system === "Windows" ? "Dedicated graphics memory is shown separately from system memory."
+      : "Hardware details may be limited on this system.";
+    byId("guide-method").textContent = `Model sizes checked ${checked}. At ${format.format(context)} context tokens, ` +
+      "the quick-test estimate adds at least 1 GiB or 25% to the package size, whichever is larger. " +
+      "Longer inputs, other apps, and Ollama settings can change what fits. Graphics capacity is not free memory.";
     const taskFilter = byId("catalog-task");
     const currentTask = taskFilter.value;
     const tasks = [...new Set(models.map((entry) => entry.task))];
     taskFilter.replaceChildren(new Option("All tasks", ""), ...tasks.map((name) => new Option(name, name)));
     taskFilter.value = tasks.includes(currentTask) ? currentTask : "";
-    byId("catalog").replaceChildren(...models.map((entry) => {
+    const fitOrder = ["Good starting point", "May run slowly", "Fit unknown", "Probably too large"];
+    const ordered = [...models].sort((a, b) =>
+      fitOrder.indexOf(a.fit) - fitOrder.indexOf(b.fit) || a.download_bytes - b.download_bytes);
+    byId("catalog").replaceChildren(...ordered.map((entry) => {
       const article = document.createElement("article");
       article.dataset.task = entry.task;
-      article.hidden = Boolean(taskFilter.value && entry.task !== taskFilter.value);
+      article.dataset.fit = entry.fit;
       const title = document.createElement("h3");
       title.textContent = entry.name;
       const links = document.createElement("p");
@@ -240,33 +283,56 @@ async function refreshGuide() {
       publisher.textContent = "Publisher model card";
       links.append(source, " · ", publisher);
       const task = document.createElement("p");
-      task.textContent = `${entry.task} · ${format.format(entry.download_bytes / 1e9)} GB download`;
+      const uses = {"Quick setup test": "Try the app with a short writing task",
+        "General text": "Draft a message or summarize a note", "Images and text": "Describe a photo or chart",
+        "Code": "Explain a code snippet or draft a small script", "Reasoning": "Work through a multi-step question"};
+      task.textContent = `${uses[entry.task] || entry.task} · ${format.format(entry.download_bytes / 1e9)} GB download`;
       const popularity = document.createElement("p");
       popularity.className = "hint";
       popularity.textContent = `${entry.family_pulls} Ollama family pulls`;
       const fit = document.createElement("p");
-      fit.textContent = `${entry.fit} · ${gib(entry.screening_bytes)} estimated memory`;
-      const ramFit = document.createElement("p");
-      ramFit.className = "hint";
-      if (hardware.ram_available_bytes == null) {
-        ramFit.textContent = "Available system RAM unreported";
-      } else if (hardware.ram_available_bytes >= entry.screening_bytes) {
-        ramFit.textContent = "Available system RAM meets estimate";
-      } else {
-        ramFit.textContent = "Available system RAM below estimate";
+      fit.className = "fit-label";
+      fit.textContent = entry.fit;
+      const reason = document.createElement("p");
+      reason.className = "hint";
+      reason.textContent = `${gib(entry.screening_bytes)} estimated for the quick test. ${entry.fit_reason}`;
+      const memory = document.createElement("meter");
+      memory.className = "fit-meter";
+      const comparable = Number.isFinite(entry.budget_bytes) && entry.budget_bytes > 0;
+      memory.hidden = !comparable;
+      if (comparable) {
+        memory.max = Math.max(entry.budget_bytes, entry.screening_bytes);
+        memory.value = entry.screening_bytes;
+        memory.low = entry.budget_bytes * 0.85;
+        memory.high = entry.budget_bytes;
+        memory.optimum = 0;
+        memory.setAttribute("aria-label", `${gib(entry.screening_bytes)} needed compared with ${gib(entry.budget_bytes)} estimated budget`);
+        reason.append(` Estimated budget: ${gib(entry.budget_bytes)}.`);
       }
       const pull = document.createElement("button");
       const revision = document.createElement("p");
-      revision.className = "hint";
+      revision.className = "hint catalog-revision";
       revision.hidden = true;
       pull.type = "button";
       pull.className = "secondary";
       pull.dataset.model = entry.tag;
       pull.dataset.checkedDigest = entry.checked_digest;
-      pull.addEventListener("click", () => downloadModel(entry.tag));
-      article.append(title, task, fit, ramFit, popularity, links, revision, pull);
+      pull.addEventListener("click", () => {
+        if (Object.hasOwn(catalogInstalled, entry.tag)) {
+          model.value = catalogInstalled[entry.tag];
+          updateControls();
+          runButton.focus();
+        } else downloadModel(entry.tag);
+      });
+      const information = document.createElement("details");
+      information.className = "catalog-info";
+      const label = document.createElement("summary");
+      label.textContent = "Model sources";
+      information.append(label, popularity, links);
+      article.append(title, task, fit, reason, memory, revision, pull, information);
       return article;
     }));
+    filterCatalog();
     updateControls();
   } catch (error) {
     status.textContent = error.message;
@@ -281,6 +347,10 @@ function showRun({running: active, stopping: stopPending, result, error, exports
   rendered = key;
   running = active;
   stopping = stopPending;
+  lastRunModel = result?.model.name ?? lastRunModel;
+  if (!model.value && lastRunModel && [...model.options].some((option) => option.value === lastRunModel)) {
+    model.value = lastRunModel;
+  }
   showPull(pull);
   updateControls();
   const status = byId("run-status");
@@ -304,10 +374,13 @@ function showRun({running: active, stopping: stopPending, result, error, exports
     const label = {complete: "Complete", partial: "Partial result", failed: "Failed",
       cancelled: "Cancelled", running: "Interrupted"}[result.status];
     const failure = result.trials.find((trial) => trial.error)?.error;
+    const retry = result.status === "failed" && failure?.includes("/api/generate returned HTTP 500")
+      ? "Ollama couldn’t run this model with its current settings. Try the starter model or another installed model."
+      : result.error;
     status.textContent = [label, `${summary.completed} of ${planned} trials completed`,
-      result.error, failure === result.error ? null : failure].filter(Boolean).join(" · ");
+      retry, failure === result.error ? null : failure].filter(Boolean).join(" · ");
   } else {
-    status.textContent = "Your measurements will appear here after the first trial.";
+    status.textContent = "Run a quick test to see how long your model takes to answer.";
   }
   byId("details").hidden = !result || (active && !attempted && !(cold && result.trials.length));
   byId("exports").hidden = !result || !exports.length;
@@ -407,6 +480,7 @@ function showRun({running: active, stopping: stopPending, result, error, exports
   const completed = result.trials.filter((trial) => trial.phase === "measure" && trial.status === "complete");
   const thinkingCount = completed.filter((trial) => trial.client.first_thinking_ns != null).length;
   const capped = completed.filter((trial) => trial.ollama.done_reason === "length").length;
+  showAnswer(summary, completed, capped);
   if (thinkingCount) {
     notes.push(`Ollama streamed thinking in ${thinkingCount} of ${summary.completed} completed trials.`);
   }
@@ -426,6 +500,31 @@ function showRun({running: active, stopping: stopPending, result, error, exports
     link.hidden = !exports.includes(file);
     link.href = `/reports/${encodeURIComponent(result.run_id)}/${file}`;
   }
+}
+
+function showAnswer(summary, completed, capped) {
+  const message = byId("result-summary");
+  const {first_text_ms: first, wall_ms: total} = summary.metrics;
+  message.hidden = !completed.length;
+  const wait = first.n ? `The answer appeared after ${seconds(first.median)} (typical wait).`
+    : "The model finished without showing an answer.";
+  const finish = total.n ? ` A typical request ended after ${seconds(total.median)}.` : "";
+  const limited = capped ? " Some replies reached the test’s length limit." : "";
+  message.textContent = wait + finish + limited;
+
+  const trial = completed.find(({client}) => Number.isFinite(client.first_text_ns)
+    && client.elapsed_ns > 0 && client.first_text_ns <= client.elapsed_ns);
+  byId("answer-timeline").hidden = !trial;
+  if (trial) {
+    const firstNs = trial.client.first_text_ns;
+    const totalNs = trial.client.elapsed_ns;
+    byId("answer-wait").style.width = `${firstNs / totalNs * 100}%`;
+    byId("answer-timing-text").textContent = `Trial ${trial.index}: answer appears at ${seconds(firstNs / 1e6)}. Request ends at ${seconds(totalNs / 1e6)}.`;
+  }
+
+  const excerpt = completed.find((attempt) => attempt.answer_excerpt)?.answer_excerpt;
+  byId("answer-preview").hidden = !excerpt;
+  byId("answer-text").textContent = excerpt || "";
 }
 
 function setRows(id, rows) {
@@ -475,10 +574,12 @@ function showComparison() {
     savedRuns.find((run) => run.run_id === byId(id).value));
   const [a, b] = selected;
   const note = byId("compare-note");
+  const plain = byId("compare-summary");
   const host = (run) => JSON.stringify([run.host_hardware?.cpu, run.host_hardware?.architecture,
     run.host_hardware?.ram_total_bytes, run.host_hardware?.adapters]);
   const config = (run) => Object.entries(run.model.configuration_sha256 || {}).sort().toString();
   const notes = [];
+  plain.hidden = true;
   if (a && b) {
     const conditions = [
       ["model revision", a.model.digest, b.model.digest],
@@ -490,6 +591,16 @@ function showComparison() {
     const differences = conditions.filter(([, first, second]) =>
       JSON.stringify(first) !== JSON.stringify(second)).map(([label]) => label);
     if (differences.length) notes.push(`Runs differ in ${differences.join(", ")}.`);
+    const waitA = a.summary.metrics.first_text_ms;
+    const waitB = b.summary.metrics.first_text_ms;
+    const sameTest = JSON.stringify(a.preset) === JSON.stringify(b.preset);
+    if (sameTest && a.status === "complete" && b.status === "complete" && waitA.n && waitB.n) {
+      const delta = waitB.median - waitA.median;
+      plain.hidden = false;
+      const gap = Math.abs(delta);
+      plain.textContent = gap < 10 ? "The typical waits for an answer were almost the same."
+        : `In these runs, B started answering ${seconds(gap)} ${delta < 0 ? "sooner" : "later"} than A.`;
+    }
     if (selected.some((run) => run.status !== "complete")) {
       notes.push("At least one run ended early or failed. Use the completed trial and sample counts.");
     }
@@ -589,12 +700,7 @@ async function refreshRun() {
 }
 
 byId("refresh").addEventListener("click", () => refreshModels());
-byId("browse-models").addEventListener("click", (event) => {
-  event.preventDefault();
-  const guide = byId("model-guide");
-  guide.open = true;
-  guide.querySelector("summary").focus();
-});
+byId("check-ollama").addEventListener("click", () => refreshModels());
 byId("refresh-history").addEventListener("click", refreshHistory);
 byId("run-a").addEventListener("change", showComparison);
 byId("run-b").addEventListener("change", showComparison);
@@ -638,10 +744,8 @@ async function downloadModel(tag) {
 }
 download.addEventListener("click", () => downloadModel(starter));
 byId("refresh-hardware").addEventListener("click", refreshGuide);
-byId("catalog-task").addEventListener("change", (event) => {
-  const task = event.target.value;
-  for (const card of byId("catalog").children) card.hidden = Boolean(task && card.dataset.task !== task);
-});
+byId("catalog-task").addEventListener("change", filterCatalog);
+byId("catalog-fit").addEventListener("change", filterCatalog);
 byId("run-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (runButton.disabled) return;

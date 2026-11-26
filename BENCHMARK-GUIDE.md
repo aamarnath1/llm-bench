@@ -51,29 +51,32 @@ require no model downloads.
 3. Open Terminal in the extracted folder, run `python3 bench_web.py` with Python 3.10 or
    newer, and open [127.0.0.1:8765](http://127.0.0.1:8765). Keep Terminal open during the test.
 
-Reports are saved in `results/short-v1`. The hardware guide currently reads Windows hardware.
-The Mac source preview is covered by automated tests on Apple Silicon. A live Ollama run on
-a Mac and native packaging still need verification.
+Reports from source are saved in `results/short-v1`. The packaged Mac app uses
+`~/Library/Application Support/LLM Bench/results/short-v1`.
 
 ### Run history
 
 The dashboard automatically loads saved runs from its report directory. Select any two under
 **Run history** to see metrics side by side and download their original reports. **Trial timings**
 shows load, prompt processing, decode, and total time for each trial in the latest run.
+New JSON reports can include up to 480 characters of visible answer text from the first completed
+measured trial that produced an answer. The test uses a built-in prompt. This excerpt is for
+reviewing the answer and does not enter the timing calculations.
 
 The portable app uses your local app data folder by default, so reports survive replacing the
 extracted program. To keep reports beside the executable instead, open PowerShell in the
 extracted folder and launch `& '.\LLM Bench.exe' --out '.\results'`.
 
-If you already have models, the optional starter download is under **Ollama setup**.
+With Ollama connected and no models installed, **Download starter model** appears in
+**Try a quick test**. With models already installed, the starter remains in the model guide.
 
 ### Hardware and model guide
 
-**This PC** reads the CPU, usable and available physical RAM, and each Windows DXGI hardware
-adapter. Shared GPU memory is a Windows-reported limit backed by system RAM. Dedicated memory is
-capacity. The app does not measure free VRAM or assume Ollama picked a specific adapter. Hardware
-data stays local and is included in new JSON benchmark reports for reproduction.
-If Windows cannot finish reading adapters, GPU inventory is shown as unavailable.
+**This computer** shows the processor, graphics, and memory reported by the operating system.
+Apple Silicon has one unified memory pool for macOS, apps, and graphics. Windows reports system
+RAM and dedicated GPU capacity separately. Shared Windows GPU memory comes from system RAM.
+The guide leaves unknown values unavailable. Hardware data stays local and is included in new
+JSON benchmark reports for reproduction.
 
 **Find a model to download** lists starter, general text, code, and reasoning options with exact
 Ollama tags, reference manifest IDs, and download sizes from each manifest's config and layer
@@ -81,16 +84,17 @@ byte counts. Actual transfers can be smaller when Ollama already has matching la
 If an installed tag points to a different manifest, its card shows both revision IDs and
 identifies the catalog revision as the basis for the estimate. Downloads use the existing
 Ollama installation and require an explicit click. The estimate uses the larger of 1 GiB or 25%
-headroom above the displayed download size at the short preset's context. It looks for one GPU
-with enough dedicated capacity or enough available system RAM to try a run. Ollama may still
-load the whole model on the GPU when the estimate exceeds dedicated capacity.
-It never sums adapters or treats shared memory as additional RAM. Model sizes and memory use can
+overhead above the displayed download size at the short preset's context. On Apple Silicon,
+it reserves at least 2 GiB or 25% of total unified memory, whichever is larger. On Windows, it
+compares the footprint with one GPU's dedicated capacity or currently available system RAM.
+Actual placement depends on Ollama. The guide keeps adapter capacities separate and counts
+shared memory as part of system RAM. Model sizes and memory use can
 change with model revisions, runtime options, and drivers. Consult the publisher's model card
 for license and runtime requirements, and verify placement with a real run.
 
 Each card links to the exact Ollama package and the original publisher's model card. The
 publisher card describes the model family, and the package page identifies the downloadable
-variant. The catalog is an unranked selection by task and resource envelope. Cards include a
+variant. The guide sorts this curated catalog by estimated fit and download size. Cards include a
 dated snapshot of Ollama pulls for the full model family. [Hugging Face's 30-day
 downloads](https://huggingface.co/models?library=gguf&sort=downloads) measure activity on its Hub.
 The [Ollama catalog](https://ollama.com/search) is a separate discovery source. Popularity does

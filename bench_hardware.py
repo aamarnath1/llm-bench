@@ -1,8 +1,10 @@
-"""Read host memory and Windows display adapters without vendor tooling."""
+"""Read local hardware facts without requiring extra software."""
 
 import ctypes as C
 from ctypes import wintypes as W
+import json
 import platform
+import subprocess
 from uuid import UUID
 
 
@@ -73,15 +75,61 @@ def windows_adapters() -> list[dict]:
     return rows
 
 
+def _macos_probe(*command: str, timeout: float) -> str | None:
+    """Run a fixed macOS system query within a bounded wait."""
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8",
+                                errors="replace", check=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout.strip() or None
+
+
+def _macos_hardware(record: dict) -> None:
+    """Fill a Mac snapshot; leave live available memory and VRAM unreported."""
+    sysctl = "/usr/sbin/sysctl"
+    memory = _macos_probe(sysctl, "-n", "hw.memsize", timeout=1)
+    if memory and memory.isascii() and memory.isdigit() and len(memory) <= 20:
+        record["ram_total_bytes"] = int(memory) or None
+    record["cpu"] = _macos_probe(sysctl, "-n", "machdep.cpu.brand_string", timeout=1)
+    if record["architecture"] == "arm64" or _macos_probe(
+        sysctl, "-n", "hw.optional.arm64", timeout=1
+    ) == "1":
+        record.update(architecture="arm64", memory_kind="unified")
+    elif record["architecture"] in ("i386", "x86_64"):
+        record["memory_kind"] = "system"
+
+    raw = _macos_probe("/usr/sbin/system_profiler", "-json", "-detailLevel", "mini",
+                       "SPDisplaysDataType", timeout=3)
+    if not raw:
+        return
+    try:
+        profile = json.loads(raw)
+    except ValueError:
+        return
+    displays = profile.get("SPDisplaysDataType") if isinstance(profile, dict) else None
+    if isinstance(displays, list):
+        models = [entry.get("sppci_model") for entry in displays if isinstance(entry, dict)]
+        names = dict.fromkeys(
+            name.strip() for name in models if isinstance(name, str) and name.strip()
+        )
+        record["graphics"] = ", ".join(names) or None
+
+
 def read_hardware() -> dict:
     """Return available host facts and preserve unavailable probes as null."""
     system = platform.system()
     record = {"system": system, "architecture": platform.machine(), "cpu": None,
-              "ram_total_bytes": None, "ram_available_bytes": None, "adapters": None}
+              "ram_total_bytes": None, "ram_available_bytes": None, "adapters": None,
+              "memory_kind": None, "graphics": None}
+    if system == "Darwin":
+        _macos_hardware(record)
+        return record
     if system != "Windows":
         return record
     import winreg
 
+    record["memory_kind"] = "system"
     try:
         key_path = r"HARDWARE\DESCRIPTION\System\CentralProcessor\0"
         with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key_path) as key:

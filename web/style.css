@@ -37,15 +37,17 @@ body { margin: 0; }
 .connection[data-state='online'] { color: var(--header-good); }
 .connection[data-state='offline'] { color: var(--header-warn); }
 
-main { padding-block: 40px 64px; }
-.intro { margin-bottom: 26px; }
+main { padding-block: 26px 64px; }
+.section-nav { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-bottom: 26px; font-size: .85rem; font-weight: 650; }
+.section-nav a { padding-block: 5px; text-underline-offset: 4px; }
+.intro { margin-bottom: 20px; }
 h1, h2, h3, p, dl, dd { margin: 0; }
 h1 { font-size: 2.35rem; line-height: 1.15; letter-spacing: -.042em; font-weight: 720; }
 h2 { font-size: 1.125rem; letter-spacing: -.025em; font-weight: 710; }
 h3 { font: 600 1.06rem/1.45 var(--mono); overflow-wrap: anywhere; }
 p { color: var(--muted); max-width: 66ch; }
 .intro p { margin-top: 10px; }
-.workspace { display: grid; grid-template-columns: minmax(245px, 285px) minmax(0, 1fr); border: 1px solid var(--line); background: var(--panel); }
+.workspace { display: grid; grid-template-columns: minmax(250px, 315px) minmax(0, 1fr); border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
 .setup, .results { min-width: 0; }
 .setup { padding: 23px; border-right: 1px solid var(--line); background: var(--subtle); }
 .setup h2 { margin-bottom: 16px; }
@@ -73,9 +75,13 @@ button:disabled { cursor: default; }
 .browse-models { margin-top: 12px; }
 .action-status[data-error='true'] { color: var(--warn); }
 #model-status, #setup-help, #download-status { margin-top: 6px; }
-.starter { display: grid; justify-items: start; gap: 7px; margin-top: 12px; }
+.starter { display: grid; gap: 8px; margin-top: 12px; }
+.starter h3, .setup-help h3 { font: inherit; color: var(--ink); font-weight: 700; }
 .setup-help { margin-top: 10px; color: var(--muted); font-size: .84rem; }
-.setup-help summary { cursor: pointer; }
+.setup-help ol { display: grid; gap: 9px; padding-inline-start: 20px; margin: 10px 0; }
+.setup-help li { padding-inline-start: 3px; }
+#test-task { margin-block: 8px 12px; }
+.test-options { margin-top: 13px; }
 .preset { margin: 17px 0 14px; }
 .preset span { display: block; font-size: .79rem; color: var(--muted); }
 .preset span:empty { display: none; }
@@ -111,8 +117,13 @@ progress { width: 100%; margin: 10px 0 0; accent-color: var(--accent); }
 .method summary { cursor: pointer; font-weight: 650; }
 .method p { margin: 8px 0 0; }
 .timing-flow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; padding: 0; margin: 12px 0; background: var(--line); border: 1px solid var(--line); list-style: none; }
-.timing-flow li { padding: 8px; background: var(--subtle); }
+.timing-flow li { padding: 9px 11px; background: var(--subtle); font-size: .84rem; }
 .timing-flow span { display: block; color: var(--muted); }
+.result-summary, .compare-summary { margin-top: 12px; color: var(--ink); font-weight: 640; }
+.answer-timeline { margin: 12px 0; }
+.answer-track { overflow: hidden; height: 9px; margin-bottom: 5px; border-radius: 5px; background: var(--line); }
+.answer-track span { display: block; height: 100%; background: var(--accent); }
+#answer-text { margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
 .timing-cell { min-width: 72px; white-space: nowrap; }
 .timing-cell meter { display: block; width: 100%; height: 9px; }
 .metric-help summary { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
@@ -120,11 +131,21 @@ progress { width: 100%; margin: 10px 0 0; accent-color: var(--accent); }
 .hardware-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 8px 18px; margin-top: 12px; }
 .hardware-facts dt { font-size: .8rem; color: var(--muted); }
 .hardware-facts dd { font-size: .9rem; overflow-wrap: anywhere; }
-.catalog { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 0 24px; margin-top: 12px; }
-.catalog article { padding: 13px 0; border-top: 1px solid var(--line); }
+.device-overview { margin: 0 0 22px; padding: 13px 0; border-block: 1px solid var(--line); }
+.device-overview > p { margin-top: 8px; }
+.catalog { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 0 22px; margin-top: 12px; }
+.catalog article { padding: 14px 0; border-top: 1px solid var(--line); }
 .catalog h3 { font: inherit; font-weight: 650; }
-.catalog .secondary { margin-top: 8px; }
-.catalog-filter { display: block; max-width: 260px; margin-top: 12px; }
+.catalog .secondary, .catalog-info, .fit-label { margin-top: 8px; }
+.catalog-controls { display: flex; gap: 12px; flex-wrap: wrap; }
+.catalog-filter { display: block; flex: 1 1 195px; max-width: 260px; margin-top: 12px; }
+.fit-label { color: var(--ink); font-size: .85rem; font-weight: 690; }
+[data-fit="Good starting point"] .fit-label { color: var(--good); }
+[data-fit="Probably too large"] .fit-label, [data-fit="May run slowly"] .fit-label { color: var(--warn); }
+.fit-meter { display: block; width: min(100%, 270px); height: 12px; margin-top: 3px; }
+.catalog-info { font-size: .8rem; }
+.catalog-info summary { cursor: pointer; }
+.cloud-reference > p, .model-section > p { margin-top: 6px; }
 .run-pickers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
 .run-pickers select { font-weight: 400; }
 .table-scroll { overflow: auto; margin-top: 12px; }
@@ -142,6 +163,7 @@ thead th { background: var(--subtle); color: var(--muted); }
   .setup { border-right: 0; border-bottom: 1px solid var(--line); }
   .setup, .workspace .results { padding: 16px; }
   .run-pickers { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  .device-overview .hardware-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 400px) {

@@ -39,21 +39,47 @@ MODELS = {
 }
 
 
-def model_fit(size: int, hardware: dict) -> tuple[str, int]:
-    """Classify a screening estimate without assuming a runtime placement."""
+def _fit_details(size: int, hardware: dict) -> tuple[str, int, int | None, str]:
+    """Compare an estimated workload to one memory pool at a time."""
     estimate = size + max(GIB, (size + 3) // 4)
-    adapters = hardware["adapters"]
+    if hardware.get("memory_kind") == "unified":
+        total = hardware.get("ram_total_bytes")
+        if total is None:
+            return "Fit unknown", estimate, None, "Installed unified memory was not reported."
+        if estimate > total:
+            return ("Probably too large", estimate, total,
+                    "The estimate exceeds installed unified memory shared by the CPU and GPU.")
+        budget = max(0, total - max(2 * GIB, total // 4))
+        if estimate <= budget:
+            return ("Good starting point", estimate, budget,
+                    "The estimate leaves room for macOS in the unified memory pool. "
+                    "Available memory and placement are unverified.")
+        return ("May run slowly", estimate, budget,
+                "The estimate fits installed unified memory but leaves little room for macOS. "
+                "Close other apps before trying.")
+
+    adapters = hardware.get("adapters")
     known_gpu = max((item["dedicated_bytes"] for item in adapters or []), default=0)
     if known_gpu >= estimate:
-        return "GPU capacity candidate", estimate
-    available = hardware["ram_available_bytes"]
-    if available is None:
-        return "Fit unverified", estimate
-    if available >= estimate:
-        return "Check placement with a run", estimate
-    if adapters is None:
-        return "Fit unverified", estimate
-    return "Limited memory headroom", estimate
+        return ("Good starting point", estimate, known_gpu,
+                "One GPU reports enough dedicated capacity. "
+                "Free VRAM and placement are unverified.")
+    available = hardware.get("ram_available_bytes")
+    if available is not None and available >= estimate:
+        return ("May run slowly", estimate, available,
+                "Available system RAM covers the estimate. "
+                "The model may run partly or fully on CPU.")
+    if available is None or adapters is None:
+        return ("Fit unknown", estimate, None,
+                "Available system RAM or GPU capacity could not be verified.")
+    return ("Probably too large", estimate, max(available, known_gpu),
+            "The estimate exceeds available system RAM and the dedicated capacity of any one GPU.")
+
+
+def model_fit(size: int, hardware: dict) -> tuple[str, int]:
+    """Return the user-facing fit label and estimated inference requirement."""
+    fit, estimate, _, _ = _fit_details(size, hardware)
+    return fit, estimate
 
 
 def model_guide() -> dict:
@@ -61,9 +87,10 @@ def model_guide() -> dict:
     hardware = read_hardware()
     rows = []
     for tag, (name, task, size, digest_prefix, publisher_repo) in MODELS.items():
-        fit, estimate = model_fit(size, hardware)
+        fit, estimate, budget, reason = _fit_details(size, hardware)
         rows.append({"tag": tag, "name": name, "task": task, "download_bytes": size,
-                     "screening_bytes": estimate, "fit": fit, "checked_digest": digest_prefix,
+                     "screening_bytes": estimate, "fit": fit, "fit_reason": reason,
+                     "budget_bytes": budget, "checked_digest": digest_prefix,
                      "source": f"https://ollama.com/library/{tag}",
                      "family_pulls": FAMILY_PULLS[tag.split(":")[0]],
                      "publisher_card": f"https://huggingface.co/{publisher_repo}"})

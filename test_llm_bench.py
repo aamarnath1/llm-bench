@@ -61,6 +61,18 @@ class ReportTests(unittest.TestCase):
             trial["ollama"]["prompt_eval_cached_count"] = invalid
             self.assertIsNone(trial_metrics(trial, 128)["prefill_tps"])
 
+    def test_answer_excerpt_is_bounded_and_excludes_thinking(self) -> None:
+        frames = [b'{"thinking":"thinking only"}',
+                  json.dumps({"response": "Visible. " * 100}).encode(),
+                  b'{"done":true,"eval_count":256,"eval_duration":2000000000}']
+        model = {"name": "test", "digest": "fixture"}
+        with patch("llm_bench.ollama_request", return_value=nullcontext(frames)):
+            with patch("llm_bench.observe_residency", return_value={}):
+                trial = run_trial(11434, model, 1, PRESETS[SHORT])
+                next_trial = run_trial(11434, model, 2, PRESETS[SHORT], capture_answer=False)
+        self.assertEqual(trial["answer_excerpt"], ("Visible. " * 100)[:480].strip())
+        self.assertNotIn("answer_excerpt", next_trial)
+
     def test_new_presets_send_distinct_inputs_and_record_image_provenance(self) -> None:
         frames = [b'{"response":"Chart description."}',
                   b'{"done":true,"eval_count":32,"eval_duration":1000000}']

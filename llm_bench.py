@@ -137,7 +137,9 @@ def observe_residency(port: int, name: str) -> dict:
             if key in entry}
 
 
-def run_trial(port: int, model: dict, index: int, preset: dict) -> dict:
+def run_trial(
+    port: int, model: dict, index: int, preset: dict, *, capture_answer: bool = True,
+) -> dict:
     """Stream one fixed prompt and preserve raw server and client timings."""
     phase = "measure" if index else "cold" if preset["id"] == COLD else "warmup"
     prompt = (
@@ -180,6 +182,7 @@ def run_trial(port: int, model: dict, index: int, preset: dict) -> dict:
     if preset.get("think_requested") is not None:
         body["think"] = preset["think_requested"]
     started = None
+    preview = ""
     try:
         if preset["id"] == COLD:
             residents = metadata(port, "/api/ps").get("models")
@@ -209,6 +212,9 @@ def run_trial(port: int, model: dict, index: int, preset: dict) -> dict:
                     chunk = frame.get(channel)
                     if client[event] is None and isinstance(chunk, str) and chunk.strip():
                         client[event] = arrived
+                    if capture_answer and phase == "measure" and channel == "response":
+                        if isinstance(chunk, str) and len(preview) < 480:
+                            preview += (chunk if preview else chunk.lstrip())[:480 - len(preview)]
                 if frame.get("done") is True:
                     client["elapsed_ns"] = arrived
                     trial["ollama"] = {key: frame[key] for key in FIELDS if key in frame}
@@ -224,6 +230,8 @@ def run_trial(port: int, model: dict, index: int, preset: dict) -> dict:
         if observed_digest and observed_digest != model["digest"]:
             raise BenchError("Ollama reported a different loaded model digest")
         trial["status"] = "complete"
+        if preview.strip():
+            trial["answer_excerpt"] = preview.strip()
     except KeyboardInterrupt:
         trial["status"] = "cancelled"
     except BenchError as exc:
@@ -275,6 +283,7 @@ def benchmark(
                 raise BenchError("Choose a model that Ollama lists as supporting images.")
             if preset["thinking"] == "prefer-off":
                 preset["think_requested"] = thinking_request(run["model"])
+            capture_answer = True
             for index in range(preset["repetitions"] + 1):
                 if stop and stop.is_set():
                     raise KeyboardInterrupt
@@ -282,7 +291,8 @@ def benchmark(
                     "startup" if preset_id == COLD else "warm-up"
                 )
                 LOG.info("Running %s", label)
-                trial = run_trial(port, run["model"], index, preset)
+                trial = run_trial(port, run["model"], index, preset, capture_answer=capture_answer)
+                capture_answer = capture_answer and "answer_excerpt" not in trial
                 run["trials"].append(trial)
                 checkpoint()
                 if trial["status"] == "cancelled":
