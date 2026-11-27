@@ -89,4 +89,4 @@ Keep the existing lightweight browser app and warm neutral palette. Use a readab
 
 **Later.** A **Try this model** playground is a better first step toward chat than a conversation manager. Defer full chat, extra runtimes, and live cloud API connectors until the first-run workflow works for beginners.
 
-**Status.** The first-run setup, Mac specs, memory guide, plain-language results, and cloud references are implemented in the V2 preview. The current public release is beta.3. Validate the V2 package with a real Ollama run on an Apple Silicon Mac and repeat the unassisted walkthrough before promoting the preview.
+**Status.** Beta.4 packages the V2 guided setup, hardware estimates, results, and comparison improvements for Windows and Apple Silicon. A real Ollama run on a physical Apple Silicon Mac and an unassisted first-time walkthrough remain open validation checks.
