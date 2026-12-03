@@ -27,6 +27,7 @@ let installedDigests = {};
 let handoffRun = null;
 let handoffPort = null;
 let ollamaOnline = false;
+let downloadsSupported = false;
 let pullStatus = "idle";
 let pulledModel = null;
 let stopping = false;
@@ -53,7 +54,8 @@ function updateControls() {
   model.disabled = busy || model.options.length < 2;
   presetPicker.disabled = model.disabled || !presets.length;
   runButton.disabled = model.disabled || !model.value || !presetPicker.value;
-  download.disabled = busy;
+  download.disabled = busy || !downloadsSupported;
+  byId("ollama-update").hidden = !ollamaOnline || downloadsSupported;
   const downloaded = byId("test-downloaded-model");
   downloaded.hidden = pullStatus !== "complete" || ![...model.options].some((option) =>
     option.value === (catalogInstalled[pulledModel] || pulledModel));
@@ -73,7 +75,7 @@ function updateControls() {
     revision.textContent = differs
       ? `The installed version differs from the catalog download. Its memory fit is unknown until you test it. (${digest.slice(0, 12)} vs. ${checked})`
       : "";
-    button.disabled = busy || !ollamaOnline;
+    button.disabled = busy || !ollamaOnline || (!present && !downloadsSupported);
     button.textContent = present ? "Use installed model" : "Download model";
   }
   byId("run-label").textContent = running ? (stopping ? "Stopping…" : "Benchmark running…")
@@ -162,6 +164,7 @@ async function refreshModels(selectTag = null) {
     catalogDigests = data.catalog_digests || {};
     installedDigests = data.model_digests || {};
     ollamaOnline = true;
+    downloadsSupported = data.downloads_supported === true;
     model.replaceChildren(new Option("Choose a model", ""),
       ...models.map((name) => new Option(name, name)));
     if (models.includes(previous)) model.value = previous;
@@ -179,6 +182,7 @@ async function refreshModels(selectTag = null) {
     catalogDigests = {};
     installedDigests = {};
     ollamaOnline = false;
+    downloadsSupported = false;
     starter = null;
     byId("starter").hidden = true;
     status.textContent = error.message.startsWith("Can’t reach") ? error.message : "";
@@ -214,8 +218,10 @@ function showPull(pull) {
     running: pull.layer_percent == null ? "Preparing or verifying model…"
       : `Downloading ${pull.model || "model"} · current file ${pull.layer_percent}%`,
     complete: `${pull.model || starter || "Model"} is ready to test.`,
-    failed: "Download failed. Check your internet connection and available disk space, then try again.",
+    failed: pull.update_required ? "Update Ollama before downloading this model."
+      : "Download failed. Check your internet connection and available disk space, then try again.",
   }[pull.status];
+  if (pull.update_required) downloadsSupported = false;
   const guideStatus = byId("guide-download-status");
   guideStatus.hidden = status.hidden;
   guideStatus.textContent = status.textContent;
@@ -253,6 +259,7 @@ function describeInstaller(system) {
     link.textContent = "Download the Windows installer";
     byId("install-help").textContent = "Open the downloaded installer, then open Ollama from the Start menu and return here.";
   }
+  byId("ollama-update").querySelector("a").href = link.href;
 }
 
 async function refreshGuide() {
@@ -799,6 +806,7 @@ async function copyContinueSetup(entryOnly) {
 byId("copy-continue").addEventListener("click", () => copyContinueSetup(false));
 byId("copy-model-entry").addEventListener("click", () => copyContinueSetup(true));
 byId("check-ollama").addEventListener("click", () => refreshModels());
+byId("refresh-after-update").addEventListener("click", () => refreshModels());
 byId("test-downloaded-model").addEventListener("click", () =>
   selectModelToTest(catalogInstalled[pulledModel] || pulledModel));
 byId("refresh-history").addEventListener("click", refreshHistory);

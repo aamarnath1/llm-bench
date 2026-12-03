@@ -103,7 +103,9 @@ class CatalogTests(unittest.TestCase):
         stream = [b'{"status":"success"}\n']
         with TemporaryDirectory() as directory, BenchServer(0, 0, Path(directory)) as server:
             server.ollama_port = server.server_port
-            with patch("bench_web.ollama_request", return_value=nullcontext(stream)) as request:
+            with patch("bench_web.metadata", return_value={"version": "0.35.0"}), patch(
+                "bench_web.ollama_request", return_value=nullcontext(stream)
+            ) as request:
                 with patch("bench_web.installed_models", return_value=[{"name": tag}]):
                     self.assertTrue(server.start_pull(tag))
                     deadline = time.monotonic() + 2
@@ -113,6 +115,20 @@ class CatalogTests(unittest.TestCase):
             body = {"model": tag, "stream": True}
             request.assert_called_once_with(server.server_port, "/api/pull", body)
             self.assertEqual(server.snapshot()["pull"], {"status": "complete", "model": tag})
+
+    def test_catalog_download_blocks_outdated_or_unverified_ollama(self) -> None:
+        tag = "gemma3:4b-it-q4_K_M"
+        with TemporaryDirectory() as directory, BenchServer(0, 0, Path(directory)) as server:
+            for version in ("0.32.5", "0.35.0-rc1", None):
+                with self.subTest(version=version), patch(
+                    "bench_web.metadata", return_value={"version": version}
+                ), patch("bench_web.ollama_request") as request:
+                    server.ollama_port = server.server_port
+                    server.download(tag)
+                    request.assert_not_called()
+                    pull = server.snapshot()["pull"]
+                    self.assertEqual(pull["status"], "failed")
+                    self.assertTrue(pull["update_required"])
 
 
 if __name__ == "__main__":

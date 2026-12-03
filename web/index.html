@@ -37,6 +37,11 @@
         <h2 id="setup-title" tabindex="-1">Try a quick test</h2>
         <form id="run-form">
           <p id="model-status" class="hint" role="status">Connecting to Ollama…</p>
+          <p id="ollama-update" class="hint" hidden>
+            <a href="https://ollama.com/download" target="_blank" rel="noopener">Update Ollama</a>
+            to download models here. Open the updated app and check the connection again.
+            <button type="button" class="quiet" id="refresh-after-update">Check connection</button>
+          </p>
           <div id="setup-help" class="setup-help" hidden>
             <h3>Get Ollama</h3>
             <p>Ollama is the free app that runs the model on your computer.</p>

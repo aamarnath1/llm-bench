@@ -17,7 +17,8 @@ from bench_catalog import MODELS, STARTER, catalog_matches, model_guide
 from bench_presets import LABELS, PRESETS, SHORT
 from bench_report import count, prompt_cache_evidence, render, summarize
 from llm_bench import (
-    BenchError, benchmark, installed_models, local_job, ollama_request, read_object, replay_result,
+    BenchError, benchmark, installed_models, local_job, metadata, ollama_request, read_object,
+    replay_result,
 )
 
 
@@ -31,6 +32,17 @@ STATIC = {
 }
 REPORTS = {"result.json": "application/json", "summary.md": "text/markdown"}
 RUN_ID = re.compile(r"[a-f0-9]{32}")
+MINIMUM_PULL_VERSION = (0, 35, 0)
+
+
+def supports_model_downloads(port: int) -> bool:
+    """Require a verified stable Ollama version for catalog downloads."""
+    try:
+        version = metadata(port, "/api/version").get("version")
+    except BenchError:
+        return False
+    match = re.fullmatch(r"v?([0-9]{1,4})\.([0-9]{1,4})\.([0-9]{1,4})", str(version))
+    return bool(match and tuple(map(int, match.groups())) >= MINIMUM_PULL_VERSION)
 
 
 class BenchServer(ThreadingHTTPServer):
@@ -129,23 +141,28 @@ class BenchServer(ThreadingHTTPServer):
         outcome = {"status": "failed", "error": "Ollama did not finish the download. Try again."}
         try:
             body = {"model": name, "stream": True}
-            with local_job(self.ollama_port), ollama_request(
-                self.ollama_port, "/api/pull", body,
-            ) as response:
-                for line in response:
-                    if not line.strip():
-                        continue
-                    frame = read_object(line)
-                    if frame.get("status") == "success":
-                        break
-                    total = count(frame.get("total"))
-                    completed = count(frame.get("completed"))
-                    progress = (completed * 100 // total
-                                if total and completed is not None and completed <= total else None)
-                    with self.lock:
-                        self.pull = {"status": "running", "model": name, "layer_percent": progress}
-                else:
-                    raise BenchError("Ollama closed the download before confirming success")
+            with local_job(self.ollama_port):
+                if not supports_model_downloads(self.ollama_port):
+                    outcome["update_required"] = True
+                    return
+                with ollama_request(self.ollama_port, "/api/pull", body) as response:
+                    for line in response:
+                        if not line.strip():
+                            continue
+                        frame = read_object(line)
+                        if frame.get("status") == "success":
+                            break
+                        total = count(frame.get("total"))
+                        completed = count(frame.get("completed"))
+                        progress = (completed * 100 // total
+                                    if total and completed is not None and completed <= total
+                                    else None)
+                        with self.lock:
+                            self.pull = {
+                                "status": "running", "model": name, "layer_percent": progress,
+                            }
+                    else:
+                        raise BenchError("Ollama closed the download before confirming success")
             if not any(row["name"] == name for row in installed_models(self.ollama_port)):
                 raise BenchError("Ollama did not list the model after the download")
             outcome = {"status": "complete"}
@@ -251,6 +268,8 @@ class BenchHandler(BaseHTTPRequestHandler):
                 catalog_digests = {tag: digests[name] for tag, name in matches.items()}
                 models = sorted(digests)
                 self.respond_json(200, {"models": models, "starter": STARTER,
+                                        "downloads_supported": supports_model_downloads(
+                                            self.server.ollama_port),
                                         "model_digests": digests,
                                         "catalog_installed": matches,
                                         "catalog_digests": catalog_digests})
