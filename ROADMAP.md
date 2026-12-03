@@ -7,7 +7,7 @@ about, and take the tested model into their editor or coding tool.
 
 ## Where we are
 
-[Beta.6](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.6) is public for Windows
+[Beta.7](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.7) is public for Windows
 x64 and Apple Silicon. It guides Ollama setup, recommends a starter model, shows estimated memory
 fit, and reports measured performance with an answer excerpt. The Windows flow was tested from
 an empty model library through a local reply in Continue. The Mac package passed launch and
@@ -67,13 +67,12 @@ after the first editor path works and its context and tool requirements can be c
 
 ## 4. Benchmark more local runtimes
 
-Start with [LM Studio](https://lmstudio.ai/docs/developer/rest/streaming-events) for people who want a
-desktop app. Record its streamed time to visible text, full response time, and the runtime's
-reported generation speed with its source and units. Keep raw measurements in exports. If the API
-omits the counts or timing needed to recompute a metric, label it as runtime-reported or
-unavailable. Keep comparisons scoped to matching runtimes and workloads until the metrics are
-validated. Then evaluate [llama.cpp](https://github.com/ggml-org/llama.cpp/tree/master/tools/server)
-for users who already run GGUF files directly.
+**LM Studio preview in beta.7.** The short test measures time to visible text and full response
+time and preserves LM Studio's reported generation rate alongside raw measurements.
+The initial connector uses the local server on port 1234. Test authentication, other ports,
+and Apple Silicon inference next. Then evaluate
+[llama.cpp](https://github.com/ggml-org/llama.cpp/tree/master/tools/server) for people who run
+GGUF files directly.
 
 ## Release numbering
 
@@ -82,5 +81,5 @@ The major number is for breaking changes, the minor number for compatible featur
 patch number for compatible fixes. While the project is at major version zero, its interface
 can still change as it matures.
 
-The current tag, `v0.1.0-beta.6`, is the sixth beta for `0.1.0`. Another beta of that same
-target would be `v0.1.0-beta.7`. A new feature milestone can begin at `v0.2.0-beta.1`.
+The current tag, `v0.1.0-beta.7`, is the seventh beta for `0.1.0`. Another beta of that same
+target would be `v0.1.0-beta.8`. A new feature milestone can begin at `v0.2.0-beta.1`.

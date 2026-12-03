@@ -62,7 +62,6 @@
             <select id="model" required disabled></select>
             <p class="hint" id="test-task"></p>
             <button class="primary" id="run" disabled><span id="run-label">Run quick test</span> <span aria-hidden="true">→</span></button>
-            <button type="button" class="secondary stop" id="stop" hidden>Stop after current trial</button>
             <details class="method test-options">
               <summary>Other test types and settings</summary>
               <div class="preset">
@@ -78,9 +77,22 @@
               </figure>
             </details>
           </div>
-          <p id="action-status" class="hint action-status" role="status"></p>
           <p class="hint browse-models"><a href="#model-guide">Browse models by task</a></p>
         </form>
+        <details class="method" id="lm-studio">
+          <summary>Test with LM Studio (preview)</summary>
+          <p class="hint">In LM Studio, download a model and start its local server from the
+            Developer tab. The preview supports the default port (1234) and servers without an
+            API token. It runs one warm-up and five short text trials.</p>
+          <button type="button" class="secondary" id="lm-refresh">Find LM Studio models</button>
+          <p class="hint" id="lm-status" role="status"></p>
+          <label for="lm-model" id="lm-model-label" hidden>LM Studio model to test</label>
+          <select id="lm-model" hidden></select>
+          <button type="button" class="primary" id="lm-run" hidden>Run LM Studio quick test</button>
+          <p class="hint"><a href="https://lmstudio.ai/docs/developer/rest/quickstart" rel="noreferrer">LM Studio setup guide</a></p>
+        </details>
+        <button type="button" class="secondary stop" id="stop" hidden>Stop after current trial</button>
+        <p id="action-status" class="hint action-status" role="status"></p>
       </section>
       <section class="results" aria-labelledby="results-title">
         <div class="result-header">

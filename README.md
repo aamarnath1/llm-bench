@@ -4,7 +4,7 @@
 helps you choose a model for your hardware, understand how it responds on your device, and take
 the tested setup into your coding tool.
 
-**[Download for Windows x64](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.6/llm-bench-windows-x64.zip)** · **[Download for Apple Silicon](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.6/llm-bench-macos-arm64.zip)** · [Beta.6 release notes](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.6)
+**[Download for Windows x64](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.7/llm-bench-windows-x64.zip)** · **[Download for Apple Silicon](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.7/llm-bench-macos-arm64.zip)** · [Beta.7 release notes](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.7)
 
 ## Try it in three steps
 
@@ -14,6 +14,9 @@ the tested setup into your coding tool.
 
 After the test, use the setup for **Continue** in VS Code or **Aider** in a terminal. Start by asking a question about a short code sample.
 [Follow the Windows walkthrough](BENCHMARK-GUIDE.md#use-a-tested-model-in-continue).
+
+Already use LM Studio? Start its local server, then open **Test with LM Studio** in LLM Bench to
+run the short text preview. [Start the LM Studio server](https://lmstudio.ai/docs/developer/rest/quickstart).
 
 ## What you’ll see
 
@@ -34,7 +37,7 @@ Open **History** to compare results or download a report to share. **Models** le
 
 - **Task checks** to show how well a model follows instructions and explains code, alongside its speed.
 - **Larger-context checks** to help choose a model for longer documents and bigger codebases.
-- **More runtimes and coding tools.** LM Studio and llama.cpp are runtime candidates. OpenCode is a coding tool candidate. Support and timing are TBD.
+- **More runtimes and coding tools.** llama.cpp and OpenCode are candidates. Support and timing are TBD.
 
 [See the roadmap and validation status](ROADMAP.md).
 

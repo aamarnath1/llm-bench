@@ -15,6 +15,7 @@ from uuid import uuid4
 import webbrowser
 
 from bench_catalog import MODELS, STARTER, catalog_matches, model_guide
+from bench_lm_studio import models as lm_studio_models
 from bench_presets import LABELS, PRESETS, SHORT
 from bench_report import count, prompt_cache_evidence, render, summarize
 from llm_bench import (
@@ -302,13 +303,18 @@ class BenchHandler(BaseHTTPRequestHandler):
                                         "ollama_installed": ollama_installation_found()})
         elif self.path == "/api/run":
             self.respond_json(200, self.server.snapshot())
+        elif self.path == "/api/lm-studio/models":
+            try:
+                self.respond_json(200, {"models": sorted(lm_studio_models())})
+            except BenchError as exc:
+                self.respond_json(503, {"error": str(exc)})
         elif self.path == "/api/history":
             self.respond_json(200, {"runs": self.server.history()})
         elif self.path == "/api/guide":
             self.respond_json(200, model_guide())
         elif self.path == "/api/presets":
             self.respond_json(200, {"presets": [
-                {**preset, "label": LABELS[key]} for key, preset in PRESETS.items()
+                {**PRESETS[key], "label": label} for key, label in LABELS.items()
             ]})
         else:
             match = re.fullmatch(r"/reports/([a-f0-9]{32})/(result\.json|summary\.md)", self.path)
