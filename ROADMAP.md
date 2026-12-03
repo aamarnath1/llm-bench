@@ -7,7 +7,7 @@ about, and take the tested model into their editor or coding tool.
 
 ## Where we are
 
-[Beta.5](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.5) is public for Windows
+[Beta.6](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.6) is public for Windows
 x64 and Apple Silicon. It guides Ollama setup, recommends a starter model, shows estimated memory
 fit, and reports measured performance with an answer excerpt. The Windows flow was tested from
 an empty model library through a local reply in Continue. The Mac package passed launch and
@@ -36,13 +36,18 @@ walkthrough are still open.
   start, and a feedback link. Choose and document a license before describing the repo as
   open source.
 
-## 2. Take the tested model into the editor
+## 2. Take the tested model into your coding tool
 
 **Available in beta.5.** Open **Use this model in VS Code** beside a saved result to copy the
 tested model tag, local Ollama address, and observed context size into Continue. LLM Bench and
 Continue talk to the same local Ollama runtime. The user reviews and pastes the configuration.
 The tested path is Continue’s **Chat** mode on Windows.
 [Windows walkthrough](BENCHMARK-GUIDE.md#use-a-tested-model-in-continue)
+
+**Added in beta.6.** Aider can use the tested Ollama model in a terminal. Start in Ask mode
+with one file or a short snippet. The benchmark measures timing at the recorded context size.
+Aider can request a different context for longer tasks.
+[Aider's Ollama guide](https://aider.chat/docs/llms/ollama.html)
 
 ## 3. Measure readiness for a task
 
@@ -60,6 +65,16 @@ latency. Check longer contexts before recommending a model for larger repositori
 after the first editor path works and its context and tool requirements can be checked.
 [Ollama's OpenCode guide](https://docs.ollama.com/integrations/opencode)
 
+## 4. Benchmark more local runtimes
+
+Start with [LM Studio](https://lmstudio.ai/docs/developer/rest/streaming-events) for people who want a
+desktop app. Record its streamed time to visible text, full response time, and the runtime's
+reported generation speed with its source and units. Keep raw measurements in exports. If the API
+omits the counts or timing needed to recompute a metric, label it as runtime-reported or
+unavailable. Keep comparisons scoped to matching runtimes and workloads until the metrics are
+validated. Then evaluate [llama.cpp](https://github.com/ggml-org/llama.cpp/tree/master/tools/server)
+for users who already run GGUF files directly.
+
 ## Release numbering
 
 Use [Semantic Versioning](https://semver.org/) with Git tags in the form `vMAJOR.MINOR.PATCH`.
@@ -67,5 +82,5 @@ The major number is for breaking changes, the minor number for compatible featur
 patch number for compatible fixes. While the project is at major version zero, its interface
 can still change as it matures.
 
-The current tag, `v0.1.0-beta.5`, is the fifth beta for `0.1.0`. Another beta of that same
-target would be `v0.1.0-beta.6`. A new feature milestone can begin at `v0.2.0-beta.1`.
+The current tag, `v0.1.0-beta.6`, is the sixth beta for `0.1.0`. Another beta of that same
+target would be `v0.1.0-beta.7`. A new feature milestone can begin at `v0.2.0-beta.1`.

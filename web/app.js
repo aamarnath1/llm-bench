@@ -589,26 +589,39 @@ function showTakeaway(result, active) {
 
   const first = result.summary.metrics.first_text_ms;
   const task = byId("takeaway-task");
+  const prompt = byId("takeaway-prompt");
   const limit = byId("takeaway-limit");
+  prompt.hidden = true;
   if (!first.n) {
     task.textContent = "The model ran but gave no visible answer in the measured trials.";
     limit.textContent = "Try Answer responsiveness or a smaller chat model before judging how it feels to use.";
   } else if (first.n < result.summary.completed || result.status !== "complete") {
-    task.textContent = "You got an answer in some trials. Try a short question and see whether it replies reliably.";
-    limit.textContent = "Repeat the quick test before choosing this model for a longer task.";
+    task.textContent = `Visible answers arrived in ${first.n} of ${result.summary.completed} finished trials.`;
+    limit.textContent = "Repeat this test and check whether the answers are consistent before trying a longer task.";
   } else if (result.preset.id === "vision-v1") {
     task.textContent = "Try asking it to describe a photo or pull key details from a screenshot.";
-    limit.textContent = "Check what it says against the image. Use the response time to judge whether the wait works for you.";
+    prompt.textContent = "Try this with a screenshot: List the visible error and the button I can use to retry.";
+    prompt.hidden = false;
+    limit.textContent = "Check each detail against the image before acting on the response.";
   } else if (result.preset.id === "deep-v1") {
-    task.textContent = "Try summarizing several paragraphs or asking it to explain one file in your editor.";
-    limit.textContent = "For a bigger codebase, test a representative file or one small change and check the result yourself.";
+    task.textContent = "Try one real document or source file and see how it handles the amount of text you actually use.";
+    prompt.textContent = "Try this in chat: Explain what this file does and name one edge case I should test.";
+    prompt.hidden = false;
+    limit.textContent = "Check its explanation against the file. For app work, ask for one small change in a scratch project and run the tests yourself.";
   } else {
-    task.textContent = "If the wait feels comfortable and the sample answer looks useful, try rewriting an email, summarizing a note, or explaining a small code snippet in Continue.";
-    limit.textContent = "Building an app? Start by planning one feature in Chat. Try the Deep text test for longer prompts, then verify real edits and tests in your own project.";
+    const total = result.summary.metrics.wall_ms;
+    task.textContent = total.n
+      ? `A response like this test typically finished in ${seconds(total.median)}. If that wait suits you, try an email rewrite, a short summary, or a code explanation.`
+      : "Try an email rewrite, a short summary, or a code explanation and see how the wait feels.";
+    prompt.textContent = "Try this in chat: Rewrite these notes as a three-sentence email. Keep the names and dates the same.";
+    prompt.hidden = false;
+    limit.textContent = "Building an app? Run Deep text to check the wait with longer input. Then try one small feature and check whether the change works.";
   }
 }
 
 function showContinueSetup() {
+  const aider = byId("aider-handoff");
+  aider.hidden = true;
   const panel = byId("continue-handoff");
   panel.hidden = !handoffRun;
   if (!handoffRun) return;
@@ -628,6 +641,13 @@ function showContinueSetup() {
   }
   status.textContent = `This run used ${tested.name} at ${format.format(context)} context tokens. Try Chat first. This test measured speed and did not check coding-agent tools.`;
   const tag = JSON.stringify(tested.name);
+  aider.hidden = false;
+  byId("aider-config").value = [
+    `model: ${JSON.stringify(`ollama_chat/${tested.name}`)}`,
+    "chat-mode: ask",
+    "set-env:",
+    `  - OLLAMA_API_BASE=http://127.0.0.1:${handoffPort}`,
+  ].join("\n") + "\n";
   const config = [
     "name: LLM Bench Local", "version: 1.0.0", "schema: v1", "models:",
     `  - name: ${tag}`, "    provider: ollama", `    model: ${tag}`,

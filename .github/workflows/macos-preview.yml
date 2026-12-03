@@ -36,6 +36,9 @@ jobs:
           trap 'kill "$pid" 2>/dev/null || true' EXIT
           curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:18824/ > "$RUNNER_TEMP/dashboard.html" || { cat "$RUNNER_TEMP/llm-bench.log"; exit 1; }
           grep -q 'Run quick test' "$RUNNER_TEMP/dashboard.html"
+          grep -q 'id="result-takeaway"' "$RUNNER_TEMP/dashboard.html"
+          grep -q 'id="aider-handoff"' "$RUNNER_TEMP/dashboard.html"
+          grep -q 'data-link-view="history"' "$RUNNER_TEMP/dashboard.html"
           curl -fsS http://127.0.0.1:18824/api/presets | grep -q 'Image understanding'
           curl -fsS http://127.0.0.1:18824/api/guide > "$RUNNER_TEMP/guide.json"
           python - "$RUNNER_TEMP/guide.json" <<'PY'

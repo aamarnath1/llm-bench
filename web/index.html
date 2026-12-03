@@ -101,8 +101,16 @@
           <section id="result-takeaway" class="takeaway" aria-labelledby="takeaway-title" hidden>
             <h3 id="takeaway-title">What to try with this model</h3>
             <p id="takeaway-task"></p>
+            <p id="takeaway-prompt"></p>
             <p id="takeaway-limit" class="hint"></p>
           </section>
+          <details class="method" id="aider-handoff" hidden>
+            <summary>Use this model in Aider (terminal)</summary>
+            <p class="hint">Save this setup as <code>llm-bench-aider.yml</code> in a scratch folder. Open a terminal there and run <code>aider --config llm-bench-aider.yml</code>. Ask mode lets you discuss code without editing it. Aider can request a different context size than the test used.</p>
+            <label for="aider-config">Aider setup (YAML)</label>
+            <textarea id="aider-config" class="continue-config" rows="4" readonly spellcheck="false"></textarea>
+            <a href="https://aider.chat/docs/llms/ollama.html" rel="noreferrer">Aider setup guide</a>
+          </details>
           <details class="method" id="continue-handoff" hidden>
             <summary>Use this model in VS Code</summary>
             <p id="continue-status" class="hint" role="status"></p>
