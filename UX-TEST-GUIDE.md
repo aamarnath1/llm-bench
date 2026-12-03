@@ -1,0 +1,54 @@
+# Test LLM Bench with six people
+
+These are fictional profiles and test scenarios. The likely sticking points are hypotheses from
+walking through the app. A real session tells you where people actually hesitate.
+
+Give each person the task in quotes. Let them think aloud and choose where to click. Keep the
+task and starting state the same when comparing beta.7 with the new layout. Record the first
+click, where they ask for help, whether they finish, and their own explanation of the result.
+Use fictional notes, code, and screenshots.
+
+| Persona and starting point | Read this task aloud | Success to look for |
+| --- | --- | --- |
+| **Everyday AI user** · Uses ChatGPT, has never installed a local runtime | “Find out whether this computer can help you rewrite a short email.” | Can find the installer or open the existing runtime, choose the starter model, and describe what the timed reply tells them. |
+| **Project manager** · Uses chat tools for meeting notes | “Find a model you’d try for summarizing a meeting. Explain what you’d tell your team about the result.” | Chooses from the task examples, understands that memory fit is an estimate, and can explain why they still need to check the summary for missed decisions. |
+| **Developer new to local models** · Uses VS Code | “Find a model that could explain a function. Run a test, then find where you’d try it in your editor.” | Recognizes the difference between installing a runtime and downloading a model. Finds Continue and knows that a successful run only confirms the benchmark workload. |
+| **Experienced local-model developer** · Has several Ollama models installed | “Find out how one model behaves with longer input. Compare it with another saved run and show me the test settings.” | Finds Longer text without help, checks test type and runtime in History, and locates the inline per-trial timings and export. |
+| **Image-first tester** · Wants help reading screenshots | “Try a model that can answer a question about a screenshot.” | Finds Images, understands why an image-capable model is required, and checks the description against the chart. |
+| **LM Studio user** · Has LM Studio installed and Ollama closed | “Run a test with a model you already downloaded.” | Finds the alternate setup, starts the local server, and can explain why writing speed is shown differently in a mixed-runtime comparison. |
+
+## Likely sticking points
+
+- The everyday AI user may think installing Ollama also downloads a model. Watch what they expect
+  to see after opening Ollama.
+- The project manager may read “Good starting point” as a quality recommendation. Ask what the
+  memory estimate means in their own words before explaining it.
+- The developer new to local models may take a fast reply as proof the model can edit a repo.
+  Ask which single change they would try before handing it a larger project.
+- The experienced developer may change the selected test and assume the result changed with it.
+  Check whether they notice the test name on the saved result.
+- The image tester may pick a text-only model. Watch whether the requirement near the picker
+  sends them to Models before they attempt a run.
+- The LM Studio user may stop at the Ollama setup message. Watch whether they find the alternate
+  setup on their own.
+
+## Questions after the task
+
+1. What did you expect your first click to do?
+2. If you tried a real task next, what would you ask it to do?
+3. What did the result tell you about answer speed? What evidence would you need before trusting the answer?
+4. When you picked a model, what told you to choose that one?
+
+Write down whether each task was completed **without help**, **with help**, or **abandoned**.
+Any confusion between “estimated to fit,” “ran on my machine,” and “gave a good answer” is a
+priority finding. So is any point where the person believes the benchmark typed or checked their own work.
+
+## Patterns to look at
+
+- **Local-Bench** puts two actual model answers side by side. Try the same idea in History so a
+  user can weigh what the answer said alongside how long they waited. [GitHub screenshots](https://github.com/companionintelligence/Local-Bench#screenshots)
+- **llmfit** pairs machine specs with model fit and use cases. LLM Bench can surface one easy
+  starting point for a task and let technical users inspect the memory estimate below it. [GitHub project](https://github.com/AlexsJones/llmfit) · [X walkthrough](https://x.com/_guillecasaus/status/2104539593966063913)
+- **Artificial Analysis** describes its agent benchmark in terms of replaying real workloads.
+  If users want to know whether they can build an app, a separate small coding task with a
+  correctness check would give them more evidence. [X launch](https://x.com/ArtificialAnlys/status/2105133181536243942) · [GitHub project](https://github.com/ArtificialAnalysis/aa-agentperf-local)

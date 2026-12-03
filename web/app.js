@@ -8,6 +8,25 @@ const download = byId("download");
 const presetPicker = byId("preset");
 const lmPreset = "lm-studio-short-v1";
 const lmModel = byId("lm-model");
+const testChoices = {
+  "short-v1": ["Quick text", "Run quick test",
+    "Start here. Time a short writing task and see what the model wrote."],
+  "deep-v1": ["Longer text", "Run longer text test",
+    "See how the model responds to more input and a longer reply."],
+  "vision-v1": ["Images", "Run image test",
+    "Ask the model to describe a chart. Choose a model that accepts images."],
+  "answer-v1": ["More time to answer", "Run answer test",
+    "Give the model room to answer if it spent the quick test thinking."],
+  "cold-v1": ["Startup vs warm", "Run startup test",
+    "Compare the first reply with later replies. Wait for Ollama to unload its models first."],
+};
+const modelTasks = {
+  "Quick setup test": "Try your first local reply",
+  "General text": "Rewrite an email or summarize notes",
+  "Images and text": "Ask about a photo or screenshot",
+  Code: "Explain code or draft a small function",
+  Reasoning: "Work through a problem in steps",
+};
 const metrics = [
   ["first_text_ms", "Wait for the answer", "ms", "Time until the first answer text appears."],
   ["decode_tps", "Writing speed", "tok/s", "Text pieces generated per second. This can include thinking tokens."],
@@ -41,6 +60,7 @@ let lastSavedRun = null;
 let lastRunModel = null;
 let historyRefresh = 0;
 let presets = [];
+let chosenPreset = "short-v1";
 
 function showConnection(state, label) {
   const connection = byId("connection");
@@ -67,15 +87,11 @@ function showView() {
 
 function updateControls() {
   const busy = running || starting || downloading || startingDownload;
-  byId("start-action").textContent = running || downloading ? "See progress"
-    : ollamaOnline ? model.options.length >= 2 ? "Choose a model and test it" : "Get a starter model"
-    : byId("connection").dataset.state === "offline" ? ollamaInstalled ? "Open Ollama" : "Set up Ollama"
-    : "Set up and run a test";
   byId("guide-connection").hidden = ollamaOnline;
   byId("test-controls").hidden = !running && model.options.length < 2;
   model.disabled = busy || model.options.length < 2;
-  presetPicker.disabled = model.disabled || !presets.length;
-  runButton.disabled = model.disabled || !model.value || !presetPicker.value;
+  presetPicker.closest("fieldset").disabled = busy;
+  runButton.disabled = model.disabled || !model.value || !presets.length;
   lmModel.disabled = busy;
   byId("lm-run").disabled = busy || !lmModel.value;
   download.disabled = busy || !downloadsSupported;
@@ -103,7 +119,7 @@ function updateControls() {
     button.textContent = present ? "Use installed model" : "Download model";
   }
   byId("run-label").textContent = running ? (stopping ? "Stopping…" : "Benchmark running…")
-    : starting ? "Starting…" : presetPicker.value === "short-v1" ? "Run quick test" : "Run selected test";
+    : starting ? "Starting…" : testChoices[chosenPreset][1];
   stopButton.hidden = !running || stopping;
   stopButton.disabled = sendingStop;
   filterCatalog();
@@ -122,22 +138,11 @@ function selectModelToTest(name) {
 }
 
 function describePreset() {
-  const preset = presets.find((choice) => choice.id === presetPicker.value);
+  const preset = presets.find((choice) => choice.id === chosenPreset);
   if (!preset) return;
   const startup = preset.id === "cold-v1";
   const first = startup ? "1 startup request" : "1 warm-up";
-  byId("preset-summary").textContent = `${first} · ${preset.repetitions} measured trials`;
-  const descriptions = {
-    "short-v1": "Start here to measure response time and generation speed.",
-    "deep-v1": "A longer prompt and reply across more trials. Tests sustained model performance.",
-    "vision-v1": "Requires a model that accepts images. Try Qwen3.5 0.8B from the model guide.",
-    "answer-v1": "Gives the model more room to show an answer.",
-    "cold-v1": "Compares the first request with later requests. Wait for Ollama to unload its models first.",
-  };
-  byId("preset-description").textContent = descriptions[preset.id];
-  byId("test-task").textContent = preset.id === "short-v1"
-    ? "Ask the model to write a guide to a fictional nature reserve and time the reply."
-    : `${preset.label} · ${descriptions[preset.id]}`;
+  byId("preset-description").textContent = `${testChoices[preset.id][2]} ${first} · ${preset.repetitions} measured trials.`;
   byId("vision-preview").hidden = preset.id !== "vision-v1";
   updateControls();
 }
@@ -145,12 +150,24 @@ function describePreset() {
 async function loadPresets() {
   try {
     ({presets} = await request("/api/presets"));
-    presetPicker.replaceChildren(...presets.map((preset) => new Option(preset.label, preset.id)));
+    presetPicker.replaceChildren(...presets.filter(({id}) => Object.hasOwn(testChoices, id))
+      .map(({id}) => {
+        const label = document.createElement("label");
+        const radio = document.createElement("input");
+        const text = document.createElement("span");
+        radio.type = "radio";
+        radio.name = "test-type";
+        radio.value = id;
+        radio.checked = id === chosenPreset;
+        text.textContent = testChoices[id][0];
+        label.append(radio, text);
+        return label;
+      }));
     describePreset();
     updateControls();
     if (savedRuns.length > 1) showComparison();
   } catch (error) {
-    byId("preset-summary").textContent = error.message;
+    byId("preset-description").textContent = error.message;
   }
 }
 
@@ -338,7 +355,8 @@ async function refreshGuide() {
     const taskFilter = byId("catalog-task");
     const currentTask = taskFilter.value;
     const tasks = [...new Set(models.map((entry) => entry.task))];
-    taskFilter.replaceChildren(new Option("All tasks", ""), ...tasks.map((name) => new Option(name, name)));
+    taskFilter.replaceChildren(new Option("All tasks", ""),
+      ...tasks.map((name) => new Option(modelTasks[name] || name, name)));
     taskFilter.value = tasks.includes(currentTask) ? currentTask : "";
     const fitOrder = ["Good starting point", "May run slowly", "Fit unknown", "Probably too large"];
     const ordered = [...models].sort((a, b) =>
@@ -361,10 +379,7 @@ async function refreshGuide() {
       publisher.textContent = "Publisher model card";
       links.append(source, " · ", publisher);
       const task = document.createElement("p");
-      const uses = {"Quick setup test": "Try the app with a short writing task",
-        "General text": "Draft a message or summarize a note", "Images and text": "Describe a photo or chart",
-        "Code": "Explain a code snippet or draft a small script", "Reasoning": "Work through a multi-step question"};
-      task.textContent = `${uses[entry.task] || entry.task} · ${format.format(entry.download_bytes / 1e9)} GB download`;
+      task.textContent = `${modelTasks[entry.task] || entry.task} · ${format.format(entry.download_bytes / 1e9)} GB download`;
       const popularity = document.createElement("p");
       popularity.className = "hint";
       popularity.textContent = `${entry.family_pulls} Ollama family pulls`;
@@ -479,8 +494,11 @@ function showRun({running: active, stopping: stopPending, result, error, exports
   const placements = summary.placement.filter((value) => value !== "unknown")
     .map((value) => ({GPU: "graphics card (GPU)", CPU: "CPU", mixed: "CPU + graphics card"})[value]);
   byId("model-name").textContent = result.model.name;
-  byId("placement").textContent = placements.length
+  const runTest = lmStudio ? "LM Studio quick text"
+    : testChoices[result.preset.id]?.[0] || result.preset.id;
+  const placementLabel = placements.length
     ? `Ran on ${placements.join(" / ")}` : "The runtime did not report where the model ran.";
+  byId("placement").textContent = `${runTest} · ${placementLabel}`;
   const requestMode = result.preset.think_requested;
   const thinking = requestMode === false ? "Thinking off requested"
     : typeof requestMode === "string" ? `Thinking ${requestMode} requested` : "Model-default thinking";
@@ -502,10 +520,11 @@ function showRun({running: active, stopping: stopPending, result, error, exports
     byId("startup-detail").textContent = `Ollama load ${fmt(startup.load_ms)} · ` +
       `First visible text ${fmt(startup.first_text_ms)} · Total ${fmt(startup.wall_ms)}`;
   }
-  byId("trial-detail").hidden = lmStudio || !result.trials.length;
+  byId("trial-detail").hidden = !result.trials.length;
   const timings = result.trials.map((trial) => [
-    trial.ollama.load_duration, trial.ollama.prompt_eval_duration,
-    trial.ollama.eval_duration, trial.client.elapsed_ns,
+    lmStudio ? (trial.lm_studio?.model_load_time_seconds ?? NaN) * 1e9 : trial.ollama.load_duration,
+    trial.ollama.prompt_eval_duration, trial.ollama.eval_duration,
+    trial.client.first_text_ns, trial.client.elapsed_ns,
   ]);
   const timingMax = Math.max(1, ...timings.flat().filter(Number.isFinite));
   const timingRows = result.trials.map((trial, index) => [
@@ -617,13 +636,10 @@ function showTakeaway(result, active) {
     prompt.hidden = false;
     limit.textContent = "Check its explanation against the file. For app work, ask for one small change in a scratch project and run the tests yourself.";
   } else {
-    const total = result.summary.metrics.wall_ms;
-    task.textContent = total.n
-      ? `A response like this test typically finished in ${seconds(total.median)}. If that wait suits you, try an email rewrite, a short summary, or a code explanation.`
-      : "Try an email rewrite, a short summary, or a code explanation and see how the wait feels.";
+    task.textContent = "If the wait suits you, try rewriting an email, summarizing a note, or asking for a short code explanation.";
     prompt.textContent = "Try this in chat: Rewrite these notes as a three-sentence email. Keep the names and dates the same.";
     prompt.hidden = false;
-    limit.textContent = "Building an app? Run Deep text to check the wait with longer input. Then try one small feature and check whether the change works.";
+    limit.textContent = "Building an app? Choose Longer text to check the wait with more input. Then try one small feature and check whether the change works.";
   }
 }
 
@@ -913,7 +929,10 @@ window.addEventListener("focus", () => {
 });
 window.addEventListener("hashchange", showView);
 model.addEventListener("change", updateControls);
-presetPicker.addEventListener("change", describePreset);
+presetPicker.addEventListener("change", (event) => {
+  chosenPreset = event.target.value;
+  describePreset();
+});
 stopButton.addEventListener("click", async () => {
   sendingStop = true;
   updateControls();
@@ -970,7 +989,7 @@ async function startBenchmark(name, preset) {
 
 byId("run-form").addEventListener("submit", (event) => {
   event.preventDefault();
-  if (!runButton.disabled) startBenchmark(model.value, presetPicker.value);
+  if (!runButton.disabled) startBenchmark(model.value, chosenPreset);
 });
 byId("lm-refresh").addEventListener("click", async (event) => {
   const button = event.currentTarget;
