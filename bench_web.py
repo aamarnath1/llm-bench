@@ -208,6 +208,8 @@ class BenchHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         if filename:
             self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
         self.end_headers()
@@ -218,14 +220,17 @@ class BenchHandler(BaseHTTPRequestHandler):
         self.respond(status, json.dumps(data).encode(), "application/json")
 
     def local_request(self) -> bool:
-        """Accept the address served by this process and same-origin browser writes."""
+        """Require the local host and restrict browser API calls to this origin."""
         host = f"127.0.0.1:{self.server.server_port}"
-        if self.headers.get("Host") == host:
-            if self.command == "GET" or (
-                self.headers.get("Origin") in (None, f"http://{host}")
-                and self.headers.get("X-LLM-Bench") == "1"
-            ):
-                return True
+        origin = self.headers.get("Origin")
+        site = self.headers.get("Sec-Fetch-Site")
+        public_asset = self.command == "GET" and self.path in STATIC
+        same_origin = origin in (None, f"http://{host}") and site in (None, "none", "same-origin")
+        authorized = same_origin and (
+            self.command == "GET" or self.headers.get("X-LLM-Bench") == "1"
+        )
+        if self.headers.get("Host") == host and (public_asset or authorized):
+            return True
         self.respond_json(403, {"error": "Open the dashboard at its loopback address."})
         return False
 

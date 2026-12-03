@@ -24,6 +24,39 @@ from llm_bench import local_job, run_trial
 class ReportTests(unittest.TestCase):
     """Check that missing data and short outputs cannot inflate rates."""
 
+    def test_dashboard_keeps_private_routes_same_origin(self) -> None:
+        with TemporaryDirectory() as directory, BenchServer(0, 11434, Path(directory)) as server:
+            worker = Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            origin = f"http://127.0.0.1:{server.server_port}"
+            cases = [
+                ("GET", "/api/history", {}, 200),
+                ("GET", "/api/history", {"Sec-Fetch-Site": "same-origin"}, 200),
+                ("GET", "/api/history", {"Origin": "https://example.invalid"}, 403),
+                ("GET", "/api/history", {"Sec-Fetch-Site": "cross-site"}, 403),
+                ("GET", "/api/history", {"Sec-Fetch-Site": "same-site"}, 403),
+                ("GET", "/", {"Sec-Fetch-Site": "cross-site"}, 200),
+                ("GET", "/", {"Host": "example.invalid"}, 403),
+                ("POST", "/api/run/stop", {"Origin": origin}, 403),
+                ("POST", "/api/run/stop", {"Origin": origin, "X-LLM-Bench": "1"}, 409),
+            ]
+            try:
+                for method, path, headers, expected in cases:
+                    with self.subTest(method=method, path=path, headers=headers):
+                        connection = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+                        try:
+                            connection.request(method, path, headers=headers)
+                            response = connection.getresponse()
+                            self.assertEqual(response.status, expected)
+                            if response.status == 200:
+                                self.assertEqual(response.getheader("Referrer-Policy"), "no-referrer")
+                            response.read()
+                        finally:
+                            connection.close()
+            finally:
+                server.shutdown()
+                worker.join(timeout=5)
+
     def test_answer_preset_requests_supported_thinking(self) -> None:
         self.assertIs(thinking_request({"capabilities": ["thinking"]}), False)
         self.assertIs(thinking_request({"thinking": {"values": [True, False]}}), False)

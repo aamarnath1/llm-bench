@@ -28,4 +28,4 @@ Open **Run history** to compare results or download a report to share. **Find a 
 
 [Report a problem, share a hardware result, or suggest a change](https://github.com/aamarnath1/llm-bench/issues/new/choose). [Want to test on a different PC? Follow the beta checklist.](WINDOWS-BETA.md)
 
-[Benchmark guide](BENCHMARK-GUIDE.md) · [V2 plan](V2-PLAN.md)
+[Benchmark guide](BENCHMARK-GUIDE.md) · [Roadmap](ROADMAP.md) · [V2 plan](V2-PLAN.md)
