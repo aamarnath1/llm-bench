@@ -7,19 +7,20 @@ about, and take the tested model into their editor or coding tool.
 
 ## Where we are
 
-[Beta.4](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.4) is public for Windows
+[Beta.5](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.5) is public for Windows
 x64 and Apple Silicon. It guides Ollama setup, recommends a starter model, shows estimated memory
-fit, and reports measured performance with an answer excerpt. Windows completed a real Ollama
-run. The Mac package passed launch and hardware checks on Apple Silicon CI. Physical Mac inference
-and an unassisted first-time walkthrough are still open.
+fit, and reports measured performance with an answer excerpt. The Windows flow was tested from
+an empty model library through a local reply in Continue. The Mac package passed launch and
+hardware checks on Apple Silicon CI. Physical Mac inference and an unassisted first-time
+walkthrough are still open.
 
 ## 1. Make the beta portfolio-ready
 
 - Keep the first action visible. The core path is **Set up → Choose a model → Run quick test →
   Understand the result**. Keep the actual answer and timing explanation visible, with raw trial
   details and exports available when needed.
-- Run the published packages with an empty Ollama library on Windows and a physical Apple Silicon
-  Mac. Give a new user one task without coaching. Can they install, pick a model, run it, reopen a
+- Repeat the empty-library test on a physical Apple Silicon Mac. Give a new user one task
+  without coaching. Can they install, pick a model, run it, reopen a
   result and explain what the result means? Record where they hesitate.
 - Verify unsupported or missing hardware, interrupted downloads, stopped and recovered runs,
   large models, and trials without visible answers. Verify report timing against the raw fields
@@ -35,17 +36,13 @@ and an unassisted first-time walkthrough are still open.
   start, and a feedback link. Choose and document a license before describing the repo as
   open source.
 
-## 2. Add a handoff from Results to the editor
+## 2. Take the tested model into the editor
 
-Start with **Continue in VS Code** and its **Chat** role. Add **Use this model in VS Code** beside
-the saved result. It should show the exact installed tag, the local Ollama address, the context
-tested, and a **Copy setup** button. Let the user paste and review the config. The browser dashboard
-stays separate from the editor while both talk to the same local Ollama runtime.
-
-Acceptance is one real end-to-end Windows session. From a saved run, open the handoff, configure
-Continue, and get a response in VS Code from the same installed model. Verify that the setup needs
-a loopback address and works without cloud fallback. Keep tool execution, file edits, IDE settings,
-and account credentials outside the first handoff. [Continue's Ollama guide](https://docs.continue.dev/guides/ollama-guide)
+**Available in beta.5.** Open **Use this model in VS Code** beside a saved result to copy the
+tested model tag, local Ollama address, and observed context size into Continue. LLM Bench and
+Continue talk to the same local Ollama runtime. The user reviews and pastes the configuration.
+The tested path is Continue’s **Chat** mode on Windows.
+[Windows walkthrough](BENCHMARK-GUIDE.md#use-a-tested-model-in-continue)
 
 ## 3. Measure readiness for a task
 
@@ -62,3 +59,13 @@ tool calling against a small local fixture. Report complete and correct output s
 latency. Check longer contexts before recommending a model for larger repositories. Add OpenCode
 after the first editor path works and its context and tool requirements can be checked.
 [Ollama's OpenCode guide](https://docs.ollama.com/integrations/opencode)
+
+## Release numbering
+
+Use [Semantic Versioning](https://semver.org/) with Git tags in the form `vMAJOR.MINOR.PATCH`.
+The major number is for breaking changes, the minor number for compatible features, and the
+patch number for compatible fixes. While the project is at major version zero, its interface
+can still change as it matures.
+
+The current tag, `v0.1.0-beta.5`, is the fifth beta for `0.1.0`. Another beta of that same
+target would be `v0.1.0-beta.6`. A new feature milestone can begin at `v0.2.0-beta.1`.

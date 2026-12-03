@@ -1,8 +1,10 @@
 # LLM Bench
 
-**How fast does an AI model run on your computer?** LLM Bench gives it a short writing task and shows how quickly it responds.
+**Find a local AI model that fits your computer, test it, and use it in your editor.** LLM Bench
+helps you choose a model for your hardware, understand how it responds on your device, and take
+the tested setup into VS Code.
 
-**[Download for Windows x64](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.5/llm-bench-windows-x64.zip)** · **[Get the Apple Silicon build](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.5)** · [Release notes](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.5)
+**[Download for Windows x64](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.5/llm-bench-windows-x64.zip)** · **[Download for Apple Silicon](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.5/llm-bench-macos-arm64.zip)** · [Beta.5 release notes](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.5)
 
 ## Try it in three steps
 
@@ -11,6 +13,7 @@
 3. **Run a test.** Pick one of your models or click **Download starter model** (about 398 MB). Then click **Run quick test**.
 
 After the test, expand **Use this model in VS Code** to copy the setup for Continue in Chat mode.
+[Follow the Windows walkthrough](BENCHMARK-GUIDE.md#use-a-tested-model-in-continue).
 
 ## What you’ll see
 
@@ -20,11 +23,20 @@ After the test, expand **Use this model in VS Code** to copy the setup for Conti
 
 ```mermaid
 flowchart TD
-    A["LLM Bench"] -->|Sends a writing task| B["Ollama runs the model on your PC"]
-    B -->|Returns text and timings| C["LLM Bench shows results and saves a report on your PC"]
+    A["Find a model for your computer"] --> B["Run a quick test with Ollama"]
+    B --> C["See the answer and timings"]
+    C --> D["Copy the setup into Continue"]
 ```
 
 Open **Run history** to compare results or download a report to share. **Find a model for this computer** lets you browse by task and see estimated memory fit on Windows and Apple Silicon.
+
+## What’s next
+
+- **Task checks** to show how well a model follows instructions and explains code, alongside its speed.
+- **Larger-context checks** to help choose a model for longer documents and bigger codebases.
+- **More editor and harness handoffs.** OpenCode is a candidate. Support and timing are TBD.
+
+[See the roadmap and validation status](ROADMAP.md).
 
 ## Help improve the beta
 

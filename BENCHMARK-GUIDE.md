@@ -73,12 +73,27 @@ With Ollama connected and no models installed, **Download starter model** appear
 
 ### Use a tested model in Continue
 
-After a saved run, expand **Use this model in VS Code**. Keep Ollama running. Copy the full
-setup for a new Continue local configuration, or copy just the model entry into your existing
-`models` list. Select that model in Continue and switch to **Chat** mode before sending a
-simple test prompt. The setup uses the exact installed model revision and context observed by
-LLM Bench. The quick test measured responsiveness and did not validate coding-agent tools.
-[Continue setup](https://docs.continue.dev/guides/ollama-guide)
+1. **Run the quick test.** Extract the full Windows ZIP and open **LLM Bench.exe**. Start Ollama,
+   choose an installed model, and click **Run quick test**. For an empty model library, use
+   **Download starter model**. Catalog downloads require Ollama 0.35.0 or newer.
+2. **Copy the tested setup.** Wait for the result and expand **Use this model in VS Code**.
+   Choose **Copy setup** for a new configuration or **Copy model entry** to preserve an
+   existing one. Keep Ollama running.
+3. **Open Continue in VS Code.** Install the [Continue extension](https://marketplace.visualstudio.com/items?itemName=Continue.continue)
+   if needed. In its sidebar, open your local config with the gear next to the configuration
+   selector. The Windows file is `%USERPROFILE%\.continue\config.yaml`.
+4. **Paste and save.** Use the full setup for a fresh config. If you already have a config,
+   add the copied model entry under its existing `models:` list, aligned with the other model
+   entries. Keep the copied model tag, Ollama address, and context size.
+5. **Confirm it replies locally.** Start a new Continue chat, switch to **Chat** mode, select
+   the exact model tag shown in LLM Bench, and send “Say hello in one short sentence.”
+   To confirm the model is loaded, run `ollama ps` while it is still active. The model name
+   should match the tag from the result.
+
+If setup is unavailable, refresh the model list and rerun the quick test. LLM Bench needs to
+confirm the installed model revision and one observed context size. If Continue has a connection
+error, check that Ollama is open and the config points to the Ollama address supplied by the app.
+[Continue’s local configuration guide](https://docs.continue.dev/customize/deep-dives/configuration)
 
 ### Hardware and model guide
 
