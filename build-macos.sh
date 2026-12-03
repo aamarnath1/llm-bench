@@ -5,6 +5,7 @@ if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
   echo 'Build on an Apple Silicon Mac.' >&2
   exit 1
 fi
+python3 -c 'import sys; sys.exit(0 if sys.version_info[:3] == (3, 14, 10) else "Use Python 3.14.10.")'
 
 project="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 destination="${1:-"$project/dist"}"

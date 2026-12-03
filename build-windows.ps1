@@ -1,10 +1,20 @@
 param(
-    [string] $OutputDirectory = (Join-Path $PSScriptRoot 'dist')
+    [string] $OutputDirectory = (Join-Path $PSScriptRoot 'dist'),
+    [string] $PythonExecutable
 )
 
 $ErrorActionPreference = 'Stop'
 if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
     throw 'Build the Windows x64 zip on 64-bit Windows.'
+}
+$pythonVersion = '3.14.10'
+if (-not $PythonExecutable) {
+    $PythonExecutable = uv python find $pythonVersion
+    if ($LASTEXITCODE -ne 0) { throw "Install Python $pythonVersion or pass -PythonExecutable." }
+}
+$runtime = & $PythonExecutable -c 'import platform; print(platform.python_version())'
+if ($LASTEXITCODE -ne 0 -or $runtime -ne $pythonVersion) {
+    throw "The release requires Python $pythonVersion."
 }
 
 $archive = Join-Path $OutputDirectory 'llm-bench-windows-x64.zip'
@@ -17,7 +27,7 @@ $scratch = Join-Path $tempRoot ('llm-bench-build-' + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $scratch | Out-Null
 try {
     $dist = Join-Path $scratch 'dist'
-    uv run --isolated --no-project --python 3.13 --with 'pyinstaller==6.22.3' `
+    uv run --isolated --no-project --python $PythonExecutable --with 'pyinstaller==6.22.3' `
         pyinstaller --name 'LLM Bench' --onedir --console `
         --distpath $dist --workpath (Join-Path $scratch 'work') --specpath $scratch `
         --add-data "$(Join-Path $PSScriptRoot 'web'):web" `
@@ -25,9 +35,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed.' }
 
     $bundle = Join-Path $dist 'LLM Bench'
-    $pythonPath = uv python find 3.13
-    if ($LASTEXITCODE -ne 0) { throw 'Could not locate Python 3.13.' }
-    Copy-Item -LiteralPath (Join-Path (Split-Path $pythonPath) 'LICENSE.txt') `
+    Copy-Item -LiteralPath (Join-Path (Split-Path $PythonExecutable) 'LICENSE.txt') `
         -Destination (Join-Path $bundle 'PYTHON-LICENSE.txt')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'README.md'),
         (Join-Path $PSScriptRoot 'BENCHMARK-GUIDE.md'),

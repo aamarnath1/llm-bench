@@ -122,6 +122,8 @@ progress { width: 100%; margin: 10px 0 0; accent-color: var(--accent); }
 .timing-flow li { padding: 9px 11px; background: var(--subtle); font-size: .84rem; }
 .timing-flow span { display: block; color: var(--muted); }
 .result-summary, .compare-summary { margin-top: 12px; color: var(--ink); font-weight: 640; }
+.continue-config { display: block; width: 100%; margin: 6px 0 10px; padding: 8px; font: .8rem/1.5 var(--mono); color: var(--ink); background: var(--subtle); border: 1px solid var(--control); }
+#continue-setup label { display: block; margin-top: 10px; }
 .answer-timeline { margin: 12px 0; }
 .answer-track { overflow: hidden; height: 9px; margin-bottom: 5px; border-radius: 5px; background: var(--line); }
 .answer-track span { display: block; height: 100%; background: var(--accent); }

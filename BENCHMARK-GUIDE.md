@@ -37,8 +37,9 @@ the reconstructed Markdown. Replay verifies the saved statistics against the rec
 and checks that completed trials contain generation counters and consistent client timings.
 Newer versions may add explanations when replaying older reports.
 
-To build the ZIP from source on Windows x64 with uv installed, run `./build-windows.ps1`.
-Use `-OutputDirectory` to select a destination other than `dist`.
+To build the ZIP from source on Windows x64 with uv and Python 3.14.10 installed, run
+`./build-windows.ps1`. Use `-PythonExecutable` to point to that interpreter if uv cannot
+find it. Use `-OutputDirectory` to select a destination other than `dist`.
 
 To test the dashboard and runner from source, run
 `python -m unittest test_llm_bench test_bench_catalog`. These tests use local fixtures and
@@ -69,6 +70,15 @@ extracted folder and launch `& '.\LLM Bench.exe' --out '.\results'`.
 
 With Ollama connected and no models installed, **Download starter model** appears in
 **Try a quick test**. With models already installed, the starter remains in the model guide.
+
+### Use a tested model in Continue
+
+After a saved run, expand **Use this model in VS Code**. Keep Ollama running. Copy the full
+setup for a new Continue local configuration, or copy just the model entry into your existing
+`models` list. Select that model in Continue and switch to **Chat** mode before sending a
+simple test prompt. The setup uses the exact installed model revision and context observed by
+LLM Bench. The quick test measured responsiveness and did not validate coding-agent tools.
+[Continue setup](https://docs.continue.dev/guides/ollama-guide)
 
 ### Hardware and model guide
 

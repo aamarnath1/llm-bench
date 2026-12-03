@@ -100,6 +100,19 @@
             <p id="answer-count" class="answer-count"></p>
           </div>
           <p id="result-summary" class="result-summary" hidden></p>
+          <details class="method" id="continue-handoff" hidden>
+            <summary>Use this model in VS Code</summary>
+            <p id="continue-status" class="hint" role="status"></p>
+            <div id="continue-setup" hidden>
+              <p class="hint">Open Continue’s <strong>Local Config</strong> in VS Code. For a new config, copy the full setup. To keep an existing config, copy the model entry and add it to the <code>models</code> list. Select the model and try it in Chat mode.</p>
+              <label for="continue-config">Continue setup (YAML)</label>
+              <textarea id="continue-config" class="continue-config" rows="11" readonly spellcheck="false"></textarea>
+              <button type="button" class="secondary" id="copy-continue">Copy setup</button>
+              <button type="button" class="secondary" id="copy-model-entry">Copy model entry</button>
+              <a href="https://docs.continue.dev/guides/ollama-guide" rel="noreferrer">Continue setup guide</a>
+              <p id="continue-copy-status" class="hint" role="status"></p>
+            </div>
+          </details>
           <figure id="answer-timeline" class="answer-timeline" hidden>
             <div class="answer-track" aria-hidden="true"><span id="answer-wait"></span></div>
             <figcaption id="answer-timing-text" class="hint"></figcaption>

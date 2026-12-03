@@ -187,7 +187,7 @@ class BenchServer(ThreadingHTTPServer):
                 files = list(REPORTS)
         return {"running": running, "stopping": stopping,
                 "result": json.loads(payload) if payload else None,
-                "error": error, "exports": files, "pull": pull}
+                "error": error, "exports": files, "pull": pull, "ollama_port": self.ollama_port}
 
 
 class BenchHandler(BaseHTTPRequestHandler):
@@ -251,6 +251,7 @@ class BenchHandler(BaseHTTPRequestHandler):
                 catalog_digests = {tag: digests[name] for tag, name in matches.items()}
                 models = sorted(digests)
                 self.respond_json(200, {"models": models, "starter": STARTER,
+                                        "model_digests": digests,
                                         "catalog_installed": matches,
                                         "catalog_digests": catalog_digests})
             except BenchError:

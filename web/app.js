@@ -23,6 +23,9 @@ let starter = null;
 let catalog = [];
 let catalogInstalled = {};
 let catalogDigests = {};
+let installedDigests = {};
+let handoffRun = null;
+let handoffPort = null;
 let ollamaOnline = false;
 let pullStatus = "idle";
 let pulledModel = null;
@@ -157,6 +160,7 @@ async function refreshModels(selectTag = null) {
     const previous = selectTag || model.value || lastRunModel;
     catalogInstalled = data.catalog_installed || {};
     catalogDigests = data.catalog_digests || {};
+    installedDigests = data.model_digests || {};
     ollamaOnline = true;
     model.replaceChildren(new Option("Choose a model", ""),
       ...models.map((name) => new Option(name, name)));
@@ -173,6 +177,7 @@ async function refreshModels(selectTag = null) {
     model.replaceChildren();
     catalogInstalled = {};
     catalogDigests = {};
+    installedDigests = {};
     ollamaOnline = false;
     starter = null;
     byId("starter").hidden = true;
@@ -184,6 +189,7 @@ async function refreshModels(selectTag = null) {
       refresh.disabled = false;
       byId("check-ollama").disabled = false;
       updateControls();
+      showContinueSetup();
     }
   }
 }
@@ -369,8 +375,8 @@ async function refreshGuide() {
   }
 }
 
-function showRun({running: active, stopping: stopPending, result, error, exports, pull}) {
-  const key = JSON.stringify([active, stopPending, result, error, exports, pull]);
+function showRun({running: active, stopping: stopPending, result, error, exports, pull, ollama_port}) {
+  const key = JSON.stringify([active, stopPending, result, error, exports, pull, ollama_port]);
   if (key === rendered) return;
   rendered = key;
   running = active;
@@ -381,6 +387,9 @@ function showRun({running: active, stopping: stopPending, result, error, exports
   }
   showPull(pull);
   updateControls();
+  handoffRun = !active && exports.includes("result.json") && result?.summary.completed ? result : null;
+  handoffPort = ollama_port;
+  showContinueSetup();
   const status = byId("run-status");
   status.dataset.state = error ? "failed" : active ? "running" : result?.status ?? "empty";
   const progress = byId("progress");
@@ -527,6 +536,39 @@ function showRun({running: active, stopping: stopPending, result, error, exports
     const link = byId(id);
     link.hidden = !exports.includes(file);
     link.href = `/reports/${encodeURIComponent(result.run_id)}/${file}`;
+  }
+}
+
+function showContinueSetup() {
+  const panel = byId("continue-handoff");
+  panel.hidden = !handoffRun;
+  if (!handoffRun) return;
+  const {model: tested, summary} = handoffRun;
+  const context = summary.observed_contexts.length === 1 ? summary.observed_contexts[0] : null;
+  const installed = Object.hasOwn(installedDigests, tested.name)
+    && installedDigests[tested.name] === tested.digest?.replace(/^sha256:/, "");
+  const ready = ollamaOnline && installed && Number.isInteger(context) && context > 0
+    && Number.isInteger(handoffPort) && handoffPort > 0 && handoffPort <= 65535;
+  byId("continue-setup").hidden = !ready;
+  const status = byId("continue-status");
+  if (!ready) {
+    status.textContent = !ollamaOnline ? "Open Ollama and refresh the model list."
+      : !installed ? "Run a new test with the installed model revision to get setup."
+      : "This run did not confirm a single context size. Run a new test to verify your setup.";
+    return;
+  }
+  status.textContent = `This run used ${tested.name} at ${format.format(context)} context tokens. Try Chat first. This test measured speed and did not check coding-agent tools.`;
+  const tag = JSON.stringify(tested.name);
+  const config = [
+    "name: LLM Bench Local", "version: 1.0.0", "schema: v1", "models:",
+    `  - name: ${tag}`, "    provider: ollama", `    model: ${tag}`,
+    `    apiBase: http://127.0.0.1:${handoffPort}`, "    roles: [chat]",
+    "    defaultCompletionOptions:", `      contextLength: ${context}`,
+  ].join("\n") + "\n";
+  const field = byId("continue-config");
+  if (field.value !== config) {
+    field.value = config;
+    byId("continue-copy-status").textContent = "";
   }
 }
 
@@ -740,6 +782,22 @@ async function refreshRun() {
 }
 
 byId("refresh").addEventListener("click", () => refreshModels());
+async function copyContinueSetup(entryOnly) {
+  const field = byId("continue-config");
+  const status = byId("continue-copy-status");
+  const modelList = field.value.indexOf("\nmodels:\n") + "\nmodels:\n".length;
+  const text = entryOnly ? field.value.slice(modelList) : field.value;
+  try {
+    await navigator.clipboard.writeText(text);
+    status.textContent = entryOnly ? "Model entry copied." : "Setup copied.";
+  } catch {
+    field.focus();
+    field.setSelectionRange(entryOnly ? modelList : 0, field.value.length);
+    status.textContent = "Use your keyboard’s Copy shortcut to copy the selection.";
+  }
+}
+byId("copy-continue").addEventListener("click", () => copyContinueSetup(false));
+byId("copy-model-entry").addEventListener("click", () => copyContinueSetup(true));
 byId("check-ollama").addEventListener("click", () => refreshModels());
 byId("test-downloaded-model").addEventListener("click", () =>
   selectModelToTest(catalogInstalled[pulledModel] || pulledModel));
