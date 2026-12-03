@@ -2,9 +2,9 @@
 
 **Find a local AI model that fits your computer, test it, and use it in your editor.** LLM Bench
 helps you choose a model for your hardware, understand how it responds on your device, and take
-the tested setup into VS Code.
+the tested setup into your coding tool.
 
-**[Download for Windows x64](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.5/llm-bench-windows-x64.zip)** · **[Download for Apple Silicon](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.5/llm-bench-macos-arm64.zip)** · [Beta.5 release notes](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.5)
+**[Download for Windows x64](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.6/llm-bench-windows-x64.zip)** · **[Download for Apple Silicon](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.6/llm-bench-macos-arm64.zip)** · [Beta.6 release notes](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.6)
 
 ## Try it in three steps
 
@@ -12,7 +12,7 @@ the tested setup into VS Code.
 2. **Open Ollama.** If Ollama isn’t ready, choose **Set up Ollama** for the installer and a connection check.
 3. **Run a test.** Pick one of your models or click **Download starter model** (about 398 MB). Then click **Run quick test**.
 
-After the test, expand **Use this model in VS Code** to copy the setup for Continue in Chat mode.
+After the test, use the setup for **Continue** in VS Code or **Aider** in a terminal. Start by asking a question about a short code sample.
 [Follow the Windows walkthrough](BENCHMARK-GUIDE.md#use-a-tested-model-in-continue).
 
 ## What you’ll see
@@ -25,16 +25,16 @@ After the test, expand **Use this model in VS Code** to copy the setup for Conti
 flowchart TD
     A["Find a model for your computer"] --> B["Run a quick test with Ollama"]
     B --> C["See the answer and timings"]
-    C --> D["Copy the setup into Continue"]
+    C --> D["Try a real task in Continue or Aider"]
 ```
 
-Open **Run history** to compare results or download a report to share. **Find a model for this computer** lets you browse by task and see estimated memory fit on Windows and Apple Silicon.
+Open **History** to compare results or download a report to share. **Models** lets you browse by task and see estimated memory fit on Windows and Apple Silicon.
 
 ## What’s next
 
 - **Task checks** to show how well a model follows instructions and explains code, alongside its speed.
 - **Larger-context checks** to help choose a model for longer documents and bigger codebases.
-- **More editor and harness handoffs.** OpenCode is a candidate. Support and timing are TBD.
+- **More runtimes and coding tools.** LM Studio and llama.cpp are runtime candidates. OpenCode is a coding tool candidate. Support and timing are TBD.
 
 [See the roadmap and validation status](ROADMAP.md).
 

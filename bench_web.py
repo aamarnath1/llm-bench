@@ -8,6 +8,7 @@ import logging
 import os
 from pathlib import Path
 import re
+import shutil
 import sys
 from threading import Event, Lock, Thread
 from uuid import uuid4
@@ -33,6 +34,29 @@ STATIC = {
 REPORTS = {"result.json": "application/json", "summary.md": "text/markdown"}
 RUN_ID = re.compile(r"[a-f0-9]{32}")
 MINIMUM_PULL_VERSION = (0, 35, 0)
+
+
+def ollama_installation_found() -> bool:
+    """Check common install locations without starting a program."""
+    if shutil.which("ollama"):
+        return True
+    if sys.platform == "win32":
+        local = os.environ.get("LOCALAPPDATA")
+        programs = os.environ.get("ProgramFiles")
+        candidates = []
+        if local:
+            candidates.append(Path(local) / "Programs" / "Ollama" / "ollama.exe")
+        if programs:
+            candidates.append(Path(programs) / "Ollama" / "ollama.exe")
+    elif sys.platform == "darwin":
+        home = Path.home()
+        candidates = [
+            folder / "Applications" / "Ollama.app" / "Contents" / "Info.plist"
+            for folder in (Path(home.anchor), home)
+        ]
+    else:
+        return False
+    return any(candidate.is_file() for candidate in candidates)
 
 
 def supports_model_downloads(port: int) -> bool:
@@ -274,7 +298,8 @@ class BenchHandler(BaseHTTPRequestHandler):
                                         "catalog_installed": matches,
                                         "catalog_digests": catalog_digests})
             except BenchError:
-                self.respond_json(503, {"error": "Start Ollama, then refresh the model list."})
+                self.respond_json(503, {"error": "Start Ollama, then refresh the model list.",
+                                        "ollama_installed": ollama_installation_found()})
         elif self.path == "/api/run":
             self.respond_json(200, self.server.snapshot())
         elif self.path == "/api/history":

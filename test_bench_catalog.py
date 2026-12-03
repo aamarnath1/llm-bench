@@ -10,11 +10,33 @@ from unittest.mock import Mock, patch
 
 from bench_catalog import GIB, STARTER, catalog_matches, model_fit, model_guide
 from bench_hardware import read_hardware, windows_adapters
-from bench_web import BenchServer
+from bench_web import BenchServer, ollama_installation_found
 
 
 class CatalogTests(unittest.TestCase):
     """Exercise the guide's evidence limits and installed model matching."""
+
+    def test_ollama_detection_uses_windows_install_location_without_path(self) -> None:
+        with TemporaryDirectory() as directory, patch("bench_web.shutil.which", return_value=None):
+            with patch("bench_web.sys.platform", "win32"), patch.dict(
+                "bench_web.os.environ", {"LOCALAPPDATA": directory, "ProgramFiles": ""},
+            ):
+                self.assertFalse(ollama_installation_found())
+                program = Path(directory) / "Programs" / "Ollama" / "ollama.exe"
+                program.parent.mkdir(parents=True)
+                program.touch()
+                self.assertTrue(ollama_installation_found())
+
+    def test_ollama_detection_uses_mac_app_bundle(self) -> None:
+        with TemporaryDirectory() as directory, patch("bench_web.shutil.which", return_value=None):
+            home = Path(directory)
+            with patch("bench_web.sys.platform", "darwin"), patch(
+                "bench_web.Path.home", return_value=home,
+            ):
+                app = home / "Applications" / "Ollama.app" / "Contents" / "Info.plist"
+                app.parent.mkdir(parents=True)
+                app.touch()
+                self.assertTrue(ollama_installation_found())
 
     def test_capacity_is_not_pooled_across_adapters(self) -> None:
         hardware = {"adapters": [{"dedicated_bytes": 4 * GIB, "shared_limit_bytes": 12 * GIB}] * 2,
