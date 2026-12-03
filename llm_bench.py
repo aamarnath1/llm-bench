@@ -1,4 +1,4 @@
-"""Run or replay the short local Ollama performance benchmark."""
+"""Run or replay a local model performance benchmark."""
 
 import argparse
 from base64 import b64encode
@@ -18,26 +18,24 @@ import time
 from uuid import uuid4
 
 from bench_hardware import read_hardware
-from bench_presets import COLD, DEEP, PRESETS, SHORT, VISION, thinking_request
+import bench_lm_studio
+from bench_presets import (
+    COLD, DEEP, LM_STUDIO, PRESETS, SHORT, TOPICS, VISION, short_prompt, thinking_request,
+)
 from bench_report import FIELDS, SCHEMA_VERSION, has_generation_counters, render, summarize
+from bench_runtime import BenchError
 
 
-TOPICS = ("Willow Marsh", "Granite Ridge", "Cedar Cove", "Silver Dunes", "Fern Hollow",
-          "Juniper Basin", "Maple Reach", "Pine Bluff", "Lark Meadow")
 VISION_CHART = Path(__file__).with_name("web") / "vision-chart.png"
 LOG = logging.getLogger(__name__)
 
 
-class BenchError(Exception):
-    """A benchmark failure that can be included in a shareable report."""
-
-
 @contextmanager
-def local_job(port: int) -> Iterator[None]:
-    """Keep this user's LLM Bench runs and downloads from sharing an Ollama instance."""
+def local_job(port: int, runtime: str = "Ollama") -> Iterator[None]:
+    """Keep this user's LLM Bench runs and downloads from sharing a runtime instance."""
     lock_dir = Path.home() / ".llm-bench"
     lock_dir.mkdir(mode=0o700, exist_ok=True)
-    with (lock_dir / f"ollama-{port}.lock").open("a+b") as lock:
+    with (lock_dir / f"{runtime.lower().replace(' ', '-')}-{port}.lock").open("a+b") as lock:
         try:
             if sys.platform == "win32":
                 import msvcrt
@@ -51,7 +49,7 @@ def local_job(port: int) -> Iterator[None]:
         except OSError as exc:
             if exc.errno not in (EACCES, EAGAIN):
                 raise
-            raise BenchError("Another LLM Bench job is using this Ollama instance") from exc
+            raise BenchError(f"Another LLM Bench job is using this {runtime} instance") from exc
         yield
 
 
@@ -142,12 +140,7 @@ def run_trial(
 ) -> dict:
     """Stream one fixed prompt and preserve raw server and client timings."""
     phase = "measure" if index else "cold" if preset["id"] == COLD else "warmup"
-    prompt = (
-        f"{TOPICS[index]}\n\n"
-        "Write a detailed visitor guide to this fictional nature reserve. Describe the landscape, "
-        "three walking routes, seasonal wildlife, and what visitors should bring. Use full "
-        "paragraphs and aim for about 400 words. Begin with the guide itself."
-    )
+    prompt = short_prompt(index)
     image = None
     if preset["id"] == DEEP:
         notes = "\n".join(
@@ -275,10 +268,18 @@ def benchmark(
 
     checkpoint()
     try:
-        with local_job(port):
+        if preset_id == LM_STUDIO:
+            port = bench_lm_studio.PORT
+        with local_job(port, "LM Studio" if preset_id == LM_STUDIO else "Ollama"):
             run["host_hardware"] = read_hardware()
-            run["ollama_version"] = metadata(port, "/api/version").get("version")
-            run["model"] = local_model(port, name)
+            if preset_id == LM_STUDIO:
+                selected = bench_lm_studio.models().get(name)
+                if selected is None:
+                    raise BenchError("Choose a downloaded LM Studio language model.")
+                run["model"] = selected
+            else:
+                run["ollama_version"] = metadata(port, "/api/version").get("version")
+                run["model"] = local_model(port, name)
             if preset_id == VISION and "vision" not in (run["model"]["capabilities"] or []):
                 raise BenchError("Choose a model that Ollama lists as supporting images.")
             if preset["thinking"] == "prefer-off":
@@ -291,7 +292,18 @@ def benchmark(
                     "startup" if preset_id == COLD else "warm-up"
                 )
                 LOG.info("Running %s", label)
-                trial = run_trial(port, run["model"], index, preset, capture_answer=capture_answer)
+                if preset_id == LM_STUDIO:
+                    trial = bench_lm_studio.run_trial(
+                        run["model"], index, preset, capture_answer=capture_answer,
+                    )
+                    if index and trial["status"] == "complete" and (
+                        trial["model_instance_id"] != run["trials"][0]["model_instance_id"]
+                    ):
+                        trial.update(status="error", error="LM Studio changed model instances.")
+                else:
+                    trial = run_trial(
+                        port, run["model"], index, preset, capture_answer=capture_answer,
+                    )
                 capture_answer = capture_answer and "answer_excerpt" not in trial
                 run["trials"].append(trial)
                 checkpoint()

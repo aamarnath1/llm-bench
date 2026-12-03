@@ -6,6 +6,8 @@ const runButton = byId("run");
 const stopButton = byId("stop");
 const download = byId("download");
 const presetPicker = byId("preset");
+const lmPreset = "lm-studio-short-v1";
+const lmModel = byId("lm-model");
 const metrics = [
   ["first_text_ms", "Wait for the answer", "ms", "Time until the first answer text appears."],
   ["decode_tps", "Writing speed", "tok/s", "Text pieces generated per second. This can include thinking tokens."],
@@ -74,6 +76,8 @@ function updateControls() {
   model.disabled = busy || model.options.length < 2;
   presetPicker.disabled = model.disabled || !presets.length;
   runButton.disabled = model.disabled || !model.value || !presetPicker.value;
+  lmModel.disabled = busy;
+  byId("lm-run").disabled = busy || !lmModel.value;
   download.disabled = busy || !downloadsSupported;
   byId("ollama-update").hidden = !ollamaOnline || downloadsSupported;
   const downloaded = byId("test-downloaded-model");
@@ -423,13 +427,15 @@ function showRun({running: active, stopping: stopPending, result, error, exports
   rendered = key;
   running = active;
   stopping = stopPending;
-  lastRunModel = result?.model.name ?? lastRunModel;
+  const lmStudio = result?.preset.id === lmPreset;
+  if (!lmStudio) lastRunModel = result?.model.name ?? lastRunModel;
   if (!model.value && lastRunModel && [...model.options].some((option) => option.value === lastRunModel)) {
     model.value = lastRunModel;
   }
   showPull(pull);
   updateControls();
-  handoffRun = !active && exports.includes("result.json") && result?.summary.completed ? result : null;
+  handoffRun = !lmStudio && !active && exports.includes("result.json") && result?.summary.completed
+    ? result : null;
   handoffPort = ollama_port;
   showContinueSetup();
   const status = byId("run-status");
@@ -474,7 +480,7 @@ function showRun({running: active, stopping: stopPending, result, error, exports
     .map((value) => ({GPU: "graphics card (GPU)", CPU: "CPU", mixed: "CPU + graphics card"})[value]);
   byId("model-name").textContent = result.model.name;
   byId("placement").textContent = placements.length
-    ? `Ran on ${placements.join(" / ")}` : "Ollama did not report where the model ran.";
+    ? `Ran on ${placements.join(" / ")}` : "The runtime did not report where the model ran.";
   const requestMode = result.preset.think_requested;
   const thinking = requestMode === false ? "Thinking off requested"
     : typeof requestMode === "string" ? `Thinking ${requestMode} requested` : "Model-default thinking";
@@ -483,7 +489,7 @@ function showRun({running: active, stopping: stopPending, result, error, exports
     context === requestedContext ? `${context} context tokens`
       : `Context: ${requestedContext} requested, ${context || "unreported"} observed`,
     `${format.format(result.preset.options.num_predict)} output token limit`,
-    result.ollama_version && `Ollama ${result.ollama_version}`,
+    lmStudio ? "LM Studio" : result.ollama_version && `Ollama ${result.ollama_version}`,
   ].filter(Boolean).join(" · ");
   byId("answer-count").textContent = summary.completed
     ? `Visible answer in ${summary.metrics.first_text_ms.n} of ${summary.completed} trials` : "";
@@ -496,7 +502,7 @@ function showRun({running: active, stopping: stopPending, result, error, exports
     byId("startup-detail").textContent = `Ollama load ${fmt(startup.load_ms)} · ` +
       `First visible text ${fmt(startup.first_text_ms)} · Total ${fmt(startup.wall_ms)}`;
   }
-  byId("trial-detail").hidden = !result.trials.length;
+  byId("trial-detail").hidden = lmStudio || !result.trials.length;
   const timings = result.trials.map((trial) => [
     trial.ollama.load_duration, trial.ollama.prompt_eval_duration,
     trial.ollama.eval_duration, trial.client.elapsed_ns,
@@ -537,7 +543,8 @@ function showRun({running: active, stopping: stopPending, result, error, exports
     }
     const detail = document.createElement("dd");
     detail.className = "explanation";
-    detail.textContent = explanation;
+    detail.textContent = lmStudio && key === "decode_tps"
+      ? "Reported by LM Studio. Can include reasoning tokens." : explanation;
     const range = document.createElement("dd");
     range.className = "range";
     range.textContent = stats.n
@@ -562,7 +569,7 @@ function showRun({running: active, stopping: stopPending, result, error, exports
   showAnswer(summary, completed, capped);
   showTakeaway(result, active);
   if (thinkingCount) {
-    notes.push(`Ollama streamed thinking in ${thinkingCount} of ${summary.completed} completed trials.`);
+    notes.push(`The runtime streamed thinking in ${thinkingCount} of ${summary.completed} completed trials.`);
   }
   if (capped) {
     notes.push(`Ollama stopped at the output limit in ${capped} of ${summary.completed} completed trials.`);
@@ -571,7 +578,8 @@ function showRun({running: active, stopping: stopPending, result, error, exports
   const hasCacheCount = result.trials.some((trial) => trial.phase === "measure" &&
     trial.status === "complete" && Number.isInteger(trial.ollama.prompt_eval_cached_count));
   if (summary.completed && !summary.metrics.prefill_tps.n && !hasCacheCount) {
-    notes.push("Ollama did not report cache counts for this run, so prompt processing speed is unavailable.");
+    notes.push(lmStudio ? "Uncached prompt processing speed is unavailable for LM Studio."
+      : "Ollama did not report cache counts for this run, so prompt processing speed is unavailable.");
   }
   byId("notes").textContent = notes.join(" ");
   byId("notes").hidden = !notes.length;
@@ -741,6 +749,7 @@ function showComparison() {
   const config = (run) => Object.entries(run.model.configuration_sha256 || {}).sort().toString();
   const notes = [];
   plain.hidden = true;
+  const mixedRuntimes = a && b && (a.preset.id === lmPreset) !== (b.preset.id === lmPreset);
   if (a && b) {
     const conditions = [
       ["model revision", a.model.digest, b.model.digest],
@@ -752,6 +761,7 @@ function showComparison() {
     const differences = conditions.filter(([, first, second]) =>
       JSON.stringify(first) !== JSON.stringify(second)).map(([label]) => label);
     if (differences.length) notes.push(`Runs differ in ${differences.join(", ")}.`);
+    if (mixedRuntimes) notes.push("Writing speeds use different measurement methods. Compare runs from the same runtime for this metric.");
     const waitA = a.summary.metrics.first_text_ms;
     const waitB = b.summary.metrics.first_text_ms;
     const sameTest = JSON.stringify(a.preset) === JSON.stringify(b.preset);
@@ -789,8 +799,10 @@ function showComparison() {
   note.hidden = !note.textContent;
   const rows = [
     ["Test type", ...selected.map((run) =>
-      presets.find((preset) => preset.id === run?.preset.id)?.label || run?.preset.id || "Unavailable")],
-    ["Ollama version", ...selected.map((run) => run?.ollama_version || "Unavailable")],
+      run?.preset.id === lmPreset ? "LM Studio quick test"
+        : presets.find((preset) => preset.id === run?.preset.id)?.label || "Unavailable")],
+    ["Runtime", ...selected.map((run) => run?.preset.id === lmPreset ? "LM Studio"
+      : run ? `Ollama ${run.ollama_version || "(version unavailable)"}` : "Unavailable")],
     ["Observed context", ...selected.map((run) => run?.summary.observed_contexts.join(" / ") || "Unavailable")],
     ["Reported prompt-cache hits", ...selected.map((run) => run?.prompt_cache?.reported_trials
       ? `${run.prompt_cache.hit_trials} of ${run.prompt_cache.reported_trials} reporting trials`
@@ -806,8 +818,10 @@ function showComparison() {
     ...metrics.map(([key, label, unit, explanation]) => [
       metricHelp(label, `${explanation} ${unit === "ms" ? "Lower is faster." : "Higher is faster."}`),
       ...selected.map((run) => {
+        if (mixedRuntimes && key === "decode_tps") return "Different measurement";
         const stat = run?.summary.metrics[key];
-        return stat?.n ? `${format.format(stat.median)} ${unit} (${stat.n})` : "Unavailable";
+        const source = run?.preset.id === lmPreset && key === "decode_tps" ? " · LM Studio reported" : "";
+        return stat?.n ? `${format.format(stat.median)} ${unit} (${stat.n})${source}` : "Unavailable";
       }),
     ]),
     ["Placement", ...selected.map((run) => run?.summary.placement.join(" / ") || "Unavailable")],
@@ -937,16 +951,14 @@ download.addEventListener("click", () => downloadModel(starter));
 byId("refresh-hardware").addEventListener("click", refreshGuide);
 byId("catalog-task").addEventListener("change", filterCatalog);
 byId("catalog-fit").addEventListener("change", filterCatalog);
-byId("run-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  if (runButton.disabled) return;
+async function startBenchmark(name, preset) {
   starting = true;
   actionStatus("Starting benchmark…");
   updateControls();
   try {
     await request("/api/run", {method: "POST",
       headers: {"Content-Type": "application/json", "X-LLM-Bench": "1"},
-      body: JSON.stringify({model: model.value, preset: presetPicker.value})});
+      body: JSON.stringify({model: name, preset})});
     await refreshRun();
   } catch (error) {
     actionStatus(error.message, true);
@@ -954,6 +966,38 @@ byId("run-form").addEventListener("submit", async (event) => {
     starting = false;
     updateControls();
   }
+}
+
+byId("run-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!runButton.disabled) startBenchmark(model.value, presetPicker.value);
+});
+byId("lm-refresh").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  const status = byId("lm-status");
+  button.disabled = true;
+  status.textContent = "Looking for models…";
+  try {
+    const {models} = await request("/api/lm-studio/models");
+    const previous = lmModel.value;
+    lmModel.replaceChildren(new Option("Choose a model", ""),
+      ...models.map((name) => new Option(name, name)));
+    if (models.includes(previous)) lmModel.value = previous;
+    else if (models.length === 1) lmModel.value = models[0];
+    status.textContent = models.length ? "" : "Download a language model in LM Studio first.";
+  } catch (error) {
+    lmModel.replaceChildren();
+    status.textContent = error.message;
+  } finally {
+    lmModel.hidden = byId("lm-model-label").hidden = byId("lm-run").hidden
+      = lmModel.options.length < 2;
+    button.disabled = false;
+    updateControls();
+  }
+});
+lmModel.addEventListener("change", updateControls);
+byId("lm-run").addEventListener("click", (event) => {
+  if (!event.currentTarget.disabled) startBenchmark(lmModel.value, lmPreset);
 });
 
 async function poll() {

@@ -5,6 +5,7 @@ from hashlib import sha256
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from contextlib import nullcontext
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -15,8 +16,9 @@ from threading import Thread
 import unittest
 from unittest.mock import patch
 
+from bench_lm_studio import run_trial as run_lm_studio_trial
 from bench_report import prompt_cache_evidence, summarize, trial_metrics
-from bench_presets import ANSWER, COLD, DEEP, PRESETS, SHORT, VISION, thinking_request
+from bench_presets import ANSWER, COLD, DEEP, LM_STUDIO, PRESETS, SHORT, VISION, thinking_request
 from bench_web import BenchServer
 from llm_bench import local_job, run_trial
 
@@ -35,6 +37,7 @@ class ReportTests(unittest.TestCase):
                 ("GET", "/api/history", {"Origin": "https://example.invalid"}, 403),
                 ("GET", "/api/history", {"Sec-Fetch-Site": "cross-site"}, 403),
                 ("GET", "/api/history", {"Sec-Fetch-Site": "same-site"}, 403),
+                ("GET", "/api/lm-studio/models", {"Sec-Fetch-Site": "cross-site"}, 403),
                 ("GET", "/", {"Sec-Fetch-Site": "cross-site"}, 200),
                 ("GET", "/", {"Host": "example.invalid"}, 403),
                 ("POST", "/api/run/stop", {"Origin": origin}, 403),
@@ -56,6 +59,33 @@ class ReportTests(unittest.TestCase):
             finally:
                 server.shutdown()
                 worker.join(timeout=5)
+
+    def test_lm_studio_measures_visible_text_and_preserves_native_rate(self) -> None:
+        frames = [
+            {"type": "reasoning.delta", "content": "thinking"},
+            {"type": "message.delta", "content": "   "},
+            {"type": "message.delta", "content": "visible"},
+            {"type": "chat.end", "result": {"model_instance_id": "test", "stats": {
+                "total_output_tokens": 150, "tokens_per_second": 25, "input_tokens": 10,
+            }}},
+        ]
+        stream = BytesIO(b"".join(
+            f"data: {json.dumps(frame)}\r\n\r\n".encode() for frame in frames
+        ))
+        preset = PRESETS[LM_STUDIO]
+        with patch("bench_lm_studio.request", return_value=nullcontext(stream)) as request:
+            trial = run_lm_studio_trial({"name": "test"}, 1, preset, capture_answer=True)
+        self.assertEqual(trial["status"], "complete")
+        self.assertEqual(trial["answer_excerpt"], "visible")
+        self.assertLessEqual(trial["client"]["first_thinking_ns"], trial["client"]["first_text_ns"])
+        self.assertFalse(request.call_args.args[1]["store"])
+        self.assertEqual(trial["ollama"], {})
+        self.assertEqual(trial_metrics(trial, 128)["decode_tps"], 25)
+        self.assertIsNone(trial_metrics(trial, 128)["prefill_tps"])
+        with patch("bench_lm_studio.request", return_value=nullcontext(BytesIO())):
+            truncated = run_lm_studio_trial({"name": "test"}, 1, preset, capture_answer=True)
+        self.assertEqual(truncated["status"], "error")
+        self.assertIsNone(trial_metrics(truncated, 128)["decode_tps"])
 
     def test_answer_preset_requests_supported_thinking(self) -> None:
         self.assertIs(thinking_request({"capabilities": ["thinking"]}), False)
