@@ -7,7 +7,7 @@ about, and take the tested model into their editor or coding tool.
 
 ## Where we are
 
-[Beta.7](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.7) is public for Windows
+[Beta.8](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.8) is public for Windows
 x64 and Apple Silicon. It guides Ollama setup, recommends a starter model, shows estimated memory
 fit, and reports measured performance with an answer excerpt. The Windows flow was tested from
 an empty model library through a local reply in Continue. The Mac package passed launch and
@@ -81,5 +81,5 @@ The major number is for breaking changes, the minor number for compatible featur
 patch number for compatible fixes. While the project is at major version zero, its interface
 can still change as it matures.
 
-The current tag, `v0.1.0-beta.7`, is the seventh beta for `0.1.0`. Another beta of that same
-target would be `v0.1.0-beta.8`. A new feature milestone can begin at `v0.2.0-beta.1`.
+The current tag, `v0.1.0-beta.8`, is the eighth beta for `0.1.0`. Another beta of that same
+target would be `v0.1.0-beta.9`. A new feature milestone can begin at `v0.2.0-beta.1`.
