@@ -27,6 +27,7 @@ let installedDigests = {};
 let handoffRun = null;
 let handoffPort = null;
 let ollamaOnline = false;
+let ollamaInstalled = false;
 let downloadsSupported = false;
 let pullStatus = "idle";
 let pulledModel = null;
@@ -45,11 +46,30 @@ function showConnection(state, label) {
   connection.querySelector("span").textContent = label;
 }
 
+function showView() {
+  const hash = window.location.hash;
+  const view = hash === "#model-guide" ? "models" : hash === "#history-title" ? "history" : "benchmark";
+  for (const panel of document.querySelectorAll("[data-view]")) {
+    panel.hidden = panel.dataset.view !== view;
+  }
+  for (const link of document.querySelectorAll("[data-link-view]")) {
+    if (link.dataset.linkView === view) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  const heading = view === "models" ? "guide-title" : view === "history" ? "history-title" : null;
+  if (heading) {
+    window.scrollTo(0, 0);
+    byId(heading).focus({preventScroll: true});
+  }
+}
+
 function updateControls() {
   const busy = running || starting || downloading || startingDownload;
   byId("start-action").textContent = running || downloading ? "See progress"
     : ollamaOnline ? model.options.length >= 2 ? "Choose a model and test it" : "Get a starter model"
-    : byId("connection").dataset.state === "offline" ? "Set up Ollama" : "Set up and run a test";
+    : byId("connection").dataset.state === "offline" ? ollamaInstalled ? "Open Ollama" : "Set up Ollama"
+    : "Set up and run a test";
+  byId("guide-connection").hidden = ollamaOnline;
   byId("test-controls").hidden = !running && model.options.length < 2;
   model.disabled = busy || model.options.length < 2;
   presetPicker.disabled = model.disabled || !presets.length;
@@ -90,6 +110,8 @@ function selectModelToTest(name) {
   model.value = name;
   updateControls();
   if (!runButton.disabled) {
+    window.location.hash = "#setup-title";
+    showView();
     runButton.focus();
     runButton.scrollIntoView({block: "center"});
   }
@@ -136,7 +158,9 @@ async function request(path, options) {
   } catch {
     throw new Error("Can’t reach the dashboard. Check that the launcher is open, then retry.");
   }
-  if (!response.ok) throw new Error(data.error || "The local dashboard request failed.");
+  if (!response.ok) {
+    throw new Error(data.error || "The local dashboard request failed.", {cause: data});
+  }
   return data;
 }
 
@@ -146,14 +170,16 @@ function actionStatus(message, error = false) {
   if (status.textContent !== message) status.textContent = message;
 }
 
-async function refreshModels(selectTag = null) {
+async function refreshModels(selectTag = null, quiet = false) {
   const number = ++modelRefresh;
   const refresh = byId("refresh");
   const status = byId("model-status");
   refresh.disabled = true;
   byId("check-ollama").disabled = true;
-  showConnection("checking", "Checking Ollama");
-  status.textContent = "Checking Ollama…";
+  if (!quiet) {
+    showConnection("checking", "Checking Ollama");
+    status.textContent = "Checking Ollama…";
+  }
   try {
     const data = await request("/api/models");
     if (number !== modelRefresh) return;
@@ -182,12 +208,18 @@ async function refreshModels(selectTag = null) {
     catalogDigests = {};
     installedDigests = {};
     ollamaOnline = false;
+    ollamaInstalled = error.cause?.ollama_installed === true;
     downloadsSupported = false;
     starter = null;
     byId("starter").hidden = true;
-    status.textContent = error.message.startsWith("Can’t reach") ? error.message : "";
-    byId("setup-help").hidden = false;
-    showConnection("offline", "Ollama not connected");
+    const hasSetupState = typeof error.cause?.ollama_installed === "boolean";
+    status.textContent = hasSetupState
+      ? ollamaInstalled ? "Ollama is installed. Waiting for it to connect." : ""
+      : error.message;
+    byId("setup-help").hidden = !hasSetupState;
+    byId("setup-help-title").textContent = ollamaInstalled ? "Open Ollama" : "Get Ollama";
+    byId("install-ollama-help").hidden = ollamaInstalled;
+    showConnection("offline", hasSetupState ? "Ollama not connected" : "Dashboard unavailable");
   } finally {
     if (number === modelRefresh) {
       refresh.disabled = false;
@@ -250,14 +282,17 @@ function filterCatalog() {
 
 function describeInstaller(system) {
   const link = byId("ollama-download");
+  const openHelp = byId("open-ollama-help");
   if (system === "Darwin") {
     link.href = "https://ollama.com/download/Ollama.dmg";
     link.textContent = "Download the Mac installer";
     byId("install-help").textContent = "Open the download, move Ollama into Applications, and open it. Then return here.";
+    openHelp.textContent = "Already installed? Open Ollama from Applications. We’ll connect automatically.";
   } else if (system === "Windows") {
     link.href = "https://ollama.com/download/OllamaSetup.exe";
     link.textContent = "Download the Windows installer";
     byId("install-help").textContent = "Open the downloaded installer, then open Ollama from the Start menu and return here.";
+    openHelp.textContent = "Open Ollama from the Start menu. We’ll connect automatically.";
   }
   byId("ollama-update").querySelector("a").href = link.href;
 }
@@ -525,6 +560,7 @@ function showRun({running: active, stopping: stopPending, result, error, exports
   const thinkingCount = completed.filter((trial) => trial.client.first_thinking_ns != null).length;
   const capped = completed.filter((trial) => trial.ollama.done_reason === "length").length;
   showAnswer(summary, completed, capped);
+  showTakeaway(result, active);
   if (thinkingCount) {
     notes.push(`Ollama streamed thinking in ${thinkingCount} of ${summary.completed} completed trials.`);
   }
@@ -543,6 +579,32 @@ function showRun({running: active, stopping: stopPending, result, error, exports
     const link = byId(id);
     link.hidden = !exports.includes(file);
     link.href = `/reports/${encodeURIComponent(result.run_id)}/${file}`;
+  }
+}
+
+function showTakeaway(result, active) {
+  const panel = byId("result-takeaway");
+  panel.hidden = active || !result.summary.completed;
+  if (panel.hidden) return;
+
+  const first = result.summary.metrics.first_text_ms;
+  const task = byId("takeaway-task");
+  const limit = byId("takeaway-limit");
+  if (!first.n) {
+    task.textContent = "The model ran but gave no visible answer in the measured trials.";
+    limit.textContent = "Try Answer responsiveness or a smaller chat model before judging how it feels to use.";
+  } else if (first.n < result.summary.completed || result.status !== "complete") {
+    task.textContent = "You got an answer in some trials. Try a short question and see whether it replies reliably.";
+    limit.textContent = "Repeat the quick test before choosing this model for a longer task.";
+  } else if (result.preset.id === "vision-v1") {
+    task.textContent = "Try asking it to describe a photo or pull key details from a screenshot.";
+    limit.textContent = "Check what it says against the image. Use the response time to judge whether the wait works for you.";
+  } else if (result.preset.id === "deep-v1") {
+    task.textContent = "Try summarizing several paragraphs or asking it to explain one file in your editor.";
+    limit.textContent = "For a bigger codebase, test a representative file or one small change and check the result yourself.";
+  } else {
+    task.textContent = "If the wait feels comfortable and the sample answer looks useful, try rewriting an email, summarizing a note, or explaining a small code snippet in Continue.";
+    limit.textContent = "Building an app? Start by planning one feature in Chat. Try the Deep text test for longer prompts, then verify real edits and tests in your own project.";
   }
 }
 
@@ -815,6 +877,7 @@ byId("run-b").addEventListener("change", showComparison);
 window.addEventListener("focus", () => {
   if (!running && !starting && !downloading && !startingDownload) refreshModels();
 });
+window.addEventListener("hashchange", showView);
 model.addEventListener("change", updateControls);
 presetPicker.addEventListener("change", describePreset);
 stopButton.addEventListener("click", async () => {
@@ -875,9 +938,12 @@ byId("run-form").addEventListener("submit", async (event) => {
 
 async function poll() {
   await refreshRun();
+  if (!ollamaOnline && !document.hidden && !running && !downloading
+      && !byId("check-ollama").disabled) refreshModels(null, true);
   setTimeout(poll, running || downloading ? 650 : 2500);
 }
 
+showView();
 refreshModels();
 loadPresets();
 refreshGuide();

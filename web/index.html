@@ -16,9 +16,11 @@
   </header>
   <main class="shell">
     <nav class="section-nav" aria-label="LLM Bench">
-      <a href="#start">Start</a><a href="#model-guide">Models</a><a href="#results-title">Results</a>
-      <a href="#history-title">History</a>
+      <a href="#start" data-link-view="benchmark" aria-current="page">Benchmark</a>
+      <a href="#model-guide" data-link-view="models">Models</a>
+      <a href="#history-title" data-link-view="history">History</a>
     </nav>
+    <div data-view="benchmark">
     <section class="intro" id="start" aria-labelledby="welcome-title">
       <h1>Try AI on this computer</h1>
       <p>Local AI can write, summarize, or help with code. Ollama runs the model on this computer and keeps your test prompts here. Downloaded models can work offline.</p>
@@ -43,13 +45,10 @@
             <button type="button" class="quiet" id="refresh-after-update">Check connection</button>
           </p>
           <div id="setup-help" class="setup-help" hidden>
-            <h3>Get Ollama</h3>
-            <p>Ollama is the free app that runs the model on your computer.</p>
-            <ol>
-              <li><a id="ollama-download" href="https://ollama.com/download" target="_blank" rel="noopener">Download Ollama from Ollama.com</a></li>
-              <li id="install-help">Install and open Ollama, then return here.</li>
-              <li><button type="button" class="secondary" id="check-ollama">Check connection</button></li>
-            </ol>
+            <h3 id="setup-help-title">Get Ollama</h3>
+            <p id="open-ollama-help">Open Ollama and leave it running. LLM Bench will connect automatically.</p>
+            <p id="install-ollama-help"><a id="ollama-download" href="https://ollama.com/download" target="_blank" rel="noopener">Download Ollama from Ollama.com</a> <span id="install-help">Install and open Ollama, then return here.</span></p>
+            <button type="button" class="secondary" id="check-ollama">Check connection</button>
           </div>
           <div id="starter" class="starter" hidden>
             <h3>Get a small starter model</h3>
@@ -92,12 +91,6 @@
           </div>
         </div>
         <progress id="progress" aria-label="Measured trials attempted" max="5" hidden></progress>
-        <ol class="timing-flow" aria-label="How the test measures a response">
-          <li><strong>Wait for the answer</strong><span>Time until you see the first text</span></li>
-          <li><strong>Watch it write</strong><span>How fast it produces text</span></li>
-          <li><strong>Finish</strong><span>Total time from request to end</span></li>
-        </ol>
-        <p class="hint">This test measures speed. Use the sample answer to see whether the model did the task well.</p>
         <div id="details" hidden>
           <div class="model-summary">
             <h3 id="model-name"></h3>
@@ -105,6 +98,11 @@
             <p id="answer-count" class="answer-count"></p>
           </div>
           <p id="result-summary" class="result-summary" hidden></p>
+          <section id="result-takeaway" class="takeaway" aria-labelledby="takeaway-title" hidden>
+            <h3 id="takeaway-title">What to try with this model</h3>
+            <p id="takeaway-task"></p>
+            <p id="takeaway-limit" class="hint"></p>
+          </section>
           <details class="method" id="continue-handoff" hidden>
             <summary>Use this model in VS Code</summary>
             <p id="continue-status" class="hint" role="status"></p>
@@ -159,9 +157,11 @@
         </div>
       </section>
     </div>
-    <section class="results hardware model-section" id="model-guide" aria-labelledby="guide-title">
-      <h2 id="guide-title">Find a model for this computer</h2>
+    </div>
+    <section class="results model-section" id="model-guide" data-view="models" aria-labelledby="guide-title" hidden>
+      <h1 id="guide-title" tabindex="-1">Find a model for this computer</h1>
       <p>Memory estimates help you pick a download. A successful test shows what actually ran.</p>
+      <p class="hint" id="guide-connection" hidden>Open Ollama on the <a href="#setup-title">Benchmark</a> tab to download or use a model.</p>
       <div class="catalog-controls">
         <label class="catalog-filter">Task<select id="catalog-task"><option value="">All tasks</option></select></label>
         <label class="catalog-filter">Estimated fit<select id="catalog-fit"><option value="">All estimates</option>
@@ -180,30 +180,10 @@
         <p class="hint">Ollama download counts show activity across model families. They do not measure answer quality.</p>
       </details>
     </section>
-    <section class="results history cloud-reference" aria-labelledby="cloud-title">
-      <h2 id="cloud-title">How does this compare with ChatGPT or Claude?</h2>
-      <p>Compare two local runs below using the same test. For cloud models, public benchmarks show how long flagship and lower-cost models take to begin answering and finish over an API.</p>
-      <p class="hint">Cloud results depend on the provider and task. The published output rate below includes the wait before the answer. The local writing speed above uses the time Ollama spent generating.</p>
-      <details class="method">
-        <summary>See flagship and lower-cost examples</summary>
-        <p class="hint">Source: Artificial Analysis. Performance v3, snapshot from November 26, 2026. Figures average recent API workloads on OpenAI and Anthropic’s representative endpoints. Rates include reasoning tokens.</p>
-        <div class="table-scroll" tabindex="0" role="region" aria-label="Illustrative figures from Artificial Analysis">
-          <table>
-            <thead><tr><th scope="col">Cloud model and setting</th><th scope="col">Tier</th><th scope="col">Output Speed</th></tr></thead>
-            <tbody>
-              <tr><th scope="row"><a href="https://artificialanalysis.ai/models/gpt-6-2-astra" rel="noreferrer">GPT-6.2 Astra (Max)</a></th><td>Flagship</td><td>44 tok/s</td></tr>
-              <tr><th scope="row"><a href="https://artificialanalysis.ai/models/claude-opus-5-5" rel="noreferrer">Claude Opus 5.5 (Max, Default Fallback)</a></th><td>Flagship</td><td>117 tok/s</td></tr>
-              <tr><th scope="row"><a href="https://artificialanalysis.ai/models/gpt-6-luna" rel="noreferrer">GPT-6 Luna (Low)</a></th><td>Lower-cost</td><td>103 tok/s</td></tr>
-              <tr><th scope="row"><a href="https://artificialanalysis.ai/models/claude-haiku-5-5" rel="noreferrer">Claude Haiku 5.5 (Low)</a></th><td>Lower-cost</td><td>223 tok/s</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </details>
-      <p class="hint"><a href="https://artificialanalysis.ai/models" rel="noreferrer">See current cloud model benchmarks</a> · <a href="https://artificialanalysis.ai/methodology" rel="noreferrer">How they measure speed</a></p>
-    </section>
-    <section class="results history" aria-labelledby="history-title">
+    <div data-view="history" hidden>
+    <section class="results" aria-labelledby="history-title">
       <div class="result-header">
-        <div><h2 id="history-title">Run history</h2><p class="hint">Reports are saved automatically on this machine.</p></div>
+        <div><h1 id="history-title" tabindex="-1">Run history</h1><p class="hint">Reports are saved automatically on this machine.</p></div>
         <button type="button" class="quiet" id="refresh-history">Refresh history</button>
       </div>
       <p id="history-status" class="hint notes" role="status">Loading saved runs…</p>
@@ -224,6 +204,28 @@
         </div>
       </div>
     </section>
+    <section class="results history cloud-reference" aria-labelledby="cloud-title">
+      <h2 id="cloud-title">How does this compare with ChatGPT or Claude?</h2>
+      <p>Compare two local runs using the same test. Public cloud benchmarks give separate reference points for flagship and lower-cost models.</p>
+      <p class="hint">Cloud results depend on the provider and task. The published output rate below includes the wait before the answer. LLM Bench’s writing speed uses the time Ollama spent generating.</p>
+      <details class="method">
+        <summary>See flagship and lower-cost examples</summary>
+        <p class="hint">Source: Artificial Analysis. Performance v3, snapshot from November 26, 2026. Figures average recent API workloads on OpenAI and Anthropic’s representative endpoints. Rates include reasoning tokens.</p>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Illustrative figures from Artificial Analysis">
+          <table>
+            <thead><tr><th scope="col">Cloud model and setting</th><th scope="col">Tier</th><th scope="col">Output Speed</th></tr></thead>
+            <tbody>
+              <tr><th scope="row"><a href="https://artificialanalysis.ai/models/gpt-6-2-astra" rel="noreferrer">GPT-6.2 Astra (Max)</a></th><td>Flagship</td><td>44 tok/s</td></tr>
+              <tr><th scope="row"><a href="https://artificialanalysis.ai/models/claude-opus-5-5" rel="noreferrer">Claude Opus 5.5 (Max, Default Fallback)</a></th><td>Flagship</td><td>117 tok/s</td></tr>
+              <tr><th scope="row"><a href="https://artificialanalysis.ai/models/gpt-6-luna" rel="noreferrer">GPT-6 Luna (Low)</a></th><td>Lower-cost</td><td>103 tok/s</td></tr>
+              <tr><th scope="row"><a href="https://artificialanalysis.ai/models/claude-haiku-5-5" rel="noreferrer">Claude Haiku 5.5 (Low)</a></th><td>Lower-cost</td><td>223 tok/s</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+      <p class="hint"><a href="https://artificialanalysis.ai/models" rel="noreferrer">See current cloud model benchmarks</a> · <a href="https://artificialanalysis.ai/methodology" rel="noreferrer">How they measure speed</a></p>
+    </section>
+    </div>
   </main>
 </body>
 </html>
