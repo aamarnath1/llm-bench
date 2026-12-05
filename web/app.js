@@ -1,6 +1,7 @@
 "use strict";
 
 const byId = (id) => document.getElementById(id);
+const credential = sessionStorage.getItem("llm-bench-credential");
 const model = byId("model");
 const runButton = byId("run");
 const stopButton = byId("stop");
@@ -171,10 +172,20 @@ async function loadPresets() {
   }
 }
 
+function dashboardFetch(path, options = {}) {
+  const url = new URL(path, window.location.origin);
+  if (url.origin !== window.location.origin) {
+    throw new Error("Dashboard credentials cannot be sent to another origin.");
+  }
+  const headers = new Headers(options.headers);
+  if (credential) headers.set("X-LLM-Bench-Session", credential);
+  return fetch(url, {...options, headers, mode: "same-origin", redirect: "error", cache: "no-store"});
+}
+
 async function request(path, options) {
   let response, data;
   try {
-    response = await fetch(path, {...options, cache: "no-store"});
+    response = await dashboardFetch(path, options);
     data = await response.json();
   } catch {
     throw new Error("Can’t reach the dashboard. Check that the launcher is open, then retry.");
@@ -183,6 +194,35 @@ async function request(path, options) {
     throw new Error(data.error || "The local dashboard request failed.", {cause: data});
   }
   return data;
+}
+
+async function downloadReport(event) {
+  event.preventDefault();
+  const link = event.currentTarget;
+  try {
+    const response = await dashboardFetch(link.dataset.reportPath);
+    if (!response.ok) {
+      const data = await response.json();
+      throw new Error(data.error || "The local dashboard request failed.");
+    }
+    const url = URL.createObjectURL(await response.blob());
+    const save = document.createElement("a");
+    save.href = url;
+    save.download = link.dataset.reportName;
+    document.body.append(save);
+    save.click();
+    save.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (error) {
+    actionStatus(error.message, true);
+  }
+}
+
+function configureReportLink(link, runId, file) {
+  const path = `/reports/${encodeURIComponent(runId)}/${file}`;
+  link.href = path;
+  link.dataset.reportPath = path;
+  link.dataset.reportName = file;
 }
 
 function actionStatus(message, error = false) {
@@ -605,7 +645,7 @@ function showRun({running: active, stopping: stopPending, result, error, exports
   for (const [id, file] of [["markdown", "summary.md"], ["json", "result.json"]]) {
     const link = byId(id);
     link.hidden = !exports.includes(file);
-    link.href = `/reports/${encodeURIComponent(result.run_id)}/${file}`;
+    configureReportLink(link, result.run_id, file);
   }
 }
 
@@ -735,7 +775,8 @@ function historyLinks(run) {
   for (const [file, label] of [["result.json", "JSON"], ["summary.md", "Markdown"]]) {
     if (!run.markdown && file === "summary.md") continue;
     const link = document.createElement("a");
-    link.href = `/reports/${encodeURIComponent(run.run_id)}/${file}`;
+    configureReportLink(link, run.run_id, file);
+    link.addEventListener("click", downloadReport);
     link.textContent = label;
     links.append(link);
   }
@@ -922,6 +963,8 @@ byId("refresh-after-update").addEventListener("click", () => refreshModels());
 byId("test-downloaded-model").addEventListener("click", () =>
   selectModelToTest(catalogInstalled[pulledModel] || pulledModel));
 byId("refresh-history").addEventListener("click", refreshHistory);
+byId("markdown").addEventListener("click", downloadReport);
+byId("json").addEventListener("click", downloadReport);
 byId("run-a").addEventListener("change", showComparison);
 byId("run-b").addEventListener("change", showComparison);
 window.addEventListener("focus", () => {

@@ -19,9 +19,10 @@ def launch(server: BenchServer, url: str) -> None:
     panel.grid()
 
     def open_dashboard() -> None:
-        result = run(["open", url], check=False)
+        entry = server.browser_entry(url)
+        result = run(["open", entry], check=False)
         if result.returncode:
-            messagebox.showinfo("Open LLM Bench", f"Open {url} in your browser.", parent=root)
+            messagebox.showinfo("Open LLM Bench", f"Open {entry} in your browser.", parent=root)
 
     ttk.Label(panel, text="The dashboard runs on this Mac.").grid(sticky="w")
     address = ttk.Entry(panel, width=32)

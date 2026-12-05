@@ -2,14 +2,17 @@
 
 import argparse
 from collections.abc import Callable, Iterator
+from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
 import os
 from pathlib import Path
 import re
+from secrets import compare_digest, token_urlsafe
 import shutil
 import sys
+from tempfile import mkstemp
 from threading import Event, Lock, Thread
 from uuid import uuid4
 import webbrowser
@@ -83,7 +86,59 @@ class BenchServer(ThreadingHTTPServer):
         self.stop = Event()
         self.error = None
         self.pull = {"status": "idle"}
+        self.auth_lock = Lock()
+        self.credential = token_urlsafe(32)
+        self.bootstraps: dict[str, Path] = {}
         super().__init__(("127.0.0.1", port), BenchHandler)
+
+    def browser_entry(self, url: str) -> str:
+        """Create an owner-readable page carrying a one-time browser capability."""
+        capability = token_urlsafe(32)
+        endpoint = f"{url}/bootstrap/{capability}"
+        descriptor, name = mkstemp(prefix="llm-bench-", suffix=".html")
+        path = Path(name)
+        try:
+            if os.name != "nt":
+                os.fchmod(descriptor, 0o600)
+            page = (
+                "<!doctype html><meta name=\"referrer\" content=\"no-referrer\">"
+                f"<meta http-equiv=\"refresh\" content=\"0;url={escape(endpoint, quote=True)}\">"
+                "<title>Opening LLM Bench</title><p>Opening LLM Bench…</p>"
+            )
+            output = os.fdopen(descriptor, "w", encoding="utf-8")
+            descriptor = -1
+            with output:
+                output.write(page)
+        except Exception:
+            if descriptor >= 0:
+                os.close(descriptor)
+            path.unlink(missing_ok=True)
+            raise
+        with self.auth_lock:
+            self.bootstraps[capability] = path
+        return path.as_uri()
+
+    def claim_bootstrap(self, supplied: str) -> bool:
+        """Consume a matching one-time capability and remove its temporary page."""
+        path = None
+        with self.auth_lock:
+            for capability in tuple(self.bootstraps):
+                if compare_digest(capability, supplied):
+                    path = self.bootstraps.pop(capability)
+                    break
+        if path is None:
+            return False
+        path.unlink(missing_ok=True)
+        return True
+
+    def server_close(self) -> None:
+        """Remove unused bootstrap pages when the dashboard closes."""
+        with self.auth_lock:
+            paths = list(self.bootstraps.values())
+            self.bootstraps.clear()
+        for path in paths:
+            path.unlink(missing_ok=True)
+        super().server_close()
 
     def restore(self) -> tuple[str | None, bytes | None]:
         """Recover the newest coherent checkpoint even if Markdown was never written."""
@@ -238,18 +293,20 @@ class BenchHandler(BaseHTTPRequestHandler):
     server: BenchServer
 
     def log_message(self, format: str, *args: object) -> None:
-        """Keep periodic progress requests out of the launcher log."""
-        if self.path != "/api/run" or self.command != "GET":
+        """Keep progress requests and bootstrap capabilities out of the launcher log."""
+        if (self.path != "/api/run" or self.command != "GET") \
+                and not self.path.startswith("/bootstrap/"):
             super().log_message(format, *args)
 
-    def respond(self, status: int, body: bytes, mime: str, filename: str = "") -> None:
+    def respond(self, status: int, body: bytes, mime: str, filename: str = "",
+                content_security_policy: str = "default-src 'self'; frame-ancestors 'none'") -> None:
         """Return an uncached response with no external resource permissions."""
         self.send_response(status)
         self.send_header("Content-Type", f"{mime}; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
+        self.send_header("Content-Security-Policy", content_security_policy)
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         if filename:
@@ -261,23 +318,60 @@ class BenchHandler(BaseHTTPRequestHandler):
         """Encode an API response."""
         self.respond(status, json.dumps(data).encode(), "application/json")
 
+    def bootstrap(self) -> bool:
+        """Exchange a one-time capability for an origin-scoped browser credential."""
+        match = re.fullmatch(r"/bootstrap/([A-Za-z0-9_-]{43})", self.path)
+        if not match:
+            return False
+        host = f"127.0.0.1:{self.server.server_port}"
+        if self.headers.get("Host") != host or not self.server.claim_bootstrap(match.group(1)):
+            self.respond_json(403, {"error": "Open the dashboard from its launcher."})
+            return True
+        nonce = token_urlsafe(18)
+        script = (
+            f"sessionStorage.setItem('llm-bench-credential',"
+            f"{json.dumps(self.server.credential)});location.replace('/');"
+        )
+        body = (
+            "<!doctype html><meta name=\"referrer\" content=\"no-referrer\">"
+            "<title>Opening LLM Bench</title>"
+            f"<script nonce=\"{nonce}\">{script}</script>"
+            "<p>Opening LLM Bench…</p>"
+        ).encode()
+        self.respond(
+            200, body, "text/html",
+            content_security_policy=(
+                f"default-src 'none'; script-src 'nonce-{nonce}'; frame-ancestors 'none'"
+            ),
+        )
+        return True
+
+    def authenticated(self) -> bool:
+        """Accept only this server launch's unguessable browser credential."""
+        supplied = self.headers.get("X-LLM-Bench-Session")
+        return supplied is not None and supplied.isascii() and compare_digest(supplied, self.server.credential)
+
     def local_request(self) -> bool:
-        """Require the local host and restrict browser API calls to this origin."""
+        """Require this launch's credential and restrict browser API calls to this origin."""
         host = f"127.0.0.1:{self.server.server_port}"
         origin = self.headers.get("Origin")
         site = self.headers.get("Sec-Fetch-Site")
-        public_asset = self.command == "GET" and self.path in STATIC
+        public_asset = self.command == "GET" and (
+            self.path in STATIC or self.path == "/favicon.ico"
+        )
         same_origin = origin in (None, f"http://{host}") and site in (None, "none", "same-origin")
-        authorized = same_origin and (
+        authorized = self.authenticated() and same_origin and (
             self.command == "GET" or self.headers.get("X-LLM-Bench") == "1"
         )
         if self.headers.get("Host") == host and (public_asset or authorized):
             return True
-        self.respond_json(403, {"error": "Open the dashboard at its loopback address."})
+        self.respond_json(403, {"error": "Open the dashboard from its launcher."})
         return False
 
     def do_GET(self) -> None:
         """Serve the page, job state, model selection, or a named export."""
+        if self.bootstrap():
+            return
         if not self.local_request():
             return
         if self.path in STATIC:
@@ -412,13 +506,14 @@ def main(launcher: Callable[[BenchServer, str], None] | None = None) -> int:
         return 0
     with BenchServer(args.port, args.ollama_port, args.out) as server:
         url = f"http://127.0.0.1:{server.server_port}"
-        LOG.info("Open %s", url)
         LOG.info("Reports: %s", args.out.resolve())
         if launcher is not None and not args.no_browser:
             launcher(server, url)
             return 0
+        entry = server.browser_entry(url)
+        LOG.info("Open %s", entry)
         if bundled and not args.no_browser:
-            Thread(target=webbrowser.open, args=(url,), daemon=True).start()
+            Thread(target=webbrowser.open, args=(entry,), daemon=True).start()
         try:
             server.serve_forever()
         except KeyboardInterrupt:

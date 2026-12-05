@@ -31,9 +31,49 @@ jobs:
           app="$package/LLM Bench.app"
           codesign --verify --deep --strict "$app"
           executable="$app/Contents/MacOS/LLM Bench"
-          "$executable" --port 18824 --out "$RUNNER_TEMP/reports" > "$RUNNER_TEMP/llm-bench.log" 2>&1 &
+          "$executable" --no-browser --port 18824 --out "$RUNNER_TEMP/reports" > "$RUNNER_TEMP/llm-bench.log" 2>&1 &
           pid=$!
-          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          auth_config="$RUNNER_TEMP/dashboard-auth.curl"
+          trap 'rm -f "$auth_config"; kill "$pid" 2>/dev/null || true' EXIT
+          entry=""
+          for _ in {1..10}; do
+            entry="$(sed -n 's/^Open \(file:.*\)$/\1/p' "$RUNNER_TEMP/llm-bench.log" | tail -n 1)"
+            test -n "$entry" && break
+            sleep 1
+          done
+          test -n "$entry" || { cat "$RUNNER_TEMP/llm-bench.log"; exit 1; }
+          python - "$entry" "$auth_config" <<'PY'
+          from html import unescape
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import stat
+          import sys
+          from urllib.parse import urlsplit
+          from urllib.request import url2pathname, urlopen
+
+          bridge = Path(url2pathname(urlsplit(sys.argv[1]).path))
+          assert stat.S_IMODE(bridge.stat().st_mode) & 0o077 == 0
+          page = bridge.read_text(encoding="utf-8")
+          match = re.search(r'content="0;url=([^"]+)"', page)
+          assert match is not None
+          try:
+              with urlopen(unescape(match.group(1)), timeout=10) as response:
+                  assert response.status == 200
+                  bootstrap = response.read().decode("utf-8")
+          except Exception:
+              raise SystemExit("launcher bootstrap failed") from None
+          match = re.search(
+              r'''sessionStorage\.setItem\('llm-bench-credential',("[A-Za-z0-9_-]{43}")\)''',
+              bootstrap,
+          )
+          assert match is not None
+          credential = json.loads(match.group(1))
+          descriptor = os.open(sys.argv[2], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+          with os.fdopen(descriptor, "w", encoding="utf-8") as config:
+              config.write(f'header = "X-LLM-Bench-Session: {credential}"\n')
+          PY
           curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:18824/ > "$RUNNER_TEMP/dashboard.html" || { cat "$RUNNER_TEMP/llm-bench.log"; exit 1; }
           grep -q 'Run quick test' "$RUNNER_TEMP/dashboard.html"
           grep -q '<fieldset class="test-picker"' "$RUNNER_TEMP/dashboard.html"
@@ -42,8 +82,11 @@ jobs:
           grep -q 'id="aider-handoff"' "$RUNNER_TEMP/dashboard.html"
           grep -q 'id="lm-studio"' "$RUNNER_TEMP/dashboard.html"
           grep -q 'data-link-view="history"' "$RUNNER_TEMP/dashboard.html"
-          curl -fsS http://127.0.0.1:18824/api/presets | grep -q 'Image understanding'
-          curl -fsS http://127.0.0.1:18824/api/guide > "$RUNNER_TEMP/guide.json"
+          status="$(curl -sS -o "$RUNNER_TEMP/unauthenticated.json" -w '%{http_code}' http://127.0.0.1:18824/api/presets)"
+          test "$status" = 403
+          grep -q 'Open the dashboard' "$RUNNER_TEMP/unauthenticated.json"
+          curl --config "$auth_config" -fsS http://127.0.0.1:18824/api/presets | grep -q 'Image understanding'
+          curl --config "$auth_config" -fsS http://127.0.0.1:18824/api/guide > "$RUNNER_TEMP/guide.json"
           python - "$RUNNER_TEMP/guide.json" <<'PY'
           import json
           from pathlib import Path
