@@ -10,7 +10,7 @@ To open the dashboard, start Ollama and launch the local server from the project
 uv run --python 3.13 python bench_web.py
 ```
 
-Open [127.0.0.1:8765](http://127.0.0.1:8765). Choose an installed model, run the benchmark, and
+Open the link printed by the launcher. Choose an installed model, run the benchmark, and
 download either report. Use `python bench_web.py` if Python 3.10 or newer is already on your path.
 If you need a model, select **Download starter model** in the dashboard. Ollama downloads the
 roughly 398 MB starter on request, and the dashboard selects it when installation is confirmed.
@@ -50,7 +50,7 @@ require no model downloads.
 1. Download and extract the [beta source ZIP](https://github.com/aamarnath1/llm-bench/archive/refs/tags/v0.1.0-beta.5.zip).
 2. Install and open [Ollama for macOS](https://docs.ollama.com/macos).
 3. Open Terminal in the extracted folder, run `python3 bench_web.py` with Python 3.10 or
-   newer, and open [127.0.0.1:8765](http://127.0.0.1:8765). Keep Terminal open during the test.
+   newer, and open the link printed by the launcher. Keep Terminal open during the test.
 
 Reports from source are saved in `results/short-v1`. The packaged Mac app uses
 `~/Library/Application Support/LLM Bench/results/short-v1`.

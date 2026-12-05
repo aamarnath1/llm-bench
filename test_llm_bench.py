@@ -13,6 +13,8 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 import unittest
 from unittest.mock import patch
 
@@ -26,22 +28,100 @@ from llm_bench import local_job, run_trial
 class ReportTests(unittest.TestCase):
     """Check that missing data and short outputs cannot inflate rates."""
 
+    def test_dashboard_credentials_expire_with_server(self) -> None:
+        with TemporaryDirectory() as directory:
+            output = Path(directory)
+            with BenchServer(0, 11434, output) as first:
+                first.browser_entry(f"http://127.0.0.1:{first.server_port}")
+                stale_capability, = first.bootstraps
+                stale_credential = first.credential
+            with BenchServer(0, 11434, output) as second:
+                self.assertNotEqual(second.credential, stale_credential)
+                self.assertFalse(second.claim_bootstrap(stale_capability))
+                worker = Thread(target=second.serve_forever, daemon=True)
+                worker.start()
+                try:
+                    for credential, expected in (
+                        (stale_credential, 403), (second.credential, 200),
+                    ):
+                        connection = HTTPConnection("127.0.0.1", second.server_port, timeout=5)
+                        try:
+                            connection.request("GET", "/api/history", headers={
+                                "X-LLM-Bench-Session": credential,
+                            })
+                            response = connection.getresponse()
+                            self.assertEqual(response.status, expected)
+                            response.read()
+                        finally:
+                            connection.close()
+                finally:
+                    second.shutdown()
+                    worker.join(timeout=5)
+
+    def test_dashboard_browser_authenticates_requests_and_report_downloads(self) -> None:
+        source = (Path(__file__).with_name("web") / "app.js").read_text(encoding="utf-8")
+        self.assertIn('sessionStorage.getItem("llm-bench-credential")', source)
+        self.assertIn("url.origin !== window.location.origin", source)
+        self.assertIn('headers.set("X-LLM-Bench-Session", credential)', source)
+        self.assertIn("dashboardFetch(link.dataset.reportPath)", source)
+
     def test_dashboard_keeps_private_routes_same_origin(self) -> None:
         with TemporaryDirectory() as directory, BenchServer(0, 11434, Path(directory)) as server:
             worker = Thread(target=server.serve_forever, daemon=True)
             worker.start()
             origin = f"http://127.0.0.1:{server.server_port}"
+            entry = server.browser_entry(origin)
+            bridge = Path(url2pathname(urlsplit(entry).path))
+            capability, = server.bootstraps
+            self.assertNotIn(capability, entry)
+            self.assertIn(f"{origin}/bootstrap/{capability}", bridge.read_text(encoding="utf-8"))
+            if os.name != "nt":
+                self.assertEqual(bridge.stat().st_mode & 0o077, 0)
+            connection = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+            try:
+                connection.request("GET", f"/bootstrap/{capability}")
+                response = connection.getresponse()
+                self.assertEqual(response.status, 200)
+                self.assertIsNone(response.getheader("Set-Cookie"))
+                self.assertIn("script-src 'nonce-", response.getheader("Content-Security-Policy"))
+                body = response.read().decode("utf-8")
+                self.assertIn("sessionStorage.setItem('llm-bench-credential'", body)
+                self.assertIn(server.credential, body)
+            finally:
+                connection.close()
+            self.assertFalse(bridge.exists())
+            session = {"X-LLM-Bench-Session": server.credential}
+            missing_report = f"/reports/{'0' * 32}/result.json"
             cases = [
-                ("GET", "/api/history", {}, 200),
-                ("GET", "/api/history", {"Sec-Fetch-Site": "same-origin"}, 200),
-                ("GET", "/api/history", {"Origin": "https://example.invalid"}, 403),
-                ("GET", "/api/history", {"Sec-Fetch-Site": "cross-site"}, 403),
-                ("GET", "/api/history", {"Sec-Fetch-Site": "same-site"}, 403),
-                ("GET", "/api/lm-studio/models", {"Sec-Fetch-Site": "cross-site"}, 403),
+                ("GET", f"/bootstrap/{capability}", {}, 403),
+                ("GET", "/api/history", {}, 403),
+                ("GET", "/api/history", {"X-LLM-Bench-Session": "A" * 43}, 403),
+                ("GET", missing_report, {}, 403),
+                ("POST", "/api/run/stop", {"X-LLM-Bench": "1"}, 403),
+                ("GET", "/api/history", session, 200),
+                ("GET", missing_report, session, 404),
+                ("GET", "/api/history", {
+                    **session, "Sec-Fetch-Site": "same-origin",
+                }, 200),
+                ("GET", "/api/history", {
+                    **session, "Origin": "https://example.invalid",
+                }, 403),
+                ("GET", "/api/history", {
+                    **session, "Sec-Fetch-Site": "cross-site",
+                }, 403),
+                ("GET", "/api/history", {
+                    **session, "Sec-Fetch-Site": "same-site",
+                }, 403),
+                ("GET", "/api/lm-studio/models", {
+                    **session, "Sec-Fetch-Site": "cross-site",
+                }, 403),
                 ("GET", "/", {"Sec-Fetch-Site": "cross-site"}, 200),
+                ("GET", "/favicon.ico", {}, 204),
                 ("GET", "/", {"Host": "example.invalid"}, 403),
-                ("POST", "/api/run/stop", {"Origin": origin}, 403),
-                ("POST", "/api/run/stop", {"Origin": origin, "X-LLM-Bench": "1"}, 409),
+                ("POST", "/api/run/stop", {**session, "Origin": origin}, 403),
+                ("POST", "/api/run/stop", {
+                    **session, "Origin": origin, "X-LLM-Bench": "1",
+                }, 409),
             ]
             try:
                 for method, path, headers, expected in cases:
@@ -331,7 +411,9 @@ class ReportTests(unittest.TestCase):
                 try:
                     connection = HTTPConnection("127.0.0.1", dashboard.server_port, timeout=5)
                     try:
-                        connection.request("GET", f"/reports/{folder.name}/summary.md")
+                        connection.request("GET", f"/reports/{folder.name}/summary.md", headers={
+                            "X-LLM-Bench-Session": dashboard.credential,
+                        })
                         response = connection.getresponse()
                         self.assertEqual(response.status, 200)
                         self.assertIn(b"Checkpoint saved during the run", response.read())
