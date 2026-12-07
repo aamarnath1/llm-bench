@@ -4,7 +4,7 @@
 helps you choose a model for your hardware, understand how it responds on your device, and take
 the tested setup into your coding tool.
 
-**[Download for Windows x64](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.8/llm-bench-windows-x64.zip)** · **[Download for Apple Silicon](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.8/llm-bench-macos-arm64.zip)** · [Beta.8 release notes](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.8)
+**[Download for Windows x64](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.9/llm-bench-windows-x64.zip)** · **[Download for Apple Silicon](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.9/llm-bench-macos-arm64.zip)** · [Beta.9 release notes](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.9)
 
 ## Try it in three steps
 
@@ -47,6 +47,6 @@ The result shows a task to try and the individual trial timings and test setting
 
 [Report a problem, share a hardware result, or suggest a change](https://github.com/aamarnath1/llm-bench/issues/new/choose). [Want to test on a different PC? Follow the beta checklist.](WINDOWS-BETA.md)
 
-[Trying it with someone new to local AI? Use the six-person test guide.](https://github.com/aamarnath1/llm-bench/blob/v0.1.0-beta.8/UX-TEST-GUIDE.md)
+[Trying it with someone new to local AI? Use the six-person test guide.](https://github.com/aamarnath1/llm-bench/blob/v0.1.0-beta.9/UX-TEST-GUIDE.md)
 
 [Benchmark guide](BENCHMARK-GUIDE.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md)
