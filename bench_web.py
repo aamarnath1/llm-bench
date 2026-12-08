@@ -17,7 +17,9 @@ from threading import Event, Lock, Thread
 from uuid import uuid4
 import webbrowser
 
-from bench_catalog import MODELS, STARTER, catalog_matches, model_guide
+from bench_catalog import (
+    MODEL_MINIMUM_OLLAMA_VERSIONS, MODELS, STARTER, catalog_matches, model_guide,
+)
 from bench_lm_studio import models as lm_studio_models
 from bench_presets import LABELS, PRESETS, SHORT
 from bench_report import count, prompt_cache_evidence, render, summarize
@@ -63,14 +65,16 @@ def ollama_installation_found() -> bool:
     return any(candidate.is_file() for candidate in candidates)
 
 
-def supports_model_downloads(port: int) -> bool:
+def supports_model_downloads(
+    port: int, minimum: tuple[int, int, int] = MINIMUM_PULL_VERSION,
+) -> bool:
     """Require a verified stable Ollama version for catalog downloads."""
     try:
         version = metadata(port, "/api/version").get("version")
     except BenchError:
         return False
     match = re.fullmatch(r"v?([0-9]{1,4})\.([0-9]{1,4})\.([0-9]{1,4})", str(version))
-    return bool(match and tuple(map(int, match.groups())) >= MINIMUM_PULL_VERSION)
+    return bool(match and tuple(map(int, match.groups())) >= minimum)
 
 
 class BenchServer(ThreadingHTTPServer):
@@ -222,8 +226,12 @@ class BenchServer(ThreadingHTTPServer):
         try:
             body = {"model": name, "stream": True}
             with local_job(self.ollama_port):
-                if not supports_model_downloads(self.ollama_port):
-                    outcome["update_required"] = True
+                minimum = MODEL_MINIMUM_OLLAMA_VERSIONS.get(name, MINIMUM_PULL_VERSION)
+                if not supports_model_downloads(self.ollama_port, minimum):
+                    if minimum == MINIMUM_PULL_VERSION:
+                        outcome["update_required"] = True
+                    else:
+                        outcome["minimum_ollama_version"] = ".".join(map(str, minimum))
                     return
                 with ollama_request(self.ollama_port, "/api/pull", body) as response:
                     for line in response:

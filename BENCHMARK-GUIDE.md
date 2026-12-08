@@ -131,8 +131,10 @@ for license and runtime requirements, and verify placement with a real run.
 
 Each card links to the exact Ollama package and the original publisher's model card. The
 publisher card describes the model family, and the package page identifies the downloadable
-variant. The guide sorts this curated catalog by estimated fit and download size. Cards include a
-dated snapshot of Ollama pulls for the full model family. [Hugging Face's 30-day
+variant. The guide sorts this curated catalog by estimated fit and download size. It keeps a small
+starter and includes larger options for text, images, code, and reasoning. Some models need
+a newer Ollama release, shown on the card when required. Cards include a dated snapshot of
+Ollama pulls for the full model family. [Hugging Face's 30-day
 downloads](https://huggingface.co/models?library=gguf&sort=downloads) measure activity on its Hub.
 The [Ollama catalog](https://ollama.com/search) is a separate discovery source. Popularity does
 not measure answer quality, hardware fit, or compatibility. Catalog browsing and inventory work
