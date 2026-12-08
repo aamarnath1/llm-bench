@@ -10,9 +10,10 @@ about, and take the tested model into their editor or coding tool.
 [Beta.9](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.9) is public for Windows
 x64 and Apple Silicon. It guides Ollama setup, recommends a starter model, shows estimated memory
 fit, and reports measured performance with an answer excerpt. The Windows flow was tested from
-an empty model library through a local reply in Continue. The Mac package passed launch and
-hardware checks on Apple Silicon CI. Physical Mac inference and an unassisted first-time
-walkthrough are still open.
+an empty model library through a local reply in Continue. For beta.9, the Windows
+package completed a live Quick text run and reopened both report exports after restart.
+The Mac package passed launch, dashboard access, and hardware checks on Apple Silicon
+CI. Physical Mac inference and an unassisted first-time walkthrough are still open.
 
 ## 1. Make the beta portfolio-ready
 
@@ -38,13 +39,13 @@ walkthrough are still open.
 
 ## 2. Take the tested model into your coding tool
 
-**Available in beta.5.** Open **Use this model in VS Code** beside a saved result to copy the
+**Continue in VS Code.** Open **Use this model in VS Code** beside a saved result to copy the
 tested model tag, local Ollama address, and observed context size into Continue. LLM Bench and
 Continue talk to the same local Ollama runtime. The user reviews and pastes the configuration.
 The tested path is Continue’s **Chat** mode on Windows.
 [Windows walkthrough](BENCHMARK-GUIDE.md#use-a-tested-model-in-continue)
 
-**Added in beta.6.** Aider can use the tested Ollama model in a terminal. Start in Ask mode
+**Aider.** Aider can use the tested Ollama model in a terminal. Start in Ask mode
 with one file or a short snippet. The benchmark measures timing at the recorded context size.
 Aider can request a different context for longer tasks.
 [Aider's Ollama guide](https://aider.chat/docs/llms/ollama.html)
@@ -67,7 +68,7 @@ after the first editor path works and its context and tool requirements can be c
 
 ## 4. Benchmark more local runtimes
 
-**LM Studio preview in beta.7.** The short test measures time to visible text and full response
+**LM Studio preview.** The short test measures time to visible text and full response
 time and preserves LM Studio's reported generation rate alongside raw measurements.
 The initial connector uses the local server on port 1234. Test authentication, other ports,
 and Apple Silicon inference next. Then evaluate
