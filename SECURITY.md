@@ -5,8 +5,10 @@ Include the app version, platform, and affected feature. Remove model outputs, f
 credentials from anything you share.
 
 LLM Bench listens on `127.0.0.1` and uses a local Ollama server. It stores benchmark reports on
-your computer. Treat the dashboard, report folder, and Ollama runtime as part of your local
-user account. Downloaded models and tools such as Continue have their own trust and data settings.
+your computer. On beta.9 and later, open the dashboard from the launcher to start an
+authenticated session. After a restart, open it from the launcher again. Treat the report
+folder and Ollama runtime as part of your local user account. Downloaded models and tools
+such as Continue have their own trust and data settings.
 The Continue handoff gives you text to review and paste. It does not change your editor,
 credentials, or tools.
 

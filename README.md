@@ -9,14 +9,14 @@ the tested setup into your coding tool.
 ## Try it in three steps
 
 1. **Open LLM Bench.** Unzip the download and double-click **LLM Bench** (`.exe` on Windows, `.app` on Mac). The dashboard opens in your browser. Windows may warn about the unsigned launcher. On Mac, the beta requires an Apple M-series chip and may prompt you to approve it in [Privacy & Security](https://support.apple.com/en-us/102445).
-2. **Open Ollama.** If Ollama isn’t ready, choose **Set up Ollama** for the installer and a connection check.
+2. **Open Ollama.** If Ollama isn’t ready, follow **Model setup**, then choose **Check connection**.
 3. **Run a test.** Start with **Quick text** in the row at the top. Pick one of your models or click **Download starter model** (about 398 MB). Then click **Run quick test**.
 
 After the test, use the setup for **Continue** in VS Code or **Aider** in a terminal. Start by asking a question about a short code sample.
-[Follow the Windows walkthrough](BENCHMARK-GUIDE.md#use-a-tested-model-in-continue).
+[Follow the Windows walkthrough](https://github.com/aamarnath1/llm-bench/blob/main/BENCHMARK-GUIDE.md#use-a-tested-model-in-continue).
 
-Already use LM Studio? Start its local server, then open **Test with LM Studio** in LLM Bench to
-run the short text preview. [Start the LM Studio server](https://lmstudio.ai/docs/developer/rest/quickstart).
+Already use LM Studio? Start its local server, then open **Test with LM Studio (preview)** in LLM Bench to
+run the short text preview. It uses the local server on port 1234. [Start the LM Studio server](https://lmstudio.ai/docs/developer/rest/quickstart).
 
 ## What you’ll see
 
@@ -41,12 +41,12 @@ The result shows a task to try and the individual trial timings and test setting
 - **Larger-context checks** to help choose a model for longer documents and bigger codebases.
 - **More runtimes and coding tools.** llama.cpp and OpenCode are candidates. Support and timing are TBD.
 
-[See the roadmap and validation status](ROADMAP.md).
+[See the roadmap and validation status](https://github.com/aamarnath1/llm-bench/blob/main/ROADMAP.md).
 
 ## Help improve the beta
 
-[Report a problem, share a hardware result, or suggest a change](https://github.com/aamarnath1/llm-bench/issues/new/choose). [Want to test on a different PC? Follow the beta checklist.](WINDOWS-BETA.md)
+[Report a problem, share a hardware result, or suggest a change](https://github.com/aamarnath1/llm-bench/issues/new/choose). [Want to test on a different PC? Follow the beta checklist.](https://github.com/aamarnath1/llm-bench/blob/main/WINDOWS-BETA.md)
 
-[Trying it with someone new to local AI? Use the six-person test guide.](https://github.com/aamarnath1/llm-bench/blob/v0.1.0-beta.9/UX-TEST-GUIDE.md)
+[Trying it with someone new to local AI? Use the six-person test guide.](https://github.com/aamarnath1/llm-bench/blob/main/UX-TEST-GUIDE.md)
 
-[Benchmark guide](BENCHMARK-GUIDE.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md)
+[Benchmark guide](https://github.com/aamarnath1/llm-bench/blob/main/BENCHMARK-GUIDE.md) · [Roadmap](https://github.com/aamarnath1/llm-bench/blob/main/ROADMAP.md) · [Security](https://github.com/aamarnath1/llm-bench/blob/main/SECURITY.md)

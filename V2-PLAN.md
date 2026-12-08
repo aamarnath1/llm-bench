@@ -1,4 +1,7 @@
-# LLM Bench V2
+# LLM Bench V2 design archive
+
+This plan records the beta.3 to beta.4 design work. For current setup and supported features,
+see the [README](README.md), [benchmark guide](BENCHMARK-GUIDE.md), and [roadmap](ROADMAP.md).
 
 **Goal.** Someone who uses ChatGPT or Claude and has never installed a local model can choose one their computer is likely to run, try it, and explain what the result means. An experienced user can still inspect timing details, compare runs, and export data.
 

@@ -1,6 +1,6 @@
 # LLM Bench benchmark guide
 
-[Quick start](README.md)
+[Quick start](https://github.com/aamarnath1/llm-bench/blob/main/README.md)
 
 ## Run from source
 
@@ -10,8 +10,10 @@ To open the dashboard, start Ollama and launch the local server from the project
 uv run --python 3.13 python bench_web.py
 ```
 
-Open the link printed by the launcher. Choose an installed model, run the benchmark, and
-download either report. Use `python bench_web.py` if Python 3.10 or newer is already on your path.
+Open the link printed by the launcher to start a dashboard session. Select **Quick text**,
+choose an installed model, and click **Run quick test**. Download **Markdown** or **JSON**
+after the run. After a launcher restart, use the new link. Use `python bench_web.py` if Python 3.10
+or newer is already on your path.
 If you need a model, select **Download starter model** in the dashboard. Ollama downloads the
 roughly 398 MB starter on request, and the dashboard selects it when installation is confirmed.
 Keep the launcher open during the run. Avoid running other inference jobs while measuring.
@@ -45,9 +47,19 @@ To test the dashboard and runner from source, run
 `python -m unittest test_llm_bench test_bench_catalog`. These tests use local fixtures and
 require no model downloads.
 
+### Portable Apple Silicon build
+
+Extract the Apple Silicon ZIP and open **LLM Bench.app**. If macOS blocks the first launch,
+follow the instructions for opening an app in **Privacy & Security**.
+[Apple’s instructions](https://support.apple.com/en-us/102445)
+
+To build the ZIP on Apple Silicon, use CPython 3.14.10 with Tk and install
+PyInstaller 6.22.3 in the build environment. From the source directory, run
+`bash build-macos.sh`. It writes the ZIP and its checksum under `dist` by default.
+
 ### Run from source on macOS
 
-1. Download and extract the [beta source ZIP](https://github.com/aamarnath1/llm-bench/archive/refs/tags/v0.1.0-beta.5.zip).
+1. Download and extract the [beta.9 source ZIP](https://github.com/aamarnath1/llm-bench/archive/refs/tags/v0.1.0-beta.9.zip).
 2. Install and open [Ollama for macOS](https://docs.ollama.com/macos).
 3. Open Terminal in the extracted folder, run `python3 bench_web.py` with Python 3.10 or
    newer, and open the link printed by the launcher. Keep Terminal open during the test.
@@ -58,8 +70,8 @@ Reports from source are saved in `results/short-v1`. The packaged Mac app uses
 ### Run history
 
 The dashboard automatically loads saved runs from its report directory. Select any two under
-**Run history** to see metrics side by side and download their original reports. **Trial timings**
-shows load, prompt processing, decode, and total time for each trial in the latest run.
+**History** to see metrics side by side and download their original reports. On the
+**Benchmark** tab, **Trial timings and test settings** shows per-trial timings for the result.
 New JSON reports can include up to 480 characters of visible answer text from the first completed
 measured trial that produced an answer. The test uses a built-in prompt. This excerpt is for
 reviewing the answer and does not enter the timing calculations.
@@ -69,7 +81,7 @@ extracted program. To keep reports beside the executable instead, open PowerShel
 extracted folder and launch `& '.\LLM Bench.exe' --out '.\results'`.
 
 With Ollama connected and no models installed, **Download starter model** appears in
-**Try a quick test**. With models already installed, the starter remains in the model guide.
+**Model setup**. With models already installed, find the starter under **Models**.
 
 ### Use a tested model in Continue
 
@@ -103,7 +115,7 @@ RAM and dedicated GPU capacity separately. Shared Windows GPU memory comes from 
 The guide leaves unknown values unavailable. Hardware data stays local and is included in new
 JSON benchmark reports for reproduction.
 
-**Find a model to download** lists starter, general text, code, and reasoning options with exact
+The **Models** tab lists starter, general text, image, code, and reasoning options with exact
 Ollama tags, reference manifest IDs, and download sizes from each manifest's config and layer
 byte counts. Actual transfers can be smaller when Ollama already has matching layers.
 If an installed tag points to a different manifest, its card shows both revision IDs and
@@ -136,33 +148,29 @@ offline, and source links open only when selected.
 | A second runtime improves onboarding | Test with existing LM Studio users. Its native API must expose enough evidence to label all displayed metrics. Keep unsupported counters unavailable. |
 | Public onboarding succeeds | Extract on a clean Windows x64 machine; verify the unsigned-launch experience, actual downloads, measured output, restart recovery, and both exports. |
 
-Use the [Windows beta checklist](WINDOWS-BETA.md) to collect the same setup, hardware, and run
-evidence across test PCs.
+Use the same setup, hardware, and run evidence across test PCs.
+[Windows beta checklist](https://github.com/aamarnath1/llm-bench/blob/main/WINDOWS-BETA.md)
 
 On an NVIDIA test PC, a separate Ollama process with `CUDA_VISIBLE_DEVICES=-1` can exercise
 CPU inference. Keep that process on its own loopback port. Run the same model digest and preset
 with and without GPU access. Confirm that Ollama's `/api/ps` reports zero `size_vram` for the
-CPU run, the result shows CPU placement, and the GPU still appears under **This PC**. This checks
-how the app reports CPU inference. Use a PC without a discrete GPU to validate its hardware guide.
+CPU run, the result shows CPU placement, and the GPU still appears under **This computer**. This
+checks how the app reports CPU inference. Use a PC without a discrete GPU to validate its hardware guide.
 [Ollama hardware support](https://docs.ollama.com/gpu#gpu-selection)
 
 ### Runtime support
 
-Ollama is the first release's runtime. LM Studio is a candidate for a separate preset for
-people who already use it. A local native API trial with Qwen2.5 Coder 1.5B at a 2,048-token
-context exposed streamed answer timing, output and reasoning token counts, a server-calculated
-generation rate, and the loaded instance configuration. The two warm requests took 28 ms and
-241 ms to return the first visible text. That spread merits more trials and cache checks
-before interpreting it as a runtime performance comparison.
+Ollama runs the five tests on the **Benchmark** tab. To use LM Studio, start its local
+server on port 1234, expand **Test with LM Studio (preview)**, and select
+**Find LM Studio models**. Choose an installed text model and run the quick test. This
+preview supports local servers without API-token authentication.
 
-An LM Studio connector could replay client latency from the stream timestamps and report
-LM Studio's rate as a runtime-supplied metric. The tested responses did not expose a raw decode
-duration, cached input count, model artifact digest, or CPU/GPU model residency. Keep those
-measurements unavailable until a reliable source exists. A connector would also need
-authentication and error-path testing with existing LM Studio users.
+LLM Bench measures time to visible text and time to finish from the stream and shows
+LM Studio’s reported generation rate when available. Raw decode duration, cached input
+count, model artifact digest, and CPU/GPU residency are unavailable for LM Studio runs.
 [LM Studio chat metrics](https://lmstudio.ai/docs/developer/rest/chat) ·
 [Streaming events](https://lmstudio.ai/docs/developer/rest/streaming-events) ·
-[Loaded instance metadata](https://lmstudio.ai/docs/developer/rest/list)
+[Model inventory](https://lmstudio.ai/docs/developer/rest/list)
 
 ### Command line
 
@@ -190,8 +198,8 @@ Replace `<run-id>` with the directory printed by the runner. A replay exits nonz
 counters, trial order, or completion state disagree. The source CLI and portable launcher
 both support replay.
 It works with Ollama stopped. JSON is checkpointed after
-every attempt. A Ctrl+C writes a cancelled report with the work captured so far. Model output text
-is discarded and the runner never executes it.
+every attempt. A Ctrl+C writes a cancelled report with the work captured so far. Reports may
+include a short answer excerpt from one measured trial. LLM Bench treats it as text.
 
 ## Architecture
 
@@ -238,7 +246,7 @@ quantization, Ollama version and any placement and context that Ollama reports.
 Ollama defines the prompt token count as the total input and the prompt duration as time
 spent evaluating uncached tokens. Some versions or runners omit the cache count. An omitted
 count is unknown, while a reported zero means that no tokens came from the cache.
-[Ollama usage metrics](https://github.com/ollama/ollama/blob/v0.40.18/docs/api/usage.mdx)
+[Ollama usage metrics](https://docs.ollama.com/api/usage)
 
 The report shows median, range, and valid sample count for each metric. The warm-up is excluded
 from the aggregates and does not force a cold load. If a model stops early, latency can still be

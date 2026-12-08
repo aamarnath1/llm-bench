@@ -4,8 +4,8 @@ These are fictional profiles and test scenarios. The likely sticking points are 
 walking through the app. A real session tells you where people actually hesitate.
 
 Give each person the task in quotes. Let them think aloud and choose where to click. Keep the
-task and starting state the same when comparing beta.7 with the new layout. Record the first
-click, where they ask for help, whether they finish, and their own explanation of the result.
+task and starting state consistent across sessions, and record the app version. Note the
+first click, requests for help, whether they finish, and their explanation of the result.
 Use fictional notes, code, and screenshots.
 
 | Persona and starting point | Read this task aloud | Success to look for |
@@ -48,7 +48,7 @@ priority finding. So is any point where the person believes the benchmark typed 
 - **Local-Bench** puts two actual model answers side by side. Try the same idea in History so a
   user can weigh what the answer said alongside how long they waited. [GitHub screenshots](https://github.com/companionintelligence/Local-Bench#screenshots)
 - **llmfit** pairs machine specs with model fit and use cases. LLM Bench can surface one easy
-  starting point for a task and let technical users inspect the memory estimate below it. [GitHub project](https://github.com/AlexsJones/llmfit) · [X walkthrough](https://x.com/_guillecasaus/status/2104539593966063913)
+  starting point for a task and let technical users inspect the memory estimate below it. [GitHub project](https://github.com/AlexsJones/llmfit)
 - **Artificial Analysis** describes its agent benchmark in terms of replaying real workloads.
   If users want to know whether they can build an app, a separate small coding task with a
-  correctness check would give them more evidence. [X launch](https://x.com/ArtificialAnlys/status/2105133181536243942) · [GitHub project](https://github.com/ArtificialAnalysis/aa-agentperf-local)
+  correctness check would give them more evidence. [GitHub project](https://github.com/ArtificialAnalysis/aa-agentperf-local)

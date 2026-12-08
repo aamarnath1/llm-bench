@@ -1,25 +1,26 @@
 # Windows beta checklist
 
-This check takes one starter download of about 398 MB and one **Short text test**. Each run
+This check takes one starter download of about 398 MB and one **Quick text** run. Each run
 helps verify how LLM Bench reads a Windows PC, guides the download, and reports where the model
 ran. Keep the same starter and preset if you test more than one PC.
 
 ## Check the first run
 
 1. Save the ZIP and record its SHA-256 hash. In PowerShell, use
-   `Get-FileHash .\llm-bench-windows-x64.zip`. Extract the ZIP before opening `LLM Bench.exe`.
+   `Get-FileHash .\llm-bench-windows-x64.zip` and compare it with the release’s SHA-256
+   file. Extract the ZIP before opening `LLM Bench.exe`.
    Record any Windows launch warning. If it prevents launch, report the exact message.
 2. On a clean Windows PC, open the app before installing Ollama. Check that the app explains
-   how to connect and disables **Run benchmark**. If Ollama is already installed, record that
-   and continue with the existing installation.
-3. Start [Ollama](https://ollama.com/download) and click **Refresh**. Confirm that **This PC**
-   shows your CPU, installed adapters and available system RAM. Under **Find a model to
-   download**, record what the starter card says about estimated memory and available RAM.
-4. If the starter is absent, click **Download starter model**. With other models already
-   installed, this button is under **Ollama setup**. Check that the starter appears in the
-   model picker after download. If it was already installed, record that the download step
-   was skipped. Choose `qwen2.5:0.5b-instruct` and **Short text test**. Close other inference
-   jobs before pressing **Run benchmark**.
+   how to install Ollama and keeps benchmarking unavailable until a model is installed.
+   If Ollama is already installed, record that and continue with the existing installation.
+3. Start [Ollama](https://ollama.com/download). Use **Check connection** if the dashboard
+   is waiting for Ollama. Open **Models** and confirm that **This computer** shows your
+   CPU, graphics and RAM. Record the starter card’s memory estimate and fit message.
+4. If no models are installed, use **Download starter model** under **Model setup**. If
+   you have other models, find the starter card under **Models**. Catalog downloads
+   require Ollama 0.35.0 or newer. Check that `qwen2.5:0.5b-instruct` appears in the model
+   picker on **Benchmark**. If it was already installed, record that you skipped the
+   download. Choose **Quick text**, close other inference jobs, then click **Run quick test**.
 5. Record how many trials completed and the placement the app shows. If placement is
    unavailable or the run fails, record the message exactly. When the result is complete,
    download both reports, close the launcher, and reopen it. Check that the same result
@@ -36,11 +37,11 @@ ran. Keep the same starter and preset if you test more than one PC.
 ## Test a model near your memory limit
 
 If you already have a model that appears in the guide and whose estimate is close to your
-available system RAM or dedicated GPU capacity, try it with **Short text test**. Skip this
+available system RAM or dedicated GPU capacity, try it with **Quick text**. Skip this
 step if you have no suitable installed model.
 
-1. Refresh **This PC** just before the run. Record the model card's estimate and fit message,
-   the available system RAM, and the dedicated GPU capacity shown by the app.
+1. Use **Refresh specs** under **This computer** just before the run. Record the model card’s estimate
+   and fit message, the available system RAM, and the dedicated GPU capacity shown by the app.
 2. Record any revision notice on the card. If the installed and catalog revisions differ,
    include both IDs so the estimate and the measured result can be attributed correctly.
 3. Report whether Ollama loaded the model, its observed CPU/GPU placement and context, and how
@@ -52,7 +53,7 @@ step if you have no suitable installed model.
 | Item | What to record |
 | --- | --- |
 | Package and Windows | ZIP SHA-256, Windows edition/version from `winver`, and any launch warning |
-| Hardware | CPU, adapter names and driver versions, system RAM, and anything missing from **This PC** |
+| Hardware | CPU, adapter names and driver versions, system RAM, and anything missing from **This computer** |
 | Setup | Clean Windows or existing setup, Ollama version, and whether the starter was downloaded or already installed |
 | Estimated fit | Starter card’s memory estimate and fit messages, plus the optional model near the memory limit |
 | Observed result | Completed trials, reported CPU/GPU placement, any errors, and history/export/replay outcomes |

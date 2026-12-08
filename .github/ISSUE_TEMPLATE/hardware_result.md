@@ -18,5 +18,5 @@ labels: ''
 - Reported CPU/GPU placement and completed trials
 - Any setup, download, history, or replay problems
 
-Use the Windows beta checklist in the ZIP for the complete test. Review the JSON and
+Use the [Windows beta checklist](https://github.com/aamarnath1/llm-bench/blob/main/WINDOWS-BETA.md) for the complete Windows test. Review the JSON and
 Markdown before sharing them here.
