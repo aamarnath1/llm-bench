@@ -25,9 +25,12 @@ jobs:
       - name: Verify the packaged launcher and dashboard
         run: |
           set -euo pipefail
+          (cd dist && shasum -a 256 -c llm-bench-macos-arm64.zip.sha256)
           ditto -x -k dist/llm-bench-macos-arm64.zip "$RUNNER_TEMP/llm-bench"
           package="$RUNNER_TEMP/llm-bench/LLM Bench"
-          test -f "$package/README.md"
+          for guide in README.md BENCHMARK-GUIDE.md SECURITY.md; do
+            cmp "$guide" "$package/$guide"
+          done
           app="$package/LLM Bench.app"
           codesign --verify --deep --strict "$app"
           executable="$app/Contents/MacOS/LLM Bench"
@@ -76,6 +79,7 @@ jobs:
           PY
           curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:18824/ > "$RUNNER_TEMP/dashboard.html" || { cat "$RUNNER_TEMP/llm-bench.log"; exit 1; }
           grep -q 'Run quick test' "$RUNNER_TEMP/dashboard.html"
+          grep -q 'Model starting points by memory' "$RUNNER_TEMP/dashboard.html"
           grep -q '<fieldset class="test-picker"' "$RUNNER_TEMP/dashboard.html"
           grep -q '<section class="method trial-detail" id="trial-detail"' "$RUNNER_TEMP/dashboard.html"
           grep -q 'id="result-takeaway"' "$RUNNER_TEMP/dashboard.html"
@@ -92,7 +96,12 @@ jobs:
           from pathlib import Path
           import sys
 
+          from bench_catalog import MODELS
+
           guide = json.loads(Path(sys.argv[1]).read_text())
+          catalog = {row["tag"]: (row["download_bytes"], row["checked_digest"])
+                     for row in guide["models"]}
+          assert catalog == {tag: (entry[2], entry[3]) for tag, entry in MODELS.items()}
           hardware = guide["hardware"]
           assert hardware["memory_kind"] == "unified"
           assert hardware["cpu"] and hardware["ram_total_bytes"] > 0
