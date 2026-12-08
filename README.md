@@ -4,7 +4,7 @@
 helps you choose a model for your hardware, understand how it responds on your device, and take
 the tested setup into your coding tool.
 
-**[Download for Windows x64](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.9/llm-bench-windows-x64.zip)** · **[Download for Apple Silicon](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.9/llm-bench-macos-arm64.zip)** · [Beta.9 release notes](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.9)
+**[Download for Windows x64](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.9/llm-bench-windows-x64-docs-refresh.zip)** · **[Download for Apple Silicon](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.9/llm-bench-macos-arm64-docs-refresh.zip)** · [Beta.9 release notes](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.9)
 
 ## Try it in three steps
 
