@@ -59,7 +59,7 @@ PyInstaller 6.22.3 in the build environment. From the source directory, run
 
 ### Run from source on macOS
 
-1. Download and extract the [beta.9 source ZIP](https://github.com/aamarnath1/llm-bench/archive/refs/tags/v0.1.0-beta.9.zip).
+1. Download and extract the [beta.10 source ZIP](https://github.com/aamarnath1/llm-bench/archive/refs/tags/v0.1.0-beta.10.zip).
 2. Install and open [Ollama for macOS](https://docs.ollama.com/macos).
 3. Open Terminal in the extracted folder, run `python3 bench_web.py` with Python 3.10 or
    newer, and open the link printed by the launcher. Keep Terminal open during the test.
