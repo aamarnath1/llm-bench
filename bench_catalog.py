@@ -5,12 +5,14 @@ from bench_presets import PRESETS, SHORT
 
 
 GIB = 1024 ** 3
-CHECKED = "2026-11-26"
+CHECKED = "2026-12-07"
 STARTER = "qwen2.5:0.5b-instruct"
 FAMILY_PULLS = {
-    "qwen2.5": "47.2M", "llama3.2": "88.5M", "gemma3": "42.2M",
-    "qwen2.5-coder": "24.3M", "gpt-oss": "16M", "qwen3.5": "27.5M",
+    "qwen2.5": "49.1M", "llama3.2": "89.2M", "gemma3": "42.5M", "gemma4": "30.7M",
+    "qwen2.5-coder": "24.9M", "gpt-oss": "16.3M", "qwen3.5": "28.8M",
+    "qwen3-coder": "11.7M", "qwen3.8": "8.6M", "qwen4": "620K",
 }
+MODEL_MINIMUM_OLLAMA_VERSIONS = {"qwen4:35b-a3b-q4_K_M": (0, 40, 21)}
 # Download sizes sum the config and layer bytes from the referenced registry manifest.
 MODELS = {
     STARTER: (
@@ -25,16 +27,43 @@ MODELS = {
         "Gemma 3 4B Instruct", "Images and text",
         3_350_272_403, "68ceab7e468a", "google/gemma-3-4b-it",
     ),
-    "qwen3.5:0.8b": (
+    "qwen3.5:0.8b-mtp-q8_0": (
         "Qwen3.5 0.8B", "Images and text",
         1_322_069_277, "de63045f2975", "Qwen/Qwen3.5-0.8B",
+    ),
+    "qwen3.5:4b-q4_K_M": (
+        "Qwen3.5 4B", "General text", 3_324_173_934, "d8b0f5e9760c", "Qwen/Qwen3.5-4B",
     ),
     "qwen2.5-coder:7b-instruct-q4_K_M": (
         "Qwen2.5 Coder 7B Instruct", "Code", 4_683_087_561, "dae161e27b0e",
         "Qwen/Qwen2.5-Coder-7B-Instruct",
     ),
+    "qwen3.5:9b-q4_K_M": (
+        "Qwen3.5 9B", "General text", 6_550_825_550, "56671c2ab938", "Qwen/Qwen3.5-9B",
+    ),
+    "gemma4:12b-it-q4_K_M": (
+        "Gemma 4 12B (Q4)", "Images and text", 8_021_618_941, "6114515d63c1",
+        "google/gemma-4-12B-it",
+    ),
+    "gemma4:12b-it-q8_0": (
+        "Gemma 4 12B (Q8)", "Images and text", 12_844_772_074, "41c402fdddc2",
+        "google/gemma-4-12B-it",
+    ),
     "gpt-oss:20b": (
         "GPT-OSS 20B", "Reasoning", 13_793_441_566, "f38aa0c53da5", "openai/gpt-oss-20b",
+    ),
+    "qwen3.8:27b-q4_K_M": (
+        "Qwen3.8 27B", "Code", 17_741_872_132, "25b843619e94", "Qwen/Qwen3.8-27B",
+    ),
+    "qwen3-coder:30b-a3b-q4_K_M": (
+        "Qwen3 Coder 30B A3B", "Code", 18_556_700_761, "06c1097efce0",
+        "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+    ),
+    "qwen4:35b-a3b-q4_K_M": (
+        "Qwen 4 35B A3B", "Code", 36_981_025_364, "2590105c1e3f", "Qwen/Qwen4-35B-A3B",
+    ),
+    "gpt-oss:120b": (
+        "GPT-OSS 120B", "Reasoning", 65_369_819_583, "714d86958b6e", "openai/gpt-oss-120b",
     ),
 }
 
@@ -88,9 +117,11 @@ def model_guide() -> dict:
     rows = []
     for tag, (name, task, size, digest_prefix, publisher_repo) in MODELS.items():
         fit, estimate, budget, reason = _fit_details(size, hardware)
+        minimum = MODEL_MINIMUM_OLLAMA_VERSIONS.get(tag, ())
         rows.append({"tag": tag, "name": name, "task": task, "download_bytes": size,
                      "screening_bytes": estimate, "fit": fit, "fit_reason": reason,
                      "budget_bytes": budget, "checked_digest": digest_prefix,
+                     "minimum_ollama_version": ".".join(map(str, minimum)) or None,
                      "source": f"https://ollama.com/library/{tag}",
                      "family_pulls": FAMILY_PULLS[tag.split(":")[0]],
                      "publisher_card": f"https://huggingface.co/{publisher_repo}"})

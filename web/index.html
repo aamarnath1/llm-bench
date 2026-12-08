@@ -190,6 +190,11 @@
       <details class="method">
         <summary>How memory estimates work</summary>
         <p class="hint" id="guide-method"></p>
+        <p class="hint">Apple silicon shares memory with macOS and apps. On PCs with discrete graphics,
+          Ollama can run some layers from system RAM, which usually slows replies. Mixture-of-experts
+          models still need memory for their stored weights.</p>
+        <p class="hint"><a href="https://github.com/aamarnath1/llm-bench/blob/main/BENCHMARK-GUIDE.md#starting-points-by-memory"
+          rel="noreferrer">Model starting points by memory</a></p>
         <p class="hint"><a href="https://modelfit.io/llm-memory-calculator/" rel="noreferrer">Explore memory sizes on ModelFit</a> · <a href="https://ollama.com/search" rel="noreferrer">Browse the Ollama catalog</a></p>
         <p class="hint">Ollama download counts show activity across model families. They do not measure answer quality.</p>
       </details>

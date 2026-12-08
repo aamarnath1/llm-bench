@@ -131,12 +131,39 @@ for license and runtime requirements, and verify placement with a real run.
 
 Each card links to the exact Ollama package and the original publisher's model card. The
 publisher card describes the model family, and the package page identifies the downloadable
-variant. The guide sorts this curated catalog by estimated fit and download size. Cards include a
-dated snapshot of Ollama pulls for the full model family. [Hugging Face's 30-day
+variant. The guide sorts this curated catalog by estimated fit and download size. It keeps a small
+starter and includes larger options for text, images, code, and reasoning. Some models need
+a newer Ollama release, shown on the card when required. Cards include a dated snapshot of
+Ollama pulls for the full model family. [Hugging Face's 30-day
 downloads](https://huggingface.co/models?library=gguf&sort=downloads) measure activity on its Hub.
 The [Ollama catalog](https://ollama.com/search) is a separate discovery source. Popularity does
 not measure answer quality, hardware fit, or compatibility. Catalog browsing and inventory work
 offline, and source links open only when selected.
+
+### Starting points by memory
+
+These examples use the catalog's 2,048-token quick-test estimates. On a PC with 2 or 4 GiB
+of installed RAM, check **available** RAM after the operating system and other apps. Even the
+starter needs headroom. An M1 Mac uses one pool of unified memory.
+
+| Hardware or memory available | Model to try | Estimated memory |
+| --- | --- | --- |
+| 2 GiB of dedicated VRAM or available system RAM | Qwen2.5 0.5B Instruct for a first reply | 1.37 GiB |
+| 4 GiB of dedicated VRAM or available system RAM | Qwen3.5 0.8B for images, or Llama 3.2 3B Instruct for text | 2.23 or 2.88 GiB |
+| M1 with 8 GiB of unified memory | Qwen3.5 4B Q4 for text | 4.10 GiB |
+| 8 GiB of dedicated VRAM | Qwen2.5 Coder 7B Q4 for code | 5.45 GiB |
+| 12 to 16 GiB of dedicated VRAM | Qwen3.5 9B Q4 for general use, or Gemma 4 12B Q4 for images | 7.63 or 9.34 GiB |
+| 24 to 32 GiB of dedicated VRAM | Qwen3 Coder 30B A3B Q4 for code | 21.60 GiB |
+| 64 GiB or more of installed system RAM, with room for offloading | Try Qwen3 Coder 30B A3B Q4 first, then Qwen 4 35B A3B Q4 if enough system RAM is available | 21.60 or 43.05 GiB |
+| 80 GiB or more of dedicated VRAM or available system RAM | GPT-OSS 120B for reasoning | 76.10 GiB |
+
+On a PC with discrete graphics, Ollama can place part of a model on the GPU and keep other
+layers in system RAM. Expect slower generation when the CPU handles part of the work. The
+catalog checks available system RAM separately and labels this path **May run slowly**.
+A mixture-of-experts (MoE) model uses fewer parameters per token and still needs memory for
+its stored weights. Check the benchmark's observed placement or the **Processor** column in
+`ollama ps` while the model is loaded.
+[Ollama placement guide](https://docs.ollama.com/faq#how-can-i-tell-if-my-model-was-loaded-onto-the-gpu)
 
 ### Release checks
 

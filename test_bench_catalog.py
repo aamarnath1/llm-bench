@@ -138,6 +138,26 @@ class CatalogTests(unittest.TestCase):
             request.assert_called_once_with(server.server_port, "/api/pull", body)
             self.assertEqual(server.snapshot()["pull"], {"status": "complete", "model": tag})
 
+    def test_qwen4_download_requires_model_specific_ollama_version(self) -> None:
+        tag = "qwen4:35b-a3b-q4_K_M"
+        with TemporaryDirectory() as directory, BenchServer(0, 0, Path(directory)) as server:
+            server.ollama_port = server.server_port
+            with patch("bench_web.metadata", return_value={"version": "0.40.20"}), patch(
+                "bench_web.ollama_request"
+            ) as request:
+                server.download(tag)
+                request.assert_not_called()
+                pull = server.snapshot()["pull"]
+                self.assertEqual(pull["minimum_ollama_version"], "0.40.21")
+                self.assertNotIn("update_required", pull)
+            stream = [b'{"status":"success"}\n']
+            with patch("bench_web.metadata", return_value={"version": "0.40.21"}), patch(
+                "bench_web.ollama_request", return_value=nullcontext(stream)
+            ) as request, patch("bench_web.installed_models", return_value=[{"name": tag}]):
+                server.download(tag)
+                request.assert_called_once()
+                self.assertEqual(server.snapshot()["pull"]["status"], "complete")
+
     def test_catalog_download_blocks_outdated_or_unverified_ollama(self) -> None:
         tag = "gemma3:4b-it-q4_K_M"
         with TemporaryDirectory() as directory, BenchServer(0, 0, Path(directory)) as server:

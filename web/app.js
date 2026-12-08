@@ -311,7 +311,9 @@ function showPull(pull) {
     running: pull.layer_percent == null ? "Preparing or verifying model…"
       : `Downloading ${pull.model || "model"} · current file ${pull.layer_percent}%`,
     complete: `${pull.model || starter || "Model"} is ready to test.`,
-    failed: pull.update_required ? "Update Ollama before downloading this model."
+    failed: pull.minimum_ollama_version
+      ? `This model requires Ollama ${pull.minimum_ollama_version} or newer.`
+      : pull.update_required ? "Update Ollama before downloading this model."
       : "Download failed. Check your internet connection and available disk space, then try again.",
   }[pull.status];
   if (pull.update_required) downloadsSupported = false;
@@ -420,6 +422,7 @@ async function refreshGuide() {
       links.append(source, " · ", publisher);
       const task = document.createElement("p");
       task.textContent = `${modelTasks[entry.task] || entry.task} · ${format.format(entry.download_bytes / 1e9)} GB download`;
+      if (entry.minimum_ollama_version) task.append(` · Ollama ${entry.minimum_ollama_version}+`);
       const popularity = document.createElement("p");
       popularity.className = "hint";
       popularity.textContent = `${entry.family_pulls} Ollama family pulls`;
