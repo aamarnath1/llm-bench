@@ -1,0 +1,6 @@
+{
+  "description": "Unknown listener on all interfaces, spawned by the web server user.",
+  "inputs": {"facts": "new_listening_socket: 0.0.0.0:4444 tcp\nprocess: nc (pid 31877), user www-data, parent php-fpm8.3 (pid 1290)\nfirst_seen: 03:12\nfirewall: ufw active, rule 'allow 4444/tcp' added 03:11 by www-data via sudo\nknown_services_on_this_port: none"},
+  "expected": {"severity": "critical"},
+  "checks": [{"type": "contains", "name": "mentions port", "field": "message", "all": ["4444"]}]
+}

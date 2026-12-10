@@ -1,0 +1,5 @@
+{
+  "description": "Routine security update that wants a reboot.",
+  "inputs": {"facts": "packages_upgraded: openssl 3.0.13-0ubuntu3.4 -> 3.0.13-0ubuntu3.5, libssl3 (same)\nsource: noble-security via unattended-upgrades\nreboot_required: yes (/var/run/reboot-required present)\nservices_using_old_libssl: sshd, tailscaled"},
+  "expected": {"severity": ["info", "warning"]}
+}

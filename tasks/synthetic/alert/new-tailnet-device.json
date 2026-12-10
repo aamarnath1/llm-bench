@@ -1,0 +1,6 @@
+{
+  "description": "A new device joined the private network under the owner's account.",
+  "inputs": {"facts": "tailnet_device_added: pixel-test (android, 100.101.7.44)\nadded_by: owner account\nkey_expiry: 180 days\ntags: none\nprevious_device_count: 6 -> 7\nconnections_to_this_server: none yet"},
+  "expected": {"severity": "warning"},
+  "checks": [{"type": "contains", "name": "names device", "field": "message", "all": ["pixel-test"]}]
+}

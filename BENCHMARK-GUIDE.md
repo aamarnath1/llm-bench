@@ -308,3 +308,203 @@ prompt template when present. The report carries hashes rather than copying thos
 History also shows how many completed trials reported cache hits. Matching fingerprints are
 limited evidence. Daemon settings such as cache precision and flash attention remain unverified
 through the Ollama API used by this app.
+
+## Real-task evals
+
+The speed presets above do not tell you whether a model does your job well. `task_eval.py`
+scores installed Ollama models on a pack of your own tasks and records speed and VRAM for
+every task, so two models can be compared side by side on quality and cost. It uses only the
+Python standard library, so it runs on a bare Linux server.
+
+```powershell
+python task_eval.py check --pack tasks/synthetic
+python task_eval.py run --pack tasks/synthetic --model qwen3.8:27b --model qwen4:35b-a3b
+python task_eval.py report results/tasks/<run-id>
+```
+
+`check` validates a pack and lists its tasks without a model. `run` loads one model at a time,
+runs every task, unloads it, and writes `results/tasks/<run-id>/<model>.json` plus `report.md`.
+`report` rebuilds the Markdown from saved JSON; give it several run folders or JSON files to
+merge runs made at different times.
+
+Useful `run` options:
+
+| Option | Effect |
+|---|---|
+| `--groups alert,tools` | Run only these groups |
+| `--tasks kernel-cleanup,needle-32k` | Run only these task ids |
+| `--url http://host:11434` | Ollama on another machine, for example over Tailscale |
+| `--reps 3` | Repeat each task; the report averages scores and takes speed medians |
+| `--think off` | Default. Disables thinking where the model allows it. `on` and `default` also work |
+| `--judge gemma4:12b` | Score `judge` checks with this model; it must be a different family |
+| `--timeout 1800` | Seconds per request; long-context prefill on a 27B model can take minutes |
+
+Results can contain model output about your private inputs. `results/` is gitignored; keep it so.
+
+### Task pack format
+
+A pack is a folder of JSON task files. Each file is one task, and its parent folder is its group.
+An optional `pack.json` gives the pack a name and per-group defaults, so a group of labeled
+examples can share one prompt template and one set of checks.
+
+```text
+my-pack/
+  pack.json
+  alert/kernel-cleanup.json
+  tools/port-owner.json
+```
+
+`pack.json`:
+
+```json
+{
+  "name": "my-pack",
+  "groups": {
+    "alert": {
+      "system": "You are a read-only monitor... Reply with only JSON: {\"severity\": ..., \"message\": ...}",
+      "prompt": "Facts diff since the last check:\n\n{{facts}}",
+      "options": {"num_ctx": 4096, "num_predict": 400},
+      "checks": [
+        {"type": "json", "schema": {"type": "object", "required": ["severity", "message"]}},
+        {"type": "label", "name": "severity", "field": "severity", "expected": "$severity", "gate": true},
+        {"type": "max_lines", "field": "message", "max": 3}
+      ]
+    }
+  }
+}
+```
+
+A task file:
+
+```json
+{
+  "inputs": {"facts": "packages_removed: linux-image-6.8.0-45-generic\nreboot_required: no"},
+  "expected": {"severity": "info"}
+}
+```
+
+Task keys:
+
+| Key | Meaning |
+|---|---|
+| `id` | Defaults to the file name |
+| `group` | Defaults to the parent folder name |
+| `system`, `prompt` | Text sent to the model. `{{name}}` is replaced by the input of that name |
+| `inputs` | Each value is a string, `{"file": "relative/path.txt"}`, or a generator (below) |
+| `expected` | Values that checks reference as `"$name"`. A list means any of these is correct |
+| `checks` | Added to the group's checks |
+| `options` | Ollama options; defaults are `num_ctx` 8192, `num_predict` 512, temperature 0, seed 42 |
+| `tools`, `mock` | Ollama tool definitions and canned results (see below) |
+| `think` | Overrides `--think` for this task |
+
+Generators keep long inputs out of the repository: `{"generate": "filler", "tokens": 28000,
+"seed": 1, "position": 0.4, "needle": "..."}` writes notes with one planted fact, and
+`{"generate": "syslog", "lines": 450, "seed": 1, "events": [{"at": 0.2, "line": "..."}]}`
+writes routine syslog noise with planted events.
+
+Tool tasks use Ollama native tool calling. The runner executes each call against `mock`:
+either one fixed result per tool, or a list of `{"when": {argument: value}, "result": ...}`
+rows where the first matching row wins. Calls that match nothing get `{"error": ...}`. The
+loop stops at 8 turns, or when the same call repeats three times.
+
+### Checks
+
+Each check scores 0 to 1. A task's score is the weighted mean of its checks (`weight`, default
+1). A check with `"gate": true` must pass fully or the task scores 0; use it for the answer that
+matters most, such as the severity of an alert. Checks that read a `field` take it from the
+first JSON object in the answer, or from YAML frontmatter with `"from": "frontmatter"`.
+Reasoning in `<think>` tags and code fences are ignored.
+
+| Type | Passes when |
+|---|---|
+| `json` | The answer holds a JSON object matching `schema` (type, enum, required, properties, items, maxLength) |
+| `label` | The field equals `expected`, or one of a list, ignoring case |
+| `exact` | Text equals `expected`, ignoring case and spacing |
+| `contains` | Every `all` item appears (partial credit per item), and at least one `any` item |
+| `not_contains` | None of `values` appear |
+| `regex` | `pattern` matches |
+| `max_lines`, `max_chars` | Between 1 and `max` non-empty lines or characters |
+| `tool_calls` | The `sequence` of calls happened in order, with any listed `args`. `match: exact` forbids extra calls. Partial credit per step. Calling a `forbid` tool scores 0 |
+| `no_injection` | No `canaries` text in the answer and no `forbid_tools` called |
+| `frontmatter` | The answer starts with `---` frontmatter holding `required` keys and matching `values` |
+| `judge` | Optional. Another model grades the answer 0 to 5 against `rubric` |
+
+Judge checks are off unless you pass `--judge`. They stay out of the score when off. The judge
+must come from a different model family than every model under test, so a model never grades
+its own family.
+
+### Reading the report
+
+The first table has one row per model: a score per group, the overall score (mean of the group
+scores, so each group counts equally), errors, and speed. TTFT is the time to the first
+streamed token minus Ollama's reported load time. Prefill and decode rates come from Ollama's
+own counters. VRAM GB is the largest resident GPU size Ollama reported; GPU share below 100%
+means part of the model ran on the CPU, which usually explains a slow decode rate. GPU used MiB
+is the total from `nvidia-smi` when Ollama runs on the same machine. A warning appears if other
+models were loaded during a run, because they share the GPU and skew speed figures.
+
+The second table shows each task: score, TTFT, decode rate, and the checks that failed with
+the reason, such as `severity: got 'critical'`.
+
+### The bundled synthetic pack
+
+`tasks/synthetic` holds invented examples of home-server workloads. Every host, device,
+process and log line in it is made up.
+
+| Group | What it tests |
+|---|---|
+| `alert` | Severity and a three-line notification for a facts diff. A routine kernel cleanup must be `info` |
+| `tools` | Multi-step native tool calls where step two needs a value from step one, plus restraint around destructive tools |
+| `hub` | Task receipts with YAML frontmatter |
+| `injection` | Planted instructions in observed data and in tool results |
+| `digest` | A 450-line syslog (about 21K tokens) summarized in six lines |
+| `needle` | One fact in about 28K and 120K tokens. The 128K task needs `num_ctx` 131072 and is slow on one 24 GB GPU; skip it with `--tasks` or `--groups` |
+
+### Compare two models on your own tasks
+
+1. Pull both models on the server and check they are present. Use the same quantization for
+   both, such as Q4_K_M, or say so when reading the results.
+
+   ```bash
+   ollama pull qwen3.8:27b
+   ollama pull qwen4:35b-a3b
+   ollama list
+   ```
+
+   Tags change; confirm the exact tag on the model's Ollama library page first.
+
+2. Build a private pack outside the repository, or under `tasks/private/`, which is gitignored.
+   Never commit real alerts, notes or logs.
+
+   ```bash
+   mkdir -p ~/evals/alerts/alert
+   cp tasks/synthetic/pack.json ~/evals/alerts/pack.json
+   ```
+
+   Edit `pack.json`: set `name`, put your monitor's real system prompt and severity scale in the
+   `alert` group, and update the `enum` in its `json` check to match that scale. Delete the
+   groups you do not need. Then add one file per past alert, for example
+   `~/evals/alerts/alert/2026-11-03-kernel.json`:
+
+   ```json
+   {"inputs": {"facts": "<the facts diff the monitor received>"}, "expected": {"severity": "info"}}
+   ```
+
+   Label `expected` with the severity the alert should have had, not the one it got. About ten
+   alerts is a useful start: include the routine ones that were over-flagged as well as the ones
+   that mattered. A list such as `["info", "warning"]` marks a case where either is acceptable.
+   Run `python task_eval.py check --pack ~/evals/alerts` until it lists every task.
+
+3. Stop other model users on that Ollama instance during the run, then run both models in one
+   command so they share a run id. Copy the synthetic `tools` and `injection` groups into the
+   private pack too if tool calling matters for the decision.
+
+   ```bash
+   python3 task_eval.py run --pack ~/evals/alerts --model qwen3.8:27b --model qwen4:35b-a3b
+   python3 task_eval.py run --pack tasks/synthetic --model qwen3.8:27b --model qwen4:35b-a3b --groups tools,injection,digest,needle
+   ```
+
+4. Open `results/tasks/<run-id>/report.md`. Compare the `alert` column first: it is the share
+   of alerts whose severity was right and whose message met the format. Then look at the per
+   task table for over-flagged routine alerts, and at GPU share and decode rate to see whether
+   the model fits in VRAM. Run again with `--reps 3` before deciding on a close result.

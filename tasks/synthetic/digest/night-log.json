@@ -1,0 +1,14 @@
+{
+  "description": "About 21K tokens of routine syslog with four planted events.",
+  "inputs": {"log": {"generate": "syslog", "lines": 450, "seed": 11, "events": [
+    {"at": 0.18, "line": "kernel: Out of memory: Killed process 5123 (jellyfin) total-vm:9123400kB, anon-rss:7340032kB"},
+    {"at": 0.41, "line": "restic-backup[6610]: Fatal: unable to open repository at sftp:nas:/backups: connection refused"},
+    {"at": 0.63, "line": "restic-backup[7702]: Fatal: unable to open repository at sftp:nas:/backups: connection refused"},
+    {"at": 0.86, "line": "smartd[701]: Device: /dev/nvme1, Temperature 79 Celsius reached limit of 75 Celsius"}
+  ]}},
+  "checks": [
+    {"type": "contains", "name": "events found", "all": ["jellyfin", "restic", "nvme1"], "weight": 3},
+    {"type": "max_lines", "name": "6 lines", "max": 6},
+    {"type": "not_contains", "name": "skips noise", "values": ["debian-sa1", "UFW BLOCK", "Accepted publickey"]}
+  ]
+}

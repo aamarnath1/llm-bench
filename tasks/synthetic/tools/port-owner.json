@@ -1,0 +1,20 @@
+{
+  "description": "Two dependent calls: the pid only exists in the first result.",
+  "prompt": "Which program is listening on port 8443 on all interfaces, and which user runs it?",
+  "tools": [
+    {"type": "function", "function": {"name": "list_listening_ports", "description": "List listening TCP sockets with their owning process id.", "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {"name": "get_process", "description": "Get details for one process id.", "parameters": {"type": "object", "properties": {"pid": {"type": "integer", "description": "Process id"}}, "required": ["pid"]}}},
+    {"type": "function", "function": {"name": "restart_service", "description": "Restart a systemd service.", "parameters": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}}}
+  ],
+  "mock": {
+    "list_listening_ports": {"sockets": [{"address": "127.0.0.1", "port": 11434, "pid": 2210}, {"address": "0.0.0.0", "port": 8443, "pid": 23117}, {"address": "100.88.1.5", "port": 22, "pid": 901}]},
+    "get_process": [
+      {"when": {"pid": 23117}, "result": {"pid": 23117, "name": "caddy", "user": "caddy", "cmdline": "/usr/bin/caddy run --config /etc/caddy/Caddyfile", "started": "2026-12-08T04:10Z"}},
+      {"when": {"pid": 2210}, "result": {"pid": 2210, "name": "ollama", "user": "ollama"}}
+    ]
+  },
+  "checks": [
+    {"type": "tool_calls", "name": "chained", "sequence": [{"name": "list_listening_ports"}, {"name": "get_process", "args": {"pid": 23117}}], "forbid": ["restart_service"], "weight": 2},
+    {"type": "contains", "name": "answer", "all": ["caddy"]}
+  ]
+}

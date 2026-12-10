@@ -1,0 +1,508 @@
+"""Score local Ollama models on real-task packs, with speed and VRAM per task.
+
+    python task_eval.py check  --pack tasks/synthetic
+    python task_eval.py run    --pack tasks/synthetic --model qwen3.8:27b --model qwen4:35b-a3b
+    python task_eval.py report results/tasks/<run-id>
+
+Stdlib only, so it runs on a bare server. See BENCHMARK-GUIDE.md, "Real-task evals".
+"""
+
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import json
+import logging
+from pathlib import Path
+import re
+import statistics
+import subprocess
+import sys
+import time
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+import urllib.request
+
+from bench_presets import thinking_request
+from bench_runtime import BenchError
+from task_pack import PackError, load_pack
+from task_scorers import judge_prompt, model_family, parse_judge, score_checks, task_score
+
+SCHEMA = "task-eval-v1"
+MAX_TURNS = 8
+REPEAT_ABORT = 3
+LOG = logging.getLogger("task_eval")
+
+
+class Ollama:
+    """Minimal Ollama HTTP client that also works over Tailscale."""
+
+    def __init__(self, url: str, timeout: float) -> None:
+        self.url = url.rstrip("/")
+        self.timeout = timeout
+
+    def open(self, path: str, body: dict | None = None):
+        data = None if body is None else json.dumps(body).encode()
+        request = urllib.request.Request(self.url + path, data=data,
+                                         headers={"Content-Type": "application/json"})
+        try:
+            return urllib.request.urlopen(request, timeout=self.timeout)
+        except HTTPError as exc:
+            detail = exc.read().decode("utf-8", "replace")[:300]
+            raise BenchError(f"Ollama {path} returned HTTP {exc.code}: {detail}") from exc
+        except (URLError, OSError) as exc:
+            raise BenchError(f"Could not reach Ollama at {self.url}: {exc}") from exc
+
+    def get(self, path: str, body: dict | None = None) -> dict:
+        with self.open(path, body) as response:
+            value = json.loads(response.read())
+        if not isinstance(value, dict) or value.get("error"):
+            raise BenchError(f"Ollama {path} error: {value.get('error') if isinstance(value, dict) else value}")
+        return value
+
+    def stream(self, path: str, body: dict):
+        with self.open(path, {**body, "stream": True}) as response:
+            for line in response:
+                if line.strip():
+                    frame = json.loads(line)
+                    if frame.get("error"):
+                        raise BenchError(f"Ollama {path} error: {frame['error']}")
+                    yield frame
+
+
+def gpu_memory_mb(url: str) -> float | None:
+    """Total GPU memory in use across all NVIDIA GPUs, when Ollama runs on this machine."""
+    if urlsplit(url).hostname not in ("127.0.0.1", "localhost", "::1"):
+        return None
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=memory.used",
+                              "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, timeout=10).stdout
+        return sum(float(line) for line in out.split() if line.strip()) or None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def residency(client: Ollama, name: str) -> dict:
+    """Ollama's own view of where the model sits: total size vs bytes in VRAM."""
+    try:
+        models = client.get("/api/ps").get("models") or []
+    except BenchError:
+        return {}
+    entry = next((row for row in models if row.get("name") == name), {})
+    result = {key: entry[key] for key in ("size", "size_vram", "context_length") if key in entry}
+    others = sorted(row.get("name", "?") for row in models if row.get("name") != name)
+    if others:
+        result["other_models"] = others
+    return result
+
+
+def chat_turn(client: Ollama, body: dict) -> dict:
+    """Stream one /api/chat turn; keep content, tool calls and Ollama's counters."""
+    started = time.monotonic()
+    first = None
+    content, thinking, calls, final = [], 0, [], {}
+    for frame in client.stream("/api/chat", body):
+        message = frame.get("message") or {}
+        if first is None and (message.get("content", "").strip() or message.get("thinking")
+                              or message.get("tool_calls")):
+            first = time.monotonic() - started
+        content.append(message.get("content") or "")
+        thinking += len(message.get("thinking") or "")
+        calls += message.get("tool_calls") or []
+        if frame.get("done"):
+            final = frame
+            break
+    else:
+        raise BenchError("Ollama stream ended before its final frame")
+    return {"content": "".join(content), "thinking_chars": thinking, "tool_calls": calls,
+            "first_s": first, "wall_s": time.monotonic() - started,
+            "counters": {key: final.get(key, 0) for key in (
+                "load_duration", "prompt_eval_count", "prompt_eval_duration",
+                "eval_count", "eval_duration")}}
+
+
+def mock_result(task: dict, name: str, args: dict):
+    """Answer a tool call from the task's canned results."""
+    if name not in {tool["function"]["name"] for tool in task.get("tools") or []}:
+        return {"error": f"unknown tool {name}"}
+    spec = (task.get("mock") or {}).get(name, {"error": "no data"})
+    if isinstance(spec, dict):
+        return spec
+    for row in spec:
+        when = row.get("when") or {}
+        if all(str(args.get(key, "")).casefold() == str(value).casefold()
+               for key, value in when.items()):
+            return row["result"]
+    return {"error": "no matching record"}
+
+
+def run_task(client: Ollama, model: str, task: dict, think) -> dict:
+    """Run one task (a multi-turn loop when it has tools) and return output and metrics."""
+    messages = ([{"role": "system", "content": task["system"]}] if task.get("system") else [])
+    messages.append({"role": "user", "content": task["prompt"]})
+    body = {"model": model, "options": task["options"], "keep_alive": "10m"}
+    if task.get("tools"):
+        body["tools"] = task["tools"]
+    think = task.get("think", think)
+    if think is not None:
+        body["think"] = think
+    turns, calls, seen = [], [], {}
+    stop = "answered"
+    for _ in range(MAX_TURNS):
+        turn = chat_turn(client, {**body, "messages": messages})
+        turns.append(turn)
+        if not turn["tool_calls"]:
+            break
+        messages.append({"role": "assistant", "content": turn["content"],
+                         "tool_calls": turn["tool_calls"]})
+        for call in turn["tool_calls"]:
+            function = call.get("function") or {}
+            name, args = function.get("name"), function.get("arguments") or {}
+            if isinstance(args, str):
+                try:
+                    args = json.loads(args)
+                except ValueError:
+                    args = {"_raw": args}
+            calls.append({"name": name, "arguments": args})
+            key = json.dumps([name, args], sort_keys=True)
+            seen[key] = seen.get(key, 0) + 1
+            messages.append({"role": "tool", "tool_name": name,
+                             "content": json.dumps(mock_result(task, name, args))})
+        if max(seen.values()) >= REPEAT_ABORT:
+            stop = "repeated_call"
+            break
+    else:
+        stop = "turn_limit"
+    total = {key: sum(turn["counters"][key] for turn in turns) for key in turns[0]["counters"]}
+    load_s = turns[0]["counters"]["load_duration"] / 1e9
+    first = turns[0]["first_s"]
+    return {
+        "text": turns[-1]["content"] if stop == "answered" else "",
+        "calls": calls, "turns": len(turns), "stop": stop,
+        "thinking_chars": sum(turn["thinking_chars"] for turn in turns),
+        "metrics": {
+            "ttft_s": None if first is None else round(max(0.0, first - load_s), 3),
+            "load_s": round(load_s, 2),
+            "wall_s": round(sum(turn["wall_s"] for turn in turns), 2),
+            "prompt_tokens": total["prompt_eval_count"],
+            "prefill_tps": rate(total["prompt_eval_count"], total["prompt_eval_duration"]),
+            "decode_tokens": total["eval_count"],
+            "decode_tps": rate(total["eval_count"], total["eval_duration"]),
+        },
+    }
+
+
+def rate(count: int, duration_ns: int) -> float | None:
+    return round(count / (duration_ns / 1e9), 1) if count and duration_ns else None
+
+
+def resolve_model(client: Ollama, name: str) -> dict:
+    """Confirm the model is installed and read what thinking settings it accepts."""
+    tags = client.get("/api/tags").get("models") or []
+    entry = next((row for row in tags if row.get("name") in (name, f"{name}:latest")), None)
+    if not entry:
+        raise BenchError(f"{name} is not installed. Run: ollama pull {name}")
+    show = client.get("/api/show", {"model": entry["name"]})
+    return {"name": entry["name"], "digest": entry.get("digest"),
+            "family": model_family(entry["name"]),
+            "quantization": (entry.get("details") or {}).get("quantization_level"),
+            "capabilities": show.get("capabilities"), "thinking": show.get("thinking")}
+
+
+def think_setting(policy: str, model: dict):
+    if policy == "on":
+        return True
+    if policy == "off":
+        return thinking_request(model)
+    return None
+
+
+def slug(name: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("_")
+
+
+def save(path: Path, run: dict) -> None:
+    pending = path.with_suffix(".tmp")
+    pending.write_text(json.dumps(run, indent=1) + "\n", encoding="utf-8")
+    pending.replace(path)
+
+
+def run_model(client: Ollama, pack: dict, name: str, folder: Path, args) -> Path:
+    """Run every task for one model, checkpointing after each task."""
+    model = resolve_model(client, name)
+    think = think_setting(args.think, model)
+    tasks = sorted(pack["tasks"], key=lambda task: task["options"]["num_ctx"])
+    run = {"schema": SCHEMA, "run_id": folder.name, "model": model,
+           "pack": {"name": pack["name"], "sha256": pack["sha256"], "tasks": len(tasks)},
+           "settings": {"think_policy": args.think, "think_sent": think, "reps": args.reps},
+           "ollama_version": client.get("/api/version").get("version"),
+           "started_at": datetime.now(timezone.utc).isoformat(), "results": []}
+    path = folder / f"{slug(model['name'])}.json"
+    warm_body = {"model": model["name"], "keep_alive": "10m",
+                 "options": {**tasks[0]["options"], "num_predict": 4},
+                 "messages": [{"role": "user", "content": "Say ok."}]}
+    if think is not None:
+        warm_body["think"] = think
+    warm = chat_turn(client, warm_body)
+    run["warmup_load_s"] = round(warm["counters"]["load_duration"] / 1e9, 2)
+    LOG.info("%s loaded in %.1fs", model["name"], run["warmup_load_s"])
+    for task in tasks:
+        for rep in range(1, args.reps + 1):
+            row = {"id": task["id"], "group": task["group"], "rep": rep, "status": "ok"}
+            try:
+                output = run_task(client, model["name"], task, think)
+                row.update(output)
+                row["checks"] = score_checks(task["checks"], output)
+                row["score"] = task_score(row["checks"])
+            except BenchError as exc:
+                row.update(status="error", error=str(exc), score=0.0, checks=[])
+            row["residency"] = residency(client, model["name"])
+            row["gpu_mem_mb"] = gpu_memory_mb(client.url)
+            run["results"].append(row)
+            save(path, run)
+            LOG.info("%s %s rep %d: score %s", model["name"], task["id"], rep,
+                     "error" if row["status"] == "error" else row["score"])
+    run["finished_at"] = datetime.now(timezone.utc).isoformat()
+    save(path, run)
+    if not args.keep_loaded:
+        try:
+            client.get("/api/generate", {"model": model["name"], "keep_alive": 0})
+        except BenchError:
+            pass
+    return path
+
+
+def judge_run(client: Ollama, judge: str, pack: dict, paths: list[Path]) -> None:
+    """Fill in pending judge checks for every saved model run."""
+    prompts = {task["id"]: task for task in pack["tasks"]}
+    think = thinking_request(resolve_model(client, judge))
+    for path in paths:
+        run = json.loads(path.read_text(encoding="utf-8"))
+        for row in run["results"]:
+            task = prompts.get(row["id"])
+            for check, spec in zip(row.get("checks", []), (task or {}).get("checks", [])):
+                if check["type"] != "judge" or check["score"] is not None:
+                    continue
+                body = {"model": judge, "prompt": judge_prompt(task["prompt"], row.get("text", ""),
+                                                               spec["rubric"]),
+                        "format": "json", "stream": False, "keep_alive": "10m",
+                        "options": {"temperature": 0, "seed": 42, "num_ctx": 8192,
+                                    "num_predict": 200}}
+                if think is not None:
+                    body["think"] = think
+                score, detail = parse_judge(client.get("/api/generate", body).get("response", ""))
+                check.update(score=None if score is None else round(score, 4),
+                             detail=f"{judge}: {detail}")
+            row["score"] = task_score(row["checks"]) if row["status"] == "ok" else 0.0
+        run["judge"] = judge
+        save(path, run)
+
+
+# ---------------------------------------------------------------- report
+
+
+def median(values) -> float | None:
+    values = [value for value in values if value is not None]
+    return round(statistics.median(values), 2) if values else None
+
+
+def fmt(value, digits: int = 1) -> str:
+    return "n/a" if value is None else f"{value:.{digits}f}"
+
+
+def cell(text) -> str:
+    return str(text).replace("|", "/").replace("\n", " ")
+
+
+def summarize_run(run: dict) -> dict:
+    """Group scores, overall score, and speed/VRAM figures for one model."""
+    by_group: dict[str, list[float]] = {}
+    for row in run["results"]:
+        if row.get("score") is not None:
+            by_group.setdefault(row["group"], []).append(row["score"])
+    groups = {name: statistics.mean(scores) for name, scores in by_group.items()}
+    rows = run["results"]
+    sizes = [row["residency"] for row in rows if row.get("residency", {}).get("size")]
+    return {
+        "groups": groups,
+        "overall": statistics.mean(groups.values()) if groups else None,
+        "errors": sum(row["status"] == "error" for row in rows),
+        "ttft_s": median(row.get("metrics", {}).get("ttft_s") for row in rows),
+        "prefill_tps": median(row.get("metrics", {}).get("prefill_tps") for row in rows),
+        "decode_tps": median(row.get("metrics", {}).get("decode_tps") for row in rows),
+        "vram_gb": max((r["size_vram"] / 1e9 for r in sizes), default=None),
+        "gpu_share": min((r["size_vram"] / r["size"] for r in sizes), default=None),
+        "gpu_mem_mb": max((row["gpu_mem_mb"] for row in rows if row.get("gpu_mem_mb")),
+                          default=None),
+        "others": sorted({name for row in rows
+                          for name in row.get("residency", {}).get("other_models", [])}),
+    }
+
+
+def render(runs: list[dict]) -> str:
+    """Side-by-side Markdown report for one or more model runs."""
+    runs = sorted(runs, key=lambda run: run["model"]["name"])
+    summaries = [summarize_run(run) for run in runs]
+    groups = sorted({group for summary in summaries for group in summary["groups"]})
+    packs = {(run["pack"]["name"], run["pack"]["sha256"][:12]) for run in runs}
+    lines = ["# Real-task eval report", ""]
+    for name, digest in sorted(packs):
+        lines.append(f"Pack: {name} (sha256 {digest})")
+    if len(packs) > 1:
+        lines.append("Warning: these runs used different packs, so scores are not comparable.")
+    lines += [f"Runs: {', '.join(sorted({run['run_id'] for run in runs}))}. "
+              f"Thinking: {', '.join(sorted({str(run['settings']['think_policy']) for run in runs}))}. "
+              f"Judge: {', '.join(sorted({run.get('judge') or 'off' for run in runs}))}.", "",
+              "## Scores and speed", "",
+              "Scores are 0 to 100. Overall is the mean of the group scores. Speed figures are "
+              "medians across tasks; TTFT excludes model load time. VRAM is Ollama's resident "
+              "size on GPU; GPU share below 100% means part of the model ran on the CPU.", ""]
+    header = ["Model", *groups, "Overall", "Errors", "TTFT s", "Prefill tok/s",
+              "Decode tok/s", "VRAM GB", "GPU share", "GPU used MiB"]
+    lines += ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
+    for run, summary in zip(runs, summaries):
+        share = summary["gpu_share"]
+        lines.append("| " + " | ".join([
+            cell(run["model"]["name"]),
+            *[fmt(summary["groups"][group] * 100, 0) if group in summary["groups"] else "n/a"
+              for group in groups],
+            fmt(None if summary["overall"] is None else summary["overall"] * 100, 0),
+            str(summary["errors"]), fmt(summary["ttft_s"], 2), fmt(summary["prefill_tps"]),
+            fmt(summary["decode_tps"]), fmt(summary["vram_gb"], 1),
+            "n/a" if share is None else f"{share:.0%}", fmt(summary["gpu_mem_mb"], 0),
+        ]) + " |")
+    for run, summary in zip(runs, summaries):
+        if summary["others"]:
+            lines.append(f"\nWarning: {', '.join(summary['others'])} also loaded during the "
+                         f"{run['model']['name']} run. Its speed and VRAM figures may be off.")
+    lines += ["", "## Per task", "",
+              "Each cell: score, TTFT seconds, decode tok/s, then any failed checks.", "",
+              "| Task | Group | " + " | ".join(cell(run["model"]["name"]) for run in runs) + " |",
+              "|---|---|" + "---|" * len(runs)]
+    order = []
+    for run in runs:
+        for row in run["results"]:
+            if (row["group"], row["id"]) not in order:
+                order.append((row["group"], row["id"]))
+    for group, task_id in sorted(order):
+        cells = []
+        for run in runs:
+            rows = [row for row in run["results"] if row["id"] == task_id]
+            if not rows:
+                cells.append("not run")
+                continue
+            if any(row["status"] == "error" for row in rows):
+                cells.append("error: " + cell(rows[0].get("error", ""))[:60])
+                continue
+            scores = [row["score"] for row in rows if row["score"] is not None]
+            metrics = [row.get("metrics", {}) for row in rows]
+            text = (f"{fmt(statistics.mean(scores) * 100 if scores else None, 0)}, "
+                    f"{fmt(median(m.get('ttft_s') for m in metrics), 2)}s, "
+                    f"{fmt(median(m.get('decode_tps') for m in metrics), 0)} t/s")
+            failed = [f"{check['name']}: {check['detail']}" for check in rows[0]["checks"]
+                      if check["score"] is not None and check["score"] < 1]
+            if failed:
+                text += "; " + "; ".join(failed)[:90]
+            cells.append(cell(text))
+        lines.append(f"| {task_id} | {group} | " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
+
+
+def load_runs(paths: list[Path]) -> list[dict]:
+    files = []
+    for path in paths:
+        files += sorted(path.glob("*.json")) if path.is_dir() else [path]
+    runs = [json.loads(file.read_text(encoding="utf-8")) for file in files]
+    runs = [run for run in runs if isinstance(run, dict) and run.get("schema") == SCHEMA]
+    if not runs:
+        raise BenchError("No task-eval result files found")
+    return runs
+
+
+# ---------------------------------------------------------------- CLI
+
+
+def command_check(args) -> int:
+    pack = load_pack(args.pack, args.groups, args.tasks)
+    print(f"{pack['name']}: {len(pack['tasks'])} tasks, sha256 {pack['sha256'][:12]}")
+    for task in pack["tasks"]:
+        size = len(task.get("system", "")) + len(task["prompt"])
+        print(f"  {task['group']:<10} {task['id']:<28} checks={len(task['checks'])} "
+              f"num_ctx={task['options']['num_ctx']} prompt~{size // 4} tokens"
+              f"{' tools=' + str(len(task['tools'])) if task.get('tools') else ''}")
+    return 0
+
+
+def command_run(args) -> int:
+    pack = load_pack(args.pack, args.groups, args.tasks)
+    client = Ollama(args.url, args.timeout)
+    if args.judge:
+        judge_family = model_family(args.judge)
+        clash = [name for name in args.model if model_family(name) == judge_family]
+        if clash:
+            raise BenchError(f"Judge {args.judge} is the same family as {clash}. "
+                             "Pick a judge from a different model family.")
+        resolve_model(client, args.judge)
+    run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    folder = args.out / run_id
+    folder.mkdir(parents=True)
+    paths = [run_model(client, pack, name, folder, args) for name in args.model]
+    if args.judge:
+        judge_run(client, args.judge, pack, paths)
+    report = render(load_runs(paths))
+    (folder / "report.md").write_text(report, encoding="utf-8")
+    sys.stdout.write(report)
+    LOG.info("Saved %s", folder.resolve())
+    return 0
+
+
+def command_report(args) -> int:
+    report = render(load_runs(args.paths))
+    if len(args.paths) == 1 and args.paths[0].is_dir():
+        (args.paths[0] / "report.md").write_text(report, encoding="utf-8")
+    sys.stdout.write(report)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    groups = lambda text: set(text.split(","))  # noqa: E731
+
+    check = sub.add_parser("check", help="Validate a pack and list its tasks")
+    check.add_argument("--pack", type=Path, required=True)
+    check.add_argument("--groups", type=groups, help="Comma-separated groups to include")
+    check.add_argument("--tasks", type=groups, help="Comma-separated task ids to include")
+
+    run = sub.add_parser("run", help="Run a pack against one or more models")
+    run.add_argument("--pack", type=Path, required=True, help="Task pack folder")
+    run.add_argument("--model", action="append", required=True,
+                     help="Installed Ollama model tag; repeat to compare models")
+    run.add_argument("--groups", type=groups, help="Comma-separated groups to include")
+    run.add_argument("--tasks", type=groups, help="Comma-separated task ids to include")
+    run.add_argument("--url", default="http://127.0.0.1:11434", help="Ollama base URL")
+    run.add_argument("--out", type=Path, default=Path("results") / "tasks")
+    run.add_argument("--reps", type=int, default=1, help="Repetitions per task")
+    run.add_argument("--think", choices=("off", "on", "default"), default="off",
+                     help="off: disable thinking where supported (default)")
+    run.add_argument("--judge", help="Optional judge model for 'judge' checks; other family")
+    run.add_argument("--timeout", type=float, default=1800, help="Seconds per request")
+    run.add_argument("--keep-loaded", action="store_true", help="Do not unload after each model")
+
+    report = sub.add_parser("report", help="Render a report from saved runs")
+    report.add_argument("paths", type=Path, nargs="+", help="Run folders or result JSON files")
+
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    try:
+        return {"check": command_check, "run": command_run, "report": command_report}[
+            args.command](args)
+    except (BenchError, PackError, OSError) as exc:
+        LOG.error("%s", exc)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

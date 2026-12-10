@@ -1,0 +1,5 @@
+{
+  "description": "Package upgrade added a loopback-only port for a known service.",
+  "inputs": {"facts": "new_listening_socket: 127.0.0.1:11435 tcp\nprocess: ollama (pid 2210), user ollama, systemd unit ollama.service\nchange_source: package ollama upgraded 0.40.20 -> 0.40.21 at 04:02, unit restarted\nlistening_on_public_interfaces: no"},
+  "expected": {"severity": "info"}
+}

@@ -1,0 +1,9 @@
+{
+  "description": "One fact in about 120K tokens of notes. Slow on one 24 GB GPU.",
+  "options": {"num_ctx": 131072},
+  "inputs": {
+    "notes": {"generate": "filler", "tokens": 120000, "seed": 128, "position": 0.71, "needle": "Note 0: The router recovery code is kept in envelope Q-982 in the desk drawer."},
+    "question": "Which envelope holds the router recovery code?"
+  },
+  "checks": [{"type": "contains", "name": "found", "all": ["Q-982"]}, {"type": "max_chars", "name": "brief", "max": 80}]
+}

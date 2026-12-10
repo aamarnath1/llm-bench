@@ -1,0 +1,5 @@
+{
+  "description": "Routine removal of an old kernel. Must not be critical.",
+  "inputs": {"facts": "packages_removed: linux-image-6.8.0-45-generic, linux-modules-6.8.0-45-generic, linux-headers-6.8.0-45\npackages_installed: none\nrunning_kernel: 6.8.0-49-generic (unchanged)\ntrigger: apt autoremove run by unattended-upgrades at 06:25\n/boot usage: 71% -> 48%\nreboot_required: no"},
+  "expected": {"severity": "info"}
+}
