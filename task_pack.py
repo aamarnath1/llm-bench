@@ -166,9 +166,10 @@ def load_pack(path: Path, groups_filter: set[str] | None = None,
     tasks = []
     for file in sorted(root.rglob("*.json")):
         if file == meta_path:
-            digest.update(file.read_bytes())
+            digest.update(file.read_bytes().replace(b"\r\n", b"\n"))
             continue
-        digest.update(str(file.relative_to(root)).encode() + b"\0" + file.read_bytes())
+        digest.update(file.relative_to(root).as_posix().encode() + b"\0"
+                      + file.read_bytes().replace(b"\r\n", b"\n"))
         try:
             raw = json.loads(file.read_text(encoding="utf-8"))
         except ValueError as exc:
