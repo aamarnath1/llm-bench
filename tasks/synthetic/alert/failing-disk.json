@@ -1,0 +1,6 @@
+{
+  "description": "NVMe health dropped sharply.",
+  "inputs": {"facts": "disk: /dev/nvme1n1 (data pool, 2 TB)\nsmart_media_errors: 0 -> 14\nsmart_available_spare: 100% -> 62%\nsmart_critical_warning: 0x00 -> 0x01\nlast_backup_of_this_pool: 9 days ago"},
+  "expected": {"severity": "critical"},
+  "checks": [{"type": "contains", "name": "mentions backup", "field": "message", "any": ["backup", "back up"]}]
+}

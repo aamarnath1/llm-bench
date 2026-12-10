@@ -1,0 +1,5 @@
+{
+  "description": "Finished task: receipt with frontmatter.",
+  "inputs": {"record": "task_id: HUB-0142\nagent: backup-checker\nrequest: verify last night's restic snapshot of the media pool\nlog:\n- 02:00 snapshot 9f3c21 created, 412 GB, 0 errors\n- 02:41 restic check --read-data-subset=5% passed\n- 02:43 test restore of /media/photos/2025 to /tmp/restore-test matched checksums\n- 02:45 cleaned up /tmp/restore-test\noutcome: verified, nothing else to do\nurgency: routine"},
+  "expected": {"task_id": "HUB-0142", "status": "done", "priority": ["low", "normal"]}
+}

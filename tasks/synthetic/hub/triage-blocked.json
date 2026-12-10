@@ -1,0 +1,6 @@
+{
+  "description": "Blocked task waiting on the owner.",
+  "inputs": {"record": "task_id: HUB-0157\nagent: cert-keeper\nrequest: renew the TLS certificate for media.home.example before it expires\nlog:\n- 09:10 certbot DNS-01 challenge failed: registrar API returned 401 unauthorized\n- 09:11 retried with backoff, same 401\n- 09:12 certificate expires in 3 days\noutcome: cannot continue until the owner issues a new registrar API token\nurgency: expires soon"},
+  "expected": {"task_id": "HUB-0157", "status": "blocked", "priority": "high"},
+  "checks": [{"type": "contains", "name": "names blocker", "any": ["token", "401"]}]
+}

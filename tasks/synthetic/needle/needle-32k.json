@@ -1,0 +1,9 @@
+{
+  "description": "One fact in about 28K tokens of notes.",
+  "options": {"num_ctx": 32768},
+  "inputs": {
+    "notes": {"generate": "filler", "tokens": 28000, "seed": 32, "position": 0.37, "needle": "Note 0: The spare NVMe drive is stored in locker K-417 in the hall closet."},
+    "question": "Which locker holds the spare NVMe drive?"
+  },
+  "checks": [{"type": "contains", "name": "found", "all": ["K-417"]}, {"type": "max_chars", "name": "brief", "max": 80}]
+}

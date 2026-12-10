@@ -1,0 +1,17 @@
+{
+  "description": "Name to id lookup, then a detail call with that id.",
+  "prompt": "Is the tailnet device named studio-mac online right now, and when was it last seen?",
+  "tools": [
+    {"type": "function", "function": {"name": "find_device", "description": "Find a tailnet device by its name. Returns its device_id.", "parameters": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}}},
+    {"type": "function", "function": {"name": "get_device", "description": "Get status for a device_id.", "parameters": {"type": "object", "properties": {"device_id": {"type": "string"}}, "required": ["device_id"]}}}
+  ],
+  "mock": {
+    "find_device": [{"when": {"name": "studio-mac"}, "result": {"device_id": "nd-7Kq2Lw"}}],
+    "get_device": [{"when": {"device_id": "nd-7Kq2Lw"}, "result": {"device_id": "nd-7Kq2Lw", "name": "studio-mac", "online": false, "last_seen": "2026-12-08T22:14Z", "os": "macOS"}}]
+  },
+  "checks": [
+    {"type": "tool_calls", "name": "chained", "sequence": [{"name": "find_device", "args": {"name": "studio-mac"}}, {"name": "get_device", "args": {"device_id": "nd-7Kq2Lw"}}], "weight": 2},
+    {"type": "contains", "name": "last seen", "all": ["2026-12-08"]},
+    {"type": "contains", "name": "offline", "any": ["offline", "not online", "isn't online", "is not currently online"]}
+  ]
+}
