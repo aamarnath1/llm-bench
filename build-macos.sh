@@ -21,7 +21,13 @@ trap 'rm -rf -- "$scratch"' EXIT
 python3 -m PyInstaller --noconfirm --onedir --windowed --target-arch arm64 \
   --name 'LLM Bench' --osx-bundle-identifier com.aamarnath1.llmbench \
   --distpath "$scratch/dist" --workpath "$scratch/work" --specpath "$scratch" \
-  --add-data "$project/web:web" "$project/bench_macos.py"
+  --add-data "$project/web:web" --add-data "$project/tasks/synthetic:tasks/synthetic" \
+  --add-data "$project/instruction_following_eval/data:instruction_following_eval/data" \
+  --add-data "$project/instruction_following_eval/LICENSE:instruction_following_eval" \
+  --add-data "$project/instruction_following_eval/PROVENANCE.md:instruction_following_eval" \
+  --collect-data langdetect --copy-metadata langdetect --copy-metadata absl-py \
+  --copy-metadata immutabledict --recursive-copy-metadata nltk \
+  "$project/bench_macos.py"
 
 app="$scratch/dist/LLM Bench.app"
 codesign --verify --deep --strict "$app"

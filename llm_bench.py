@@ -49,7 +49,9 @@ def local_job(port: int, runtime: str = "Ollama") -> Iterator[None]:
         except OSError as exc:
             if exc.errno not in (EACCES, EAGAIN):
                 raise
-            raise BenchError(f"Another LLM Bench job is using this {runtime} instance") from exc
+            message = ("Another LLM Bench test is already running on this computer"
+                       if port == 0 else f"Another LLM Bench job is using this {runtime} instance")
+            raise BenchError(message) from exc
         yield
 
 
@@ -270,7 +272,9 @@ def benchmark(
     try:
         if preset_id == LM_STUDIO:
             port = bench_lm_studio.PORT
-        with local_job(port, "LM Studio" if preset_id == LM_STUDIO else "Ollama"):
+        with local_job(0, "LLM Bench hardware"), local_job(
+            port, "LM Studio" if preset_id == LM_STUDIO else "Ollama",
+        ):
             run["host_hardware"] = read_hardware()
             if preset_id == LM_STUDIO:
                 selected = bench_lm_studio.models().get(name)

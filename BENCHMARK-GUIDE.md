@@ -85,27 +85,26 @@ With Ollama connected and no models installed, **Download starter model** appear
 
 ### Use a tested model in Continue
 
-1. **Run the quick test.** Extract the full Windows ZIP and open **LLM Bench.exe**. Start Ollama,
-   choose an installed model, and click **Run quick test**. For an empty model library, use
-   **Download starter model**. Catalog downloads require Ollama 0.35.0 or newer.
-2. **Copy the tested setup.** Wait for the result and expand **Use this model in VS Code**.
-   Choose **Copy setup** for a new configuration or **Copy model entry** to preserve an
-   existing one. Keep Ollama running.
-3. **Open Continue in VS Code.** Install the [Continue extension](https://marketplace.visualstudio.com/items?itemName=Continue.continue)
-   if needed. In its sidebar, open your local config with the gear next to the configuration
-   selector. The Windows file is `%USERPROFILE%\.continue\config.yaml`.
-4. **Paste and save.** Use the full setup for a fresh config. If you already have a config,
-   add the copied model entry under its existing `models:` list, aligned with the other model
-   entries. Keep the copied model tag, Ollama address, and context size.
-5. **Confirm it replies locally.** Start a new Continue chat, switch to **Chat** mode, select
-   the exact model tag shown in LLM Bench, and send “Say hello in one short sentence.”
-   To confirm the model is loaded, run `ollama ps` while it is still active. The model name
-   should match the tag from the result.
+Run a successful Ollama speed or quality test. At the bottom of the page, choose
+**Have your agent set this up**, select **VS Code (Continue)**, and copy the prompt.
+You can paste it into GitHub Copilot, Claude, ChatGPT, or an agent you already use.
+Hermes Agent and Aider have their own setup prompts.
 
-If setup is unavailable, refresh the model list and rerun the quick test. LLM Bench needs to
-confirm the installed model revision and one observed context size. If Continue has a connection
-error, check that Ollama is open and the config points to the Ollama address supplied by the app.
-[Continue’s local configuration guide](https://docs.continue.dev/customize/deep-dives/configuration)
+Keep Ollama running and preserve your existing agent configuration. In Continue,
+start with Chat mode, select the exact model tag, and send a short test message.
+Run **ollama ps** to verify the local model is in use.
+
+The speed test also supports Jan on port 1337 and vLLM on port 8000 through
+their local OpenAI-compatible endpoints. To use another port, launch LLM Bench
+with **--compatible-port** and choose llama.cpp or custom. Use one benchmark
+at a time, including runs started from a separate terminal. External runtime
+clients and standalone llama-bench can still compete for hardware.
+
+Closing the browser tab leaves the local job running. When the browser allows
+it, the dashboard asks for confirmation before leaving an active job. Use
+**Stop after current task** or **Stop after current trial** to keep the work
+completed so far. Reopen the existing session with **Open Dashboard** in the
+macOS launcher or by pressing **Enter** in the Windows launcher console.
 
 ### Hardware and model guide
 
@@ -310,6 +309,51 @@ limited evidence. Daemon settings such as cache precision and flash attention re
 through the Ollama API used by this app.
 
 ## Real-task evals
+
+Open **Real Task Evals** in the dashboard, choose an installed Ollama model, and run the
+five-task quick check. Compare a second model under **Compare models or change settings**.
+Standard covers all 14 short tasks. Full adds summarization and two long-input retrieval cases.
+Results show the model's answer and scoring checks, and the Markdown report is downloadable.
+For source runs with the default output directory, per-model JSON is written to `results/tasks`.
+
+### What the benchmarks tell you
+
+Choose **IFEval full** to grade all 541 prompts from Google Research. The
+strict and loose scoring protocol preserves punctuation targets and uses seeded
+language detection to address [upstream issue #3427](https://github.com/google-research/google-research/issues/3427).
+**IFEval pilot** uses a fixed, hash-selected
+subset of 20 prompts. The first run downloads the checksum-verified English
+tokenizer data. Model inference uses local Ollama. Reports record the dataset
+and selection hashes, grader revision, generation settings, and scored coverage.
+Leaderboard comparisons also require equivalent model revisions, chat
+templates, sampling, and output limits. For source runs, install
+`requirements-ifeval.txt` and run `python task_eval.py run --ifeval pilot --model MODEL`.
+
+Run the official `llama-bench` with a GGUF model and import the native JSON in
+**Benchmark → Machine benchmark** to read throughput, variation, and hardware
+settings:
+
+```text
+llama-bench -m model.gguf -p 512 -n 128 -r 5 -t 6 -ngl 0 -o json > machine.json
+```
+
+Keep the GGUF file, llama.cpp build, workload, thread count, GPU offload, power
+profile, and background load fixed when comparing results. Record both throughput
+and timing variability. Ollama and LM Studio timings include runtime behavior
+and use their own protocols.
+
+| Question | Established approach | What LLM Bench measures today |
+| --- | --- | --- |
+| How responsive is it on this computer? | Separate model load, prompt processing, and generation when the runtime exposes them. [llama-bench](https://github.com/ggml-org/llama.cpp/tree/master/tools/llama-bench) | Ollama and LM Studio expose native timing. The compatible local server preview measures time to the first visible answer text and full response time. |
+| Does it follow specific instructions? | Check verifiable constraints and use versioned prompts and scorers. [IFEval](https://arxiv.org/abs/2311.07911) · [Evaluation Harness](https://github.com/EleutherAI/lm-evaluation-harness) | Full and pilot IFEval, plus synthetic alert-label and instruction-resistance checks. |
+| Can it call the right tools with the right arguments? | Check function names, arguments, ordering, and when the model should avoid a tool. [BFCL](https://gorilla.cs.berkeley.edu/leaderboard) | Canned tool responses let us score a few single-step and chained scenarios. Tools in this pack are simulations. |
+| Can it use a long input? | Test retrieval at several context lengths and positions, then separately test summarization or reasoning. | Two planted-fact cases and one synthetic log digest. |
+
+For comparison with published scores, use the original suite with a pinned dataset and scorer
+revision and report the model revision, quantization, prompt template, context, and sampling settings.
+The bundled pack reveals concrete failures such as a wrong severity label or a missing tool call.
+Its score does not establish general accuracy, code correctness, or equivalence with a published
+benchmark. Speed tests that ask for an explanation or describe a chart leave quality to the reader.
 
 The speed presets above do not tell you whether a model does your job well. `task_eval.py`
 scores installed Ollama models on a pack of your own tasks and records speed and VRAM for

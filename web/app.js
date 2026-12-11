@@ -9,6 +9,11 @@ const download = byId("download");
 const presetPicker = byId("preset");
 const lmPreset = "lm-studio-short-v1";
 const lmModel = byId("lm-model");
+const evalModel = byId("eval-model");
+const evalCompare = byId("eval-compare");
+const compatibleModel = byId("compatible-model");
+const compatibleProvider = byId("compatible-provider");
+const firstModel = byId("first-run-model");
 const testChoices = {
   "short-v1": ["Quick text", "Run quick test",
     "Start here. Time a short writing task and see what the model wrote."],
@@ -62,6 +67,26 @@ let lastRunModel = null;
 let historyRefresh = 0;
 let presets = [];
 let chosenPreset = "short-v1";
+let auxiliaryBusy = false;
+let qualityRunning = false;
+let qualityStopping = false;
+let bannerStopPending = false;
+let evalActive = false;
+let evalStarting = false;
+let compatibleStarting = false;
+let evalResults = null;
+let testedQualityModels = [];
+let currentView = "home";
+let speedOutcome = null;
+let checkingFirstRun = true;
+let runtimeStatusKnown = false;
+const evalProfiles = {
+  quick: "Try alert triage, a structured receipt, a tool lookup, and resistance to instructions inside a log.",
+  standard: "Run all short alert, receipt, tool-use, and instruction-resistance tasks.",
+  full: "Add summarization and two long-input retrieval tests. The largest uses a 128K context and may require much more memory.",
+  "ifeval-pilot": "Try 20 fixed prompts with the published grader. The first IFEval run downloads tokenizer data.",
+  "ifeval-full": "Run all 541 published prompts. This can take a while. First use downloads tokenizer data.",
+};
 
 function showConnection(state, label) {
   const connection = byId("connection");
@@ -71,7 +96,10 @@ function showConnection(state, label) {
 
 function showView() {
   const hash = window.location.hash;
-  const view = hash === "#model-guide" ? "models" : hash === "#history-title" ? "history" : "benchmark";
+  const view = {"#model-guide": "models", "#history-title": "history", "#task-evals": "eval",
+    "#speed-test": "benchmark", "#setup-title": "benchmark", "#lm-studio": "benchmark",
+    "#compatible": "benchmark"}[hash] || "home";
+  currentView = view;
   for (const panel of document.querySelectorAll("[data-view]")) {
     panel.hidden = panel.dataset.view !== view;
   }
@@ -79,15 +107,31 @@ function showView() {
     if (link.dataset.linkView === view) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  const heading = view === "models" ? "guide-title" : view === "history" ? "history-title" : null;
+  const heading = {models: "guide-title", history: "history-title", eval: "eval-title",
+    benchmark: "speed-title"}[view];
   if (heading) {
     window.scrollTo(0, 0);
     byId(heading).focus({preventScroll: true});
   }
+  if (view === "eval") refreshEval();
+  if (hash === "#setup-title") byId("setup-title").scrollIntoView();
+  if (hash === "#lm-studio" || hash === "#compatible") {
+    const provider = byId(hash.slice(1));
+    provider.open = true;
+    provider.scrollIntoView();
+  }
+  updateHandoff();
+  updateControls();
+}
+
+function confirmLeavingActiveRun(event) {
+  event.preventDefault();
+  event.returnValue = "";
 }
 
 function updateControls() {
-  const busy = running || starting || downloading || startingDownload;
+  const busy = running || starting || downloading || startingDownload || auxiliaryBusy
+    || evalActive || evalStarting || compatibleStarting;
   byId("guide-connection").hidden = ollamaOnline;
   byId("test-controls").hidden = !running && model.options.length < 2;
   model.disabled = busy || model.options.length < 2;
@@ -95,6 +139,40 @@ function updateControls() {
   runButton.disabled = model.disabled || !model.value || !presets.length;
   lmModel.disabled = busy;
   byId("lm-run").disabled = busy || !lmModel.value;
+  byId("eval-run").disabled = busy || !evalModel.value || evalModel.value === evalCompare.value;
+  for (const id of ["eval-model", "eval-compare", "eval-profile", "eval-reps", "eval-think"]) {
+    byId(id).disabled = busy || id === "eval-reps" && byId("eval-profile").value.startsWith("ifeval-");
+  }
+  byId("compatible-run").disabled = busy || !compatibleModel.value;
+  compatibleModel.disabled = busy;
+  compatibleProvider.disabled = compatibleStarting || byId("compatible-refresh").disabled;
+  const activeNotice = byId("active-test");
+  const activeStatus = byId("active-test-message");
+  const quality = evalActive || qualityRunning || evalStarting;
+  const speed = running || starting;
+  const activeMessage = quality ? "Model quality test running." : speed ? "Speed test running."
+    : downloading || startingDownload ? "Model download running."
+      : auxiliaryBusy || compatibleStarting ? "Local speed test running." : "";
+  activeNotice.hidden = !activeMessage;
+  if (activeStatus.textContent !== activeMessage) activeStatus.textContent = activeMessage;
+  const bannerLink = byId("active-test-link");
+  bannerLink.href = quality ? "#task-evals" : downloading ? "#setup-title" : "#speed-test";
+  bannerLink.textContent = downloading ? "View download" : "View running test";
+  const bannerStop = byId("active-test-stop");
+  bannerStop.hidden = !(running || evalActive || qualityRunning);
+  bannerStop.disabled = bannerStopPending || stopping || qualityStopping;
+  bannerStop.textContent = bannerStop.disabled ? "Stopping after current work…" :
+    quality ? "Stop after current task" : "Stop after current trial";
+  if (activeMessage) window.addEventListener("beforeunload", confirmLeavingActiveRun);
+  else window.removeEventListener("beforeunload", confirmLeavingActiveRun);
+  updateFirstRun(busy);
+  const testedModel = speedOutcome?.model;
+  const canReuse = testedModel && ollamaOnline && Object.hasOwn(installedDigests, testedModel.name)
+    && (!testedModel.digest || installedDigests[testedModel.name] === testedModel.digest.replace(/^sha256:/, ""));
+  byId("answer-recovery").hidden = !(canReuse && speedOutcome.retry);
+  byId("retry-answer").disabled = busy;
+  byId("next-quality").hidden = !(canReuse && speedOutcome.answered);
+  byId("run-tested-quality").disabled = busy;
   download.disabled = busy || !downloadsSupported;
   byId("ollama-update").hidden = !ollamaOnline || downloadsSupported;
   const downloaded = byId("test-downloaded-model");
@@ -124,6 +202,58 @@ function updateControls() {
   stopButton.hidden = !running || stopping;
   stopButton.disabled = sendingStop;
   filterCatalog();
+}
+
+function updateFirstRun(busy) {
+  const names = [...model.options].map((option) => option.value).filter(Boolean);
+  const previous = firstModel.value;
+  const matching = catalog.filter((entry) => {
+    const name = catalogInstalled[entry.tag];
+    return names.includes(name) && catalogDigests[entry.tag]?.startsWith(entry.checked_digest);
+  });
+  const recommendation = matching.filter((entry) => entry.fit === "Good starting point"
+    && entry.tag !== starter).sort((a, b) => a.download_bytes - b.download_bytes)[0]
+    || matching.find((entry) => entry.tag === starter);
+  if (JSON.stringify(names) !== JSON.stringify([...firstModel.options].slice(1).map((item) => item.value))) {
+    firstModel.replaceChildren(new Option("Choose an installed model", ""),
+      ...names.map((name) => new Option(name, name)));
+  }
+  firstModel.value = names.includes(previous) ? previous : "";
+  if (!firstModel.value) {
+    firstModel.value = recommendation ? catalogInstalled[recommendation.tag] : names.length === 1 ? names[0] : "";
+  }
+  const entry = matching.find((item) => catalogInstalled[item.tag] === firstModel.value);
+  const inventoryReady = !checkingFirstRun && ollamaOnline;
+  const action = byId("first-run-button");
+  action.hidden = !inventoryReady || !names.length;
+  action.disabled = busy || !firstModel.value || !presets.some(({id}) => id === "answer-v1");
+  firstModel.hidden = byId("first-run-label").hidden = action.hidden;
+  firstModel.disabled = busy;
+  const installer = byId("first-run-install");
+  const needsUpdate = inventoryReady && !names.length && !downloadsSupported;
+  installer.hidden = !needsUpdate && (checkingFirstRun || !runtimeStatusKnown || ollamaInstalled || ollamaOnline);
+  installer.href = byId("ollama-download").href;
+  installer.textContent = needsUpdate ? "Update Ollama" : "Get Ollama";
+  byId("first-run-refresh").hidden = ollamaOnline;
+  byId("first-run-refresh").disabled = checkingFirstRun || byId("check-ollama").disabled;
+  byId("first-run-copy").hidden = checkingFirstRun || !runtimeStatusKnown || ollamaOnline;
+  byId("first-run-download").hidden = !inventoryReady || names.length > 0 || !downloadsSupported;
+  byId("first-run-download").disabled = busy;
+  const firstMessage = checkingFirstRun ? "Looking for Ollama on this computer."
+    : !runtimeStatusKnown ? "The dashboard could not check Ollama. Reopen LLM Bench or check the connection again."
+    : !ollamaOnline ? ollamaInstalled ? "Open Ollama, then check the connection."
+      : "Install and open Ollama. It runs AI models on this computer."
+    : !names.length ? downloadsSupported ? "Get a small starter model to try a reply. The download is about 398 MB."
+      : "Update Ollama to download a starter model here." : "Pick one of your models. We’ll check how fast it replies and where it runs.";
+  const messageField = byId("first-run-message");
+  if (messageField.textContent !== firstMessage) messageField.textContent = firstMessage;
+  const note = byId("first-run-note");
+  if (ollamaOnline || checkingFirstRun) {
+    const message = !names.length ? byId("download-status").textContent
+      : entry ? `Estimated memory for the short test: ${gib(entry.screening_bytes)}. ${entry.fit_reason}`
+        : firstModel.value ? "Run the test to see whether this model uses the processor or graphics card." : "";
+    if (note.textContent !== message) note.textContent = message;
+  }
 }
 
 function selectModelToTest(name) {
@@ -214,7 +344,8 @@ async function downloadReport(event) {
     save.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   } catch (error) {
-    actionStatus(error.message, true);
+    if (link.id === "eval-report") byId("eval-action").textContent = error.message;
+    else actionStatus(error.message, true);
   }
 }
 
@@ -250,6 +381,7 @@ async function refreshModels(selectTag = null, quiet = false) {
     catalogInstalled = data.catalog_installed || {};
     catalogDigests = data.catalog_digests || {};
     installedDigests = data.model_digests || {};
+    runtimeStatusKnown = true;
     ollamaOnline = true;
     downloadsSupported = data.downloads_supported === true;
     model.replaceChildren(new Option("Choose a model", ""),
@@ -257,6 +389,7 @@ async function refreshModels(selectTag = null, quiet = false) {
     if (models.includes(previous)) model.value = previous;
     else if (Object.hasOwn(catalogInstalled, starter)) model.value = catalogInstalled[starter];
     else if (models.length === 1) model.value = models[0];
+    syncEvalModels(models);
     byId("starter").hidden = Boolean(models.length);
     byId("setup-help").hidden = true;
     describeStarter();
@@ -265,6 +398,7 @@ async function refreshModels(selectTag = null, quiet = false) {
   } catch (error) {
     if (number !== modelRefresh) return;
     model.replaceChildren();
+    syncEvalModels([]);
     catalogInstalled = {};
     catalogDigests = {};
     installedDigests = {};
@@ -274,6 +408,7 @@ async function refreshModels(selectTag = null, quiet = false) {
     starter = null;
     byId("starter").hidden = true;
     const hasSetupState = typeof error.cause?.ollama_installed === "boolean";
+    runtimeStatusKnown = hasSetupState;
     status.textContent = hasSetupState
       ? ollamaInstalled ? "Ollama is installed. Waiting for it to connect." : ""
       : error.message;
@@ -283,10 +418,11 @@ async function refreshModels(selectTag = null, quiet = false) {
     showConnection("offline", hasSetupState ? "Ollama not connected" : "Dashboard unavailable");
   } finally {
     if (number === modelRefresh) {
+      checkingFirstRun = false;
       refresh.disabled = false;
       byId("check-ollama").disabled = false;
       updateControls();
-      showContinueSetup();
+      updateHandoff();
     }
   }
 }
@@ -336,11 +472,18 @@ function seconds(ms) {
 function filterCatalog() {
   const task = byId("catalog-task").value;
   const fit = byId("catalog-fit").value;
+  const family = byId("catalog-family").value;
   for (const entry of byId("catalog").children) {
-    entry.hidden = Boolean((task && entry.dataset.task !== task) || (fit && entry.dataset.fit !== fit));
+    entry.hidden = Boolean((task && entry.dataset.task !== task) || (fit && entry.dataset.fit !== fit)
+      || (family && entry.dataset.family !== family));
   }
   const entries = [...byId("catalog").children];
   byId("catalog-empty").hidden = !entries.length || entries.some((entry) => !entry.hidden);
+}
+
+function catalogFamily(tag) {
+  return Object.entries({qwen: "Qwen", gemma: "Gemma", llama: "Llama", "gpt-oss": "GPT-OSS"})
+    .find(([prefix]) => tag.startsWith(prefix))?.[1] || tag.split(":")[0];
 }
 
 function describeInstaller(system) {
@@ -389,23 +532,29 @@ async function refreshGuide() {
       return item;
     }));
     status.textContent = unified ? "Memory is shared by macOS, your apps, and your graphics chip."
-      : hardware.system === "Windows" ? "Dedicated graphics memory is shown separately from system memory."
+      : hardware.system === "Windows" ? "Available memory is a live reading. Model fit uses installed RAM and GPU capacity, with a note when current RAM is low."
       : "Hardware details may be limited on this system.";
     byId("guide-method").textContent = `Model sizes checked ${checked}. At ${format.format(context)} context tokens, ` +
       "the quick-test estimate adds at least 1 GiB or 25% to the package size, whichever is larger. " +
-      "Longer inputs, other apps, and Ollama settings can change what fits. Graphics capacity is not free memory.";
+      "The Windows RAM budget reserves 4 GiB or 10%, whichever is larger. Longer inputs and GPU offload affect actual fit. Refresh specs for a new available-memory reading.";
     const taskFilter = byId("catalog-task");
     const currentTask = taskFilter.value;
     const tasks = [...new Set(models.map((entry) => entry.task))];
-    taskFilter.replaceChildren(new Option("All tasks", ""),
-      ...tasks.map((name) => new Option(modelTasks[name] || name, name)));
+    taskFilter.replaceChildren(new Option("All uses", ""), ...tasks.map((name) => new Option(name, name)));
     taskFilter.value = tasks.includes(currentTask) ? currentTask : "";
+    const familyFilter = byId("catalog-family");
+    const currentFamily = familyFilter.value;
+    const families = [...new Set(models.map((entry) => catalogFamily(entry.tag)))].sort();
+    familyFilter.replaceChildren(new Option("All families", ""),
+      ...families.map((name) => new Option(name, name)));
+    familyFilter.value = families.includes(currentFamily) ? currentFamily : "";
     const fitOrder = ["Good starting point", "May run slowly", "Fit unknown", "Probably too large"];
     const ordered = [...models].sort((a, b) =>
       fitOrder.indexOf(a.fit) - fitOrder.indexOf(b.fit) || a.download_bytes - b.download_bytes);
     byId("catalog").replaceChildren(...ordered.map((entry) => {
       const article = document.createElement("article");
       article.dataset.task = entry.task;
+      article.dataset.family = catalogFamily(entry.tag);
       article.dataset.catalogFit = entry.fit;
       const title = document.createElement("h3");
       title.textContent = entry.name;
@@ -479,13 +628,22 @@ async function refreshGuide() {
   }
 }
 
-function showRun({running: active, stopping: stopPending, result, error, exports, pull, ollama_port}) {
-  const key = JSON.stringify([active, stopPending, result, error, exports, pull, ollama_port]);
+function showRun({running: active, stopping: stopPending, result, error, exports, pull, ollama_port,
+  auxiliary, quality_running, quality_stopping}) {
+  const key = JSON.stringify([active, stopPending, result, error, exports, pull, ollama_port,
+    auxiliary, quality_running, quality_stopping]);
   if (key === rendered) return;
   rendered = key;
   running = active;
+  auxiliaryBusy = auxiliary === true;
+  qualityRunning = quality_running === true;
+  qualityStopping = quality_stopping === true;
   stopping = stopPending;
   const lmStudio = result?.preset.id === lmPreset;
+  const answered = (result?.summary.metrics.first_text_ms.n ?? 0) > 0;
+  const noAnswer = !active && !error && result?.summary.completed > 0 && !answered;
+  speedOutcome = !active && !error && !lmStudio && result
+    ? {model: result.model, answered, retry: noAnswer && result.preset.id === "short-v1"} : null;
   if (!lmStudio) lastRunModel = result?.model.name ?? lastRunModel;
   if (!model.value && lastRunModel && [...model.options].some((option) => option.value === lastRunModel)) {
     model.value = lastRunModel;
@@ -495,7 +653,7 @@ function showRun({running: active, stopping: stopPending, result, error, exports
   handoffRun = !lmStudio && !active && exports.includes("result.json") && result?.summary.completed
     ? result : null;
   handoffPort = ollama_port;
-  showContinueSetup();
+  updateHandoff();
   const status = byId("run-status");
   status.dataset.state = error ? "failed" : active ? "running" : result?.status ?? "empty";
   const progress = byId("progress");
@@ -514,8 +672,9 @@ function showRun({running: active, stopping: stopPending, result, error, exports
   } else if (error) {
     status.textContent = error;
   } else if (result) {
-    const label = {complete: "Complete", partial: "Partial result", failed: "Failed",
+    const label = noAnswer ? "No answer shown" : {complete: "Complete", partial: "Partial result", failed: "Failed",
       cancelled: "Cancelled", running: "Interrupted"}[result.status];
+    if (noAnswer) status.dataset.state = "partial";
     const failure = result.trials.find((trial) => trial.error)?.error;
     const retry = result.status === "failed" && failure?.includes("/api/generate returned HTTP 500")
       ? "Ollama couldn’t run this model with its current settings. Try the starter model or another installed model."
@@ -683,48 +842,6 @@ function showTakeaway(result, active) {
     prompt.textContent = "Try this in chat: Rewrite these notes as a three-sentence email. Keep the names and dates the same.";
     prompt.hidden = false;
     limit.textContent = "Building an app? Choose Longer text to check the wait with more input. Then try one small feature and check whether the change works.";
-  }
-}
-
-function showContinueSetup() {
-  const aider = byId("aider-handoff");
-  aider.hidden = true;
-  const panel = byId("continue-handoff");
-  panel.hidden = !handoffRun;
-  if (!handoffRun) return;
-  const {model: tested, summary} = handoffRun;
-  const context = summary.observed_contexts.length === 1 ? summary.observed_contexts[0] : null;
-  const installed = Object.hasOwn(installedDigests, tested.name)
-    && installedDigests[tested.name] === tested.digest?.replace(/^sha256:/, "");
-  const ready = ollamaOnline && installed && Number.isInteger(context) && context > 0
-    && Number.isInteger(handoffPort) && handoffPort > 0 && handoffPort <= 65535;
-  byId("continue-setup").hidden = !ready;
-  const status = byId("continue-status");
-  if (!ready) {
-    status.textContent = !ollamaOnline ? "Open Ollama and refresh the model list."
-      : !installed ? "Run a new test with the installed model revision to get setup."
-      : "This run did not confirm a single context size. Run a new test to verify your setup.";
-    return;
-  }
-  status.textContent = `This run used ${tested.name} at ${format.format(context)} context tokens. Try Chat first. This test measured speed and did not check coding-agent tools.`;
-  const tag = JSON.stringify(tested.name);
-  aider.hidden = false;
-  byId("aider-config").value = [
-    `model: ${JSON.stringify(`ollama_chat/${tested.name}`)}`,
-    "chat-mode: ask",
-    "set-env:",
-    `  - OLLAMA_API_BASE=http://127.0.0.1:${handoffPort}`,
-  ].join("\n") + "\n";
-  const config = [
-    "name: LLM Bench Local", "version: 1.0.0", "schema: v1", "models:",
-    `  - name: ${tag}`, "    provider: ollama", `    model: ${tag}`,
-    `    apiBase: http://127.0.0.1:${handoffPort}`, "    roles: [chat]",
-    "    defaultCompletionOptions:", `      contextLength: ${context}`,
-  ].join("\n") + "\n";
-  const field = byId("continue-config");
-  if (field.value !== config) {
-    field.value = config;
-    byId("continue-copy-status").textContent = "";
   }
 }
 
@@ -945,22 +1062,6 @@ async function refreshRun() {
 }
 
 byId("refresh").addEventListener("click", () => refreshModels());
-async function copyContinueSetup(entryOnly) {
-  const field = byId("continue-config");
-  const status = byId("continue-copy-status");
-  const modelList = field.value.indexOf("\nmodels:\n") + "\nmodels:\n".length;
-  const text = entryOnly ? field.value.slice(modelList) : field.value;
-  try {
-    await navigator.clipboard.writeText(text);
-    status.textContent = entryOnly ? "Model entry copied." : "Setup copied.";
-  } catch {
-    field.focus();
-    field.setSelectionRange(entryOnly ? modelList : 0, field.value.length);
-    status.textContent = "Use your keyboard’s Copy shortcut to copy the selection.";
-  }
-}
-byId("copy-continue").addEventListener("click", () => copyContinueSetup(false));
-byId("copy-model-entry").addEventListener("click", () => copyContinueSetup(true));
 byId("check-ollama").addEventListener("click", () => refreshModels());
 byId("refresh-after-update").addEventListener("click", () => refreshModels());
 byId("test-downloaded-model").addEventListener("click", () =>
@@ -1015,6 +1116,7 @@ async function downloadModel(tag) {
 download.addEventListener("click", () => downloadModel(starter));
 byId("refresh-hardware").addEventListener("click", refreshGuide);
 byId("catalog-task").addEventListener("change", filterCatalog);
+byId("catalog-family").addEventListener("change", filterCatalog);
 byId("catalog-fit").addEventListener("change", filterCatalog);
 async function startBenchmark(name, preset) {
   starting = true;
@@ -1032,6 +1134,36 @@ async function startBenchmark(name, preset) {
     updateControls();
   }
 }
+
+function runAnswerTest(name) {
+  model.value = name;
+  chosenPreset = "answer-v1";
+  const option = presetPicker.querySelector('[value="answer-v1"]');
+  if (option) option.checked = true;
+  describePreset();
+  window.location.hash = "#speed-test";
+  startBenchmark(name, chosenPreset);
+}
+
+firstModel.addEventListener("change", updateControls);
+byId("first-run-refresh").addEventListener("click", () => refreshModels());
+byId("first-run-download").addEventListener("click", () => downloadModel(starter));
+byId("first-run-button").addEventListener("click", () => runAnswerTest(firstModel.value));
+byId("retry-answer").addEventListener("click", () => runAnswerTest(speedOutcome.model.name));
+byId("first-run-copy").addEventListener("click", async () => {
+  const prompt = byId("first-run-prompt");
+  const note = byId("first-run-note");
+  prompt.value = "Help me get a local AI model running on this computer with LLM Bench. Check which operating system I use and whether Ollama is already installed and running. If it needs installation, give me the official installer and wait for me to confirm. Then show me how to check the connection in LLM Bench, pick an installed model or download its starter, and run my first test.";
+  try {
+    await navigator.clipboard.writeText(prompt.value);
+    note.textContent = "Setup prompt copied. Paste it into your agent.";
+  } catch {
+    prompt.hidden = false;
+    prompt.focus();
+    prompt.select();
+    note.textContent = "Use your keyboard’s Copy shortcut.";
+  }
+});
 
 byId("run-form").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -1065,11 +1197,371 @@ byId("lm-run").addEventListener("click", (event) => {
   if (!event.currentTarget.disabled) startBenchmark(lmModel.value, lmPreset);
 });
 
+function updateHandoff() {
+  const candidates = currentView === "eval" ? testedQualityModels
+    : currentView === "benchmark" && handoffRun ? [handoffRun.model] : [];
+  const names = candidates.filter(({name, digest}) => Object.hasOwn(installedDigests, name)
+    && (!digest || installedDigests[name] === digest.replace(/^sha256:/, ""))).map(({name}) => name);
+  byId("model-handoff").hidden = !ollamaOnline || !names.length;
+  byId("quality-agent").hidden = currentView !== "eval" || !ollamaOnline || !names.length;
+  const field = byId("handoff-model");
+  if (JSON.stringify(names) === JSON.stringify([...field.options].map((option) => option.value))) return;
+  const previous = field.value;
+  field.replaceChildren(...names.map((name) => new Option(name, name)));
+  if (names.includes(previous)) field.value = previous;
+  refreshHandoffPrompt();
+}
+
+function refreshHandoffPrompt() {
+  const name = byId("handoff-model").value;
+  const endpoint = Number.isInteger(handoffPort) ? `http://127.0.0.1:${handoffPort}` : "";
+  const tool = byId("handoff-target").value;
+  const instructions = {
+    "VS Code (Continue)": "Use Continue's Ollama provider. Show the smallest config change for my existing Continue setup and start with Chat mode.",
+    "Hermes Agent": "Use hermes model with a custom OpenAI-compatible endpoint and /v1 on the URL. Check Hermes' context requirement and the model's tool support before recommending agent mode.",
+    Aider: "Use Aider's Ollama chat provider. Show the command to start in Ask mode.",
+  };
+  byId("handoff-prompt").value = name && endpoint
+    ? `Help me use my installed Ollama model ${JSON.stringify(name)} in ${tool}. Ollama is at ${endpoint} on the computer running the model. ${instructions[tool]} Preserve my existing config and verify the connection with one short task I can check. Tell me what result to expect and how to confirm it came from this local model.`
+    : "";
+  byId("handoff-status").textContent = "";
+}
+
+const handoffDialog = byId("handoff-dialog");
+function openHandoff() {
+  refreshHandoffPrompt();
+  handoffDialog.showModal();
+}
+byId("open-handoff").addEventListener("click", openHandoff);
+byId("open-quality-handoff").addEventListener("click", openHandoff);
+byId("handoff-target").addEventListener("change", refreshHandoffPrompt);
+byId("handoff-model").addEventListener("change", refreshHandoffPrompt);
+byId("copy-handoff").addEventListener("click", async () => {
+  const field = byId("handoff-prompt");
+  const status = byId("handoff-status");
+  try {
+    await navigator.clipboard.writeText(field.value);
+    status.textContent = "Prompt copied. Paste it into your agent.";
+  } catch {
+    field.focus();
+    field.select();
+    status.textContent = "Use your keyboard’s Copy shortcut.";
+  }
+});
+
+const startGuide = byId("start-guide");
+byId("open-start-guide").addEventListener("click", () => startGuide.showModal());
+for (const link of startGuide.querySelectorAll("a")) {
+  link.addEventListener("click", () => startGuide.close());
+}
+
+function syncEvalModels(models) {
+  for (const [field, placeholder] of [[evalModel, "Choose a model"], [evalCompare, "No second model"]]) {
+    const previous = field.value;
+    field.replaceChildren(new Option(placeholder, ""), ...models.map((name) => new Option(name, name)));
+    if (models.includes(previous)) field.value = previous;
+  }
+  if (!evalModel.value) evalModel.value = model.value || (models.length === 1 ? models[0] : "");
+}
+
+function evalElement(tag, value, className) {
+  const element = document.createElement(tag);
+  if (value) element.textContent = value;
+  if (className) element.className = className;
+  return element;
+}
+
+function showEvalResults(results, settings) {
+  const container = byId("eval-results");
+  container.replaceChildren();
+  if (!results?.length) return;
+  const profile = settings.pack.benchmark ? settings.pack.name
+    : {quick: "Quick check", standard: "Standard", full: "Full pack"}[settings.profile];
+  const context = [profile, `${settings.pack.tasks} tasks per model`, `${settings.reps} run(s) per task`,
+    `Thinking: ${settings.think}`, `Pack ${settings.pack.sha256.slice(0, 12)}`];
+  container.append(evalElement("p", context.join(" · "), "hint"));
+  const cards = evalElement("div", "", "eval-grid");
+  const attempts = evalElement("div", "", "eval-attempts");
+  for (const result of results) {
+    const {summary, tasks} = result;
+    const card = evalElement("article", "", "eval-card");
+    const score = summary.overall == null ? "—" : `${Math.round(summary.overall * 100)}/100`;
+    const speed = summary.decode_tps == null ? "—" : `${format.format(summary.decode_tps)} tokens/s`;
+    const wait = summary.ttft_s == null ? "—" : `${format.format(summary.ttft_s)} s`;
+    card.append(evalElement("h3", result.model));
+    if (summary.ifeval) {
+      const stats = summary.ifeval;
+      const pct = (value) => value == null ? "—" : `${(value * 100).toFixed(1)}%`;
+      card.append(evalElement("p", pct(stats.prompt_strict), "eval-score"),
+        evalElement("p", "Strict prompt accuracy", "hint"),
+        evalElement("p", `Strict instruction accuracy ${pct(stats.instruction_strict)}`),
+        evalElement("p", `Loose accuracy · ${pct(stats.prompt_loose)} prompts · ${pct(stats.instruction_loose)} instructions`, "hint"),
+        evalElement("p", `${stats.scored}/${stats.planned} prompts scored`, "hint"));
+    } else {
+      card.append(evalElement("p", score, "eval-score"), evalElement("p", "Task score", "hint"));
+    }
+    if (settings.profile === "quick") {
+      const passed = tasks.filter((task) => task.status === "ok" && task.score === 1).length;
+      card.append(evalElement("p", `Got every check right on ${passed} of ${tasks.length} attempted tasks.`));
+    }
+    card.append(evalElement("p", `${speed} generation speed · ${wait} to first output after load`),
+      evalElement("p", `${result.attempted ?? tasks.length} attempted · ${summary.errors} runtime errors`, "hint"));
+    if (summary.others.length) {
+      card.append(evalElement("p", "Other loaded models may have affected the timing.", "hint"));
+    }
+    cards.append(card);
+    const report = evalElement("section");
+    report.setAttribute("aria-label", `Task details for ${result.model}`);
+    report.append(evalElement("h3", results.length > 1 ? result.model : "What passed and what missed"));
+    if (tasks.length < result.attempted) {
+      report.append(evalElement("p", "Showing 20 examples, with misses first. Download the report for every prompt.", "hint"));
+    }
+    for (const task of tasks) {
+      const row = evalElement("details", "", "eval-row");
+      const verdict = task.status === "error" ? "Runtime error" : task.score === 1 ? "Passed"
+        : task.score == null ? "Unscored" : task.score === 0 ? "Missed" : "Partial";
+      const label = task.id.replaceAll("-", " ") + (settings.reps > 1 ? ` · Run ${task.rep}` : "");
+      const title = evalElement("summary");
+      const badge = evalElement("span", verdict, "eval-verdict");
+      badge.dataset.verdict = verdict;
+      title.append(evalElement("span", label), badge);
+      row.append(title);
+      const missed = task.checks.find((check) => check.score != null && check.score < 1);
+      const checks = evalElement("ul", "", "eval-checks");
+      for (const check of task.checks) {
+        const score = check.score == null ? "Unscored" : check.score === 1 ? "Pass"
+          : check.score === 0 ? "Miss" : "Partial";
+        checks.append(evalElement("li", `${score} · ${check.name}${check.gate ? " (required)" : ""} · ${check.detail}`));
+      }
+      if (task.error) row.append(evalElement("p", task.error, "hint"));
+      if (checks.children.length) row.append(checks);
+      if (task.text) row.append(evalElement("blockquote", task.text, "eval-answer"));
+      report.append(row);
+      if (missed) report.append(evalElement("p", `${missed.name} · ${missed.detail}`, "hint eval-miss"));
+    }
+    attempts.append(report);
+  }
+  container.append(cards, attempts);
+}
+
+async function refreshEval() {
+  try {
+    const state = await request("/api/eval");
+    evalActive = state.status === "running";
+    const status = byId("eval-status");
+    const progress = byId("eval-progress");
+    progress.hidden = !evalActive;
+    if (evalActive && state.total) {
+      progress.max = state.total;
+      progress.value = state.done;
+    } else progress.removeAttribute("value");
+    status.textContent = {
+      idle: "Choose a model and run the quick check to start.",
+      running: state.current_model ? `${state.done} of ${state.total} attempts · ${state.current_model}` : "Preparing the evaluation.",
+      complete: "Evaluation complete.",
+      stopped: "Evaluation stopped. Completed tasks are shown below.",
+      failed: state.error || "The evaluation could not finish.",
+    }[state.status];
+    const stop = byId("eval-stop");
+    stop.hidden = !evalActive;
+    stop.disabled = state.stopping;
+    stop.textContent = state.stopping ? "Stopping after the current task…" : "Stop after current task";
+    const report = byId("eval-report");
+    report.hidden = !state.report;
+    if (state.report) {
+      report.href = report.dataset.reportPath = state.report;
+      report.dataset.reportName = "task-eval-report.md";
+    }
+    const nextResults = state.report || null;
+    if (evalResults !== nextResults) {
+      evalResults = nextResults;
+      showEvalResults(state.results, state);
+      testedQualityModels = (state.results || []).filter(({summary, attempted, tasks}) =>
+        (attempted ?? tasks.length) > summary.errors)
+        .map(({model: name, digest}) => ({name, digest}));
+      updateHandoff();
+    }
+    updateControls();
+  } catch (error) {
+    byId("eval-status").textContent = error.message;
+  }
+}
+
+function postModelTest(path, payload) {
+  return request(path, {method: "POST",
+    headers: {"Content-Type": "application/json", "X-LLM-Bench": "1"},
+    body: JSON.stringify(payload)});
+}
+
+byId("active-test-stop").addEventListener("click", async () => {
+  const errorLabel = byId("active-test-error");
+  errorLabel.textContent = "";
+  bannerStopPending = true;
+  updateControls();
+  try {
+    await postModelTest("/api/run/stop", {});
+    await refreshRun();
+    if (evalActive || qualityRunning) await refreshEval();
+  } catch (error) {
+    errorLabel.textContent = error.message;
+  } finally {
+    bannerStopPending = false;
+    updateControls();
+  }
+});
+
+for (const field of [evalModel, evalCompare, compatibleModel]) {
+  field.addEventListener("change", updateControls);
+}
+const evalProfile = byId("eval-profile");
+function explainEvalProfile() {
+  byId("eval-profile-help").textContent = evalProfiles[evalProfile.value];
+  if (evalProfile.value.startsWith("ifeval-")) byId("eval-reps").value = "1";
+  updateControls();
+}
+evalProfile.addEventListener("change", explainEvalProfile);
+explainEvalProfile();
+async function startQualityTest() {
+  const action = byId("eval-action");
+  action.textContent = "";
+  evalStarting = true;
+  updateControls();
+  try {
+    await postModelTest("/api/eval", {
+      models: [evalModel.value, evalCompare.value].filter(Boolean), profile: evalProfile.value,
+      reps: Number(byId("eval-reps").value), think: byId("eval-think").value,
+    });
+    evalActive = true;
+    await refreshEval();
+  } catch (error) {
+    action.textContent = error.message;
+  } finally {
+    evalStarting = false;
+    updateControls();
+  }
+}
+byId("eval-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!byId("eval-run").disabled) startQualityTest();
+});
+byId("run-tested-quality").addEventListener("click", () => {
+  evalModel.value = speedOutcome.model.name;
+  evalCompare.value = "";
+  evalProfile.value = "quick";
+  byId("eval-reps").value = "1";
+  byId("eval-think").value = "off";
+  explainEvalProfile();
+  window.location.hash = "#task-evals";
+  startQualityTest();
+});
+byId("eval-stop").addEventListener("click", async () => {
+  try {
+    await postModelTest("/api/run/stop", {});
+    await refreshEval();
+  } catch (error) {
+    byId("eval-action").textContent = error.message;
+  }
+});
+byId("eval-report").addEventListener("click", downloadReport);
+
+byId("machine-report").addEventListener("change", async (event) => {
+  const status = byId("machine-status");
+  const table = byId("machine-table");
+  const file = event.currentTarget.files[0];
+  table.hidden = true;
+  status.textContent = "";
+  if (!file) return;
+  try {
+    if (file.size > 16 * 1024 ** 2) throw new Error("Choose a report under 16 MB.");
+    const results = JSON.parse(await file.text());
+    const nonnegative = (value) => Number.isFinite(value) && value >= 0;
+    if (!Array.isArray(results) || !results.length || results.length > 1000 ||
+        !results.every((row) => row && typeof row.model_type === "string" &&
+          Number.isInteger(row.n_prompt) && nonnegative(row.n_prompt) &&
+          Number.isInteger(row.n_gen) && nonnegative(row.n_gen) && row.n_prompt + row.n_gen > 0 &&
+          nonnegative(row.avg_ts) && nonnegative(row.stddev_ts) &&
+          Array.isArray(row.samples_ts) && row.samples_ts.length && row.samples_ts.every(nonnegative))) {
+      throw new Error("Choose a native JSON report produced by llama-bench -o json.");
+    }
+    byId("machine-rows").replaceChildren(...results.map((row) => {
+      const tr = document.createElement("tr");
+      const workload = [row.n_prompt && `Prompt · ${row.n_prompt} tokens`,
+        row.n_gen && `Generation · ${row.n_gen} tokens`].filter(Boolean).join(" + ");
+      const depth = row.n_depth ? ` · Context depth ${row.n_depth}` : "";
+      const configuration = [row.backends, row.cpu_info, row.gpu_info,
+        Number.isInteger(row.n_threads) ? `${row.n_threads} threads` : "",
+        Number.isInteger(row.n_gpu_layers) ? `${row.n_gpu_layers} GPU layers requested` : "",
+        row.build_commit ? `llama.cpp ${row.build_commit}` : ""].filter(Boolean).join(" · ");
+      const config = evalElement("td", row.model_type);
+      config.append(evalElement("p", configuration, "hint"));
+      tr.append(evalElement("td", workload + depth), config, evalElement("td", format.format(row.avg_ts)),
+        evalElement("td", format.format(row.stddev_ts)), evalElement("td", String(row.samples_ts.length)));
+      return tr;
+    }));
+    table.hidden = false;
+    status.textContent = `Imported ${results.length} native benchmark measurements.`;
+  } catch (error) {
+    status.textContent = error instanceof SyntaxError ? "This file does not contain valid JSON." : error.message;
+  }
+});
+
+compatibleProvider.addEventListener("change", () => {
+  compatibleModel.replaceChildren();
+  compatibleModel.hidden = byId("compatible-model-label").hidden = byId("compatible-run").hidden = true;
+  byId("compatible-status").textContent = "";
+  byId("compatible-answer").hidden = true;
+  updateControls();
+});
+byId("compatible-refresh").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  const status = byId("compatible-status");
+  button.disabled = true;
+  compatibleProvider.disabled = true;
+  status.textContent = "Looking for local models.";
+  try {
+    const path = compatibleProvider.value === "compatible" ? "" : `/${compatibleProvider.value}`;
+    const {models, port} = await request(`/api/compatible/models${path}`);
+    compatibleModel.replaceChildren(new Option("Choose a model", ""), ...models.map((name) => new Option(name, name)));
+    if (models.length === 1) compatibleModel.value = models[0];
+    status.textContent = models.length ? `Connected on port ${port}.` : "Load a language model in your server first.";
+  } catch (error) {
+    compatibleModel.replaceChildren();
+    status.textContent = error.message;
+  } finally {
+    compatibleModel.hidden = byId("compatible-model-label").hidden = byId("compatible-run").hidden
+      = compatibleModel.options.length < 2;
+    button.disabled = false;
+    updateControls();
+  }
+});
+byId("compatible-run").addEventListener("click", async () => {
+  const name = compatibleModel.value;
+  const status = byId("compatible-status");
+  const answer = byId("compatible-answer");
+  compatibleStarting = true;
+  status.textContent = "Waiting for an answer.";
+  answer.hidden = true;
+  updateControls();
+  try {
+    const result = await postModelTest("/api/compatible/run", {model: name, provider: compatibleProvider.value});
+    status.textContent = `${format.format(result.first_text_s)} s to first text · ${format.format(result.elapsed_s)} s total`;
+    answer.textContent = result.answer;
+    answer.hidden = false;
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    compatibleStarting = false;
+    await refreshRun();
+    updateControls();
+  }
+});
+
 async function poll() {
   await refreshRun();
+  if (evalActive || auxiliaryBusy && window.location.hash === "#task-evals") await refreshEval();
   if (!ollamaOnline && !document.hidden && !running && !downloading
       && !byId("check-ollama").disabled) refreshModels(null, true);
-  setTimeout(poll, running || downloading ? 650 : 2500);
+  setTimeout(poll, running || downloading || evalActive ? 650 : 2500);
 }
 
 showView();

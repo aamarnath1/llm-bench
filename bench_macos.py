@@ -24,7 +24,7 @@ def launch(server: BenchServer, url: str) -> None:
         if result.returncode:
             messagebox.showinfo("Open LLM Bench", f"Open {entry} in your browser.", parent=root)
 
-    ttk.Label(panel, text="The dashboard runs on this Mac.").grid(sticky="w")
+    ttk.Label(panel, text="Tests continue if you close the browser tab.\nUse Open Dashboard to return to this session.").grid(sticky="w")
     address = ttk.Entry(panel, width=32)
     address.insert(0, url)
     address.configure(state="readonly")

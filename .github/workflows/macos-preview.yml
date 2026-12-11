@@ -20,7 +20,7 @@ jobs:
       - name: Build Apple Silicon app
         run: |
           python -c 'import tkinter'
-          python -m pip install pyinstaller==6.22.3
+          python -m pip install pyinstaller==6.22.3 -r requirements-ifeval.txt
           bash build-macos.sh
       - name: Verify the packaged launcher and dashboard
         run: |
@@ -83,7 +83,7 @@ jobs:
           grep -q '<fieldset class="test-picker"' "$RUNNER_TEMP/dashboard.html"
           grep -q '<section class="method trial-detail" id="trial-detail"' "$RUNNER_TEMP/dashboard.html"
           grep -q 'id="result-takeaway"' "$RUNNER_TEMP/dashboard.html"
-          grep -q 'id="aider-handoff"' "$RUNNER_TEMP/dashboard.html"
+          grep -q 'id="open-handoff"' "$RUNNER_TEMP/dashboard.html"
           grep -q 'id="lm-studio"' "$RUNNER_TEMP/dashboard.html"
           grep -q 'data-link-view="history"' "$RUNNER_TEMP/dashboard.html"
           status="$(curl -sS -o "$RUNNER_TEMP/unauthenticated.json" -w '%{http_code}' http://127.0.0.1:18824/api/presets)"
