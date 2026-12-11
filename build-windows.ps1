@@ -1,6 +1,7 @@
 param(
     [string] $OutputDirectory = (Join-Path $PSScriptRoot 'dist'),
-    [string] $PythonExecutable
+    [string] $PythonExecutable,
+    [switch] $LocalPreview
 )
 
 $ErrorActionPreference = 'Stop'
@@ -9,15 +10,16 @@ if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
 }
 $pythonVersion = '3.14.10'
 if (-not $PythonExecutable) {
-    $PythonExecutable = uv python find $pythonVersion
+    $PythonExecutable = if ($LocalPreview) { uv python find } else { uv python find $pythonVersion }
     if ($LASTEXITCODE -ne 0) { throw "Install Python $pythonVersion or pass -PythonExecutable." }
 }
 $runtime = & $PythonExecutable -c 'import platform; print(platform.python_version())'
-if ($LASTEXITCODE -ne 0 -or $runtime -ne $pythonVersion) {
+if ($LASTEXITCODE -ne 0 -or (-not $LocalPreview -and $runtime -ne $pythonVersion)) {
     throw "The release requires Python $pythonVersion."
 }
 
-$archive = Join-Path $OutputDirectory 'llm-bench-windows-x64.zip'
+$archiveName = if ($LocalPreview) { 'llm-bench-windows-x64-preview.zip' } else { 'llm-bench-windows-x64.zip' }
+$archive = Join-Path $OutputDirectory $archiveName
 if (Test-Path -LiteralPath $archive) {
     throw "Archive already exists. Choose a different output directory: $archive"
 }
@@ -28,9 +30,16 @@ New-Item -ItemType Directory -Path $scratch | Out-Null
 try {
     $dist = Join-Path $scratch 'dist'
     uv run --isolated --no-project --python $PythonExecutable --with 'pyinstaller==6.22.3' `
+        --with-requirements (Join-Path $PSScriptRoot 'requirements-ifeval.txt') `
         pyinstaller --name 'LLM Bench' --onedir --console `
         --distpath $dist --workpath (Join-Path $scratch 'work') --specpath $scratch `
         --add-data "$(Join-Path $PSScriptRoot 'web'):web" `
+        --add-data "$(Join-Path $PSScriptRoot 'tasks/synthetic'):tasks/synthetic" `
+        --add-data "$(Join-Path $PSScriptRoot 'instruction_following_eval/data'):instruction_following_eval/data" `
+        --add-data "$(Join-Path $PSScriptRoot 'instruction_following_eval/LICENSE'):instruction_following_eval" `
+        --add-data "$(Join-Path $PSScriptRoot 'instruction_following_eval/PROVENANCE.md'):instruction_following_eval" `
+        --collect-data langdetect --copy-metadata langdetect --copy-metadata absl-py `
+        --copy-metadata immutabledict --recursive-copy-metadata nltk `
         (Join-Path $PSScriptRoot 'bench_web.py')
     if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed.' }
 

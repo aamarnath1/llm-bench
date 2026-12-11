@@ -14,6 +14,7 @@ import shutil
 import sys
 from tempfile import mkstemp
 from threading import Event, Lock, Thread
+from types import SimpleNamespace
 from uuid import uuid4
 import webbrowser
 
@@ -21,16 +22,28 @@ from bench_catalog import (
     MODEL_MINIMUM_OLLAMA_VERSIONS, MODELS, STARTER, catalog_matches, model_guide,
 )
 from bench_lm_studio import models as lm_studio_models
+from bench_ifeval import load_ifeval
+import bench_compatible
 from bench_presets import LABELS, PRESETS, SHORT
 from bench_report import count, prompt_cache_evidence, render, summarize
 from llm_bench import (
     BenchError, benchmark, installed_models, local_job, metadata, ollama_request, read_object,
     replay_result,
 )
+from task_eval import Ollama, load_runs, render as render_eval, run_model, save, slug, summarize_run
+from task_pack import PackError, load_pack
 
 
 LOG = logging.getLogger(__name__)
 ASSETS = Path(__file__).with_name("web")
+TASK_PACK = Path(__file__).with_name("tasks") / "synthetic"
+EVAL_PROFILES = {
+    "quick": (None, {"failing-disk", "kernel-cleanup", "receipt-done", "device-lookup", "log-instruction"}),
+    "standard": ({"alert", "tools", "hub", "injection"}, None),
+    "full": (None, None),
+}
+IFEVAL_PROFILES = {"ifeval-pilot": "pilot", "ifeval-full": "full"}
+COMPATIBLE_PORTS = {"jan": 1337, "vllm": 8000}
 STATIC = {
     "/": ("index.html", "text/html"),
     "/app.js": ("app.js", "text/javascript"),
@@ -80,16 +93,20 @@ def supports_model_downloads(
 class BenchServer(ThreadingHTTPServer):
     """Track one browser-started job and serve its checkpointed observations."""
 
-    def __init__(self, port: int, ollama_port: int, output: Path) -> None:
+    def __init__(self, port: int, ollama_port: int, output: Path, compatible_port: int = 8080) -> None:
         """Bind to loopback and find the most recent saved report."""
         self.ollama_port = ollama_port
+        self.compatible_port = compatible_port
         self.output = output
+        self.eval_output = output.parent / "tasks"
         self.lock = Lock()
         self.latest, self.checkpoint = self.restore()
         self.running = False
         self.stop = Event()
         self.error = None
         self.pull = {"status": "idle"}
+        self.eval_state = self.restore_eval()
+        self.compatible_running = False
         self.auth_lock = Lock()
         self.credential = token_urlsafe(32)
         self.bootstraps: dict[str, Path] = {}
@@ -193,7 +210,7 @@ class BenchServer(ThreadingHTTPServer):
     def start(self, name: str, preset_id: str = SHORT) -> bool:
         """Start a job unless this server already owns an active run."""
         with self.lock:
-            if self.running or self.pull["status"] == "running":
+            if self.busy():
                 return False
             self.latest = uuid4().hex
             self.checkpoint = None
@@ -206,7 +223,7 @@ class BenchServer(ThreadingHTTPServer):
     def request_stop(self) -> bool:
         """Stop the active benchmark at its next trial boundary."""
         with self.lock:
-            if not self.running:
+            if not self.running and self.eval_state["status"] != "running":
                 return False
             self.stop.set()
         return True
@@ -214,11 +231,113 @@ class BenchServer(ThreadingHTTPServer):
     def start_pull(self, name: str) -> bool:
         """Download a catalog model in the same job slot as benchmarks."""
         with self.lock:
-            if self.running or self.pull["status"] == "running":
+            if self.busy():
                 return False
             self.pull = {"status": "running", "model": name}
             Thread(target=self.download, args=(name,), daemon=True).start()
         return True
+
+    def busy(self) -> bool:
+        return (self.running or self.pull["status"] == "running"
+                or self.eval_state["status"] == "running" or self.compatible_running)
+
+    def restore_eval(self) -> dict:
+        try:
+            reports = sorted(self.eval_output.glob("*/dashboard.json"),
+                             key=lambda path: path.stat().st_mtime, reverse=True)
+            for report in reports:
+                try:
+                    if RUN_ID.fullmatch(report.parent.name):
+                        return read_object(report.read_bytes())
+                except (OSError, BenchError):
+                    continue
+        except OSError:
+            pass
+        return {"status": "idle"}
+
+    def start_eval(self, names: list[str], profile: str, reps: int, think: str) -> bool:
+        with self.lock:
+            if self.busy():
+                return False
+            self.stop.clear()
+            self.eval_state = {"status": "running", "done": 0, "total": None,
+                               "profile": profile, "reps": reps, "think": think}
+            Thread(target=self.eval_work, args=(names, profile, reps, think), daemon=True).start()
+        return True
+
+    def eval_work(self, names: list[str], profile: str, reps: int, think: str) -> None:
+        identifier = uuid4().hex
+        folder = self.eval_output / identifier
+        paths = []
+        outcome = {"status": "failed"}
+
+        def progress(row):
+            with self.lock:
+                self.eval_state["done"] += 1
+                self.eval_state["last_task"] = row["id"]
+
+        try:
+            if profile in IFEVAL_PROFILES:
+                pack = load_ifeval(IFEVAL_PROFILES[profile], self.eval_output / ".ifeval-tokenizer")
+            else:
+                pack = load_pack(TASK_PACK, *EVAL_PROFILES[profile])
+            with self.lock:
+                self.eval_state["total"] = len(names) * len(pack["tasks"]) * reps
+            args = SimpleNamespace(reps=reps, think=think, keep_loaded=False)
+            client = Ollama(f"http://127.0.0.1:{self.ollama_port}", 600)
+            with local_job(0, "LLM Bench hardware"), local_job(self.ollama_port):
+                installed = {model["name"] for model in installed_models(self.ollama_port)}
+                if not set(names) <= installed:
+                    raise BenchError("Select models from your installed Ollama models.")
+                folder.mkdir(parents=True)
+                for name in names:
+                    if self.stop.is_set():
+                        break
+                    with self.lock:
+                        self.eval_state["current_model"] = name
+                    paths.append(run_model(client, pack, name, folder, args,
+                                           on_task=progress, stop=self.stop))
+            completed = self.eval_state["done"] == self.eval_state["total"]
+            outcome["status"] = "complete" if completed else "stopped"
+        except (BenchError, OSError, PackError, ValueError) as exc:
+            outcome["error"] = str(exc)
+        except Exception:
+            LOG.exception("Task evaluation failed")
+            outcome["error"] = "The evaluation stopped. See the launcher log for details."
+        finally:
+            try:
+                if paths:
+                    runs = load_runs(paths)
+                    (folder / "report.md").write_text(render_eval(runs), encoding="utf-8")
+                    outcome["report"] = f"/eval-reports/{identifier}/report.md"
+                    outcome["pack"] = runs[0]["pack"]
+                    outcome["results"] = [
+                        {"model": run["model"]["name"], "digest": run["model"].get("digest"),
+                         "summary": summarize_run(run),
+                         "attempted": len(run["results"]),
+                         "tasks": sorted(run["results"], key=lambda row: row["score"] == 1)[:20]
+                         if run["pack"].get("benchmark") == "ifeval" else run["results"]}
+                        for run in runs
+                    ]
+                    save(folder / "dashboard.json", {**self.eval_state, **outcome})
+            except Exception:
+                LOG.exception("Could not save task evaluation results")
+                outcome.update(status="failed", error="Could not save the evaluation results.")
+            finally:
+                with self.lock:
+                    self.eval_state.update(outcome)
+
+    def compatible_test(self, name: str, port: int) -> dict | None:
+        with self.lock:
+            if self.busy():
+                return None
+            self.compatible_running = True
+        try:
+            with local_job(0, "LLM Bench hardware"), local_job(port, "OpenAI-compatible"):
+                return bench_compatible.quick_text(port, name)
+        finally:
+            with self.lock:
+                self.compatible_running = False
 
     def download(self, name: str) -> None:
         """Stream Ollama layer progress until the installed model is verified."""
@@ -285,6 +404,9 @@ class BenchServer(ThreadingHTTPServer):
             payload = self.checkpoint
             pull = self.pull
             stopping = running and self.stop.is_set()
+            quality_running = self.eval_state["status"] == "running"
+            quality_stopping = quality_running and self.stop.is_set()
+            auxiliary = quality_running or self.compatible_running
         files = []
         if identifier and payload and not running:
             folder = self.output / identifier
@@ -292,7 +414,9 @@ class BenchServer(ThreadingHTTPServer):
                 files = list(REPORTS)
         return {"running": running, "stopping": stopping,
                 "result": json.loads(payload) if payload else None,
-                "error": error, "exports": files, "pull": pull, "ollama_port": self.ollama_port}
+                "error": error, "exports": files, "pull": pull, "ollama_port": self.ollama_port,
+                "auxiliary": auxiliary, "quality_running": quality_running,
+                "quality_stopping": quality_stopping}
 
 
 class BenchHandler(BaseHTTPRequestHandler):
@@ -302,7 +426,7 @@ class BenchHandler(BaseHTTPRequestHandler):
 
     def log_message(self, format: str, *args: object) -> None:
         """Keep progress requests and bootstrap capabilities out of the launcher log."""
-        if (self.path != "/api/run" or self.command != "GET") \
+        if (self.path not in ("/api/run", "/api/eval") or self.command != "GET") \
                 and not self.path.startswith("/bootstrap/"):
             super().log_message(format, *args)
 
@@ -410,6 +534,24 @@ class BenchHandler(BaseHTTPRequestHandler):
                 self.respond_json(200, {"models": sorted(lm_studio_models())})
             except BenchError as exc:
                 self.respond_json(503, {"error": str(exc)})
+        elif match := re.fullmatch(r"/api/compatible/models(?:/(jan|vllm))?", self.path):
+            try:
+                port = COMPATIBLE_PORTS.get(match[1], self.server.compatible_port)
+                self.respond_json(200, {"models": bench_compatible.models(port), "port": port})
+            except BenchError as exc:
+                self.respond_json(503, {"error": str(exc)})
+        elif self.path == "/api/eval":
+            with self.server.lock:
+                state = {**self.server.eval_state, "stopping": self.server.stop.is_set()}
+            self.respond_json(200, state)
+        elif match := re.fullmatch(r"/eval-reports/([a-f0-9]{32})/report\.md", self.path):
+            folder = self.server.eval_output / match[1]
+            try:
+                body = (folder / "report.md").read_bytes()
+            except OSError:
+                self.respond_json(404, {"error": "Evaluation report not found."})
+            else:
+                self.respond(200, body, "text/markdown", "task-eval-report.md")
         elif self.path == "/api/history":
             self.respond_json(200, {"runs": self.server.history()})
         elif self.path == "/api/guide":
@@ -452,24 +594,43 @@ class BenchHandler(BaseHTTPRequestHandler):
             else:
                 self.respond_json(409, {"error": "The benchmark has already finished."})
             return
-        if self.path not in ("/api/run", "/api/pull"):
+        if self.path not in ("/api/run", "/api/pull", "/api/eval", "/api/compatible/run"):
             self.respond_json(404, {"error": "Resource not found"})
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
             preset_id = SHORT
+            compatible_port = self.server.compatible_port
             if length == 0 and self.path == "/api/pull":
                 name = STARTER
             elif 1 <= length <= 2048 and self.headers.get_content_type() == "application/json":
                 payload = json.loads(self.rfile.read(length))
+                if self.path == "/api/eval":
+                    self.start_eval_request(payload)
+                    return
                 name = payload["model"]
                 preset_id = payload.get("preset", SHORT)
+                if self.path == "/api/compatible/run":
+                    provider = payload.get("provider", "compatible")
+                    if provider != "compatible":
+                        compatible_port = COMPATIBLE_PORTS[provider]
             else:
                 raise ValueError
             if not isinstance(name, str) or not name.strip():
                 raise ValueError
         except (ValueError, KeyError, TypeError):
             self.respond_json(400, {"error": "Choose an installed model."})
+            return
+        if self.path == "/api/compatible/run":
+            try:
+                result = self.server.compatible_test(name, compatible_port)
+            except (BenchError, OSError) as exc:
+                self.respond_json(503, {"error": str(exc)})
+            else:
+                if result is None:
+                    self.respond_json(409, {"error": "Wait for the current download or test."})
+                else:
+                    self.respond_json(200, result)
             return
         if self.path == "/api/pull":
             if name not in MODELS:
@@ -486,6 +647,45 @@ class BenchHandler(BaseHTTPRequestHandler):
         else:
             self.respond_json(409, {"error": "Wait for the current download or benchmark."})
 
+    def start_eval_request(self, payload: dict) -> None:
+        if not isinstance(payload, dict):
+            self.respond_json(400, {"error": "Choose a supported task evaluation."})
+            return
+        models = payload.get("models")
+        profile = payload.get("profile", "quick")
+        reps = payload.get("reps", 1)
+        think = payload.get("think", "off")
+        valid = (isinstance(models, list) and 1 <= len(models) <= 2
+                 and all(isinstance(name, str) and name.strip() for name in models)
+                 and len({slug(name) for name in models}) == len(models)
+                 and isinstance(profile, str) and (profile in EVAL_PROFILES or profile in IFEVAL_PROFILES)
+                 and type(reps) is int and reps in (1, 3)
+                 and (profile not in IFEVAL_PROFILES or reps == 1)
+                 and think in ("off", "on", "default"))
+        if not valid:
+            self.respond_json(400, {"error": "Choose distinct models and supported evaluation settings."})
+        elif self.server.start_eval(models, profile, reps, think):
+            self.respond_json(202, {"running": True})
+        else:
+            self.respond_json(409, {"error": "Wait for the current download or test."})
+
+
+def reopen_from_console(server: BenchServer, url: str) -> None:
+    """Issue a fresh one-time dashboard login whenever Enter is pressed."""
+    LOG.info("Press Enter here to reopen the running dashboard. Keep this window open during a test.")
+    while True:
+        try:
+            input()
+        except (EOFError, OSError):
+            return
+        try:
+            entry = server.browser_entry(url)
+        except OSError:
+            LOG.exception("Could not reopen the dashboard")
+        else:
+            LOG.info("Open %s", entry)
+            webbrowser.open(entry)
+
 
 def main(launcher: Callable[[BenchServer, str], None] | None = None) -> int:
     """Launch the local browser dashboard."""
@@ -500,6 +700,8 @@ def main(launcher: Callable[[BenchServer, str], None] | None = None) -> int:
         output = app_data / "LLM Bench" / output
     parser.add_argument("--port", type=int, default=0 if bundled else 8765, help="Dashboard port")
     parser.add_argument("--ollama-port", type=int, default=11434, help="Local Ollama port")
+    parser.add_argument("--compatible-port", type=int, default=8080,
+                        help="Local OpenAI-compatible server port")
     parser.add_argument("--out", type=Path, default=output)
     parser.add_argument("--no-browser", action="store_true", help="Skip automatic browser launch")
     parser.add_argument("--replay", type=Path, help="Verify a JSON report and output its Markdown")
@@ -512,7 +714,7 @@ def main(launcher: Callable[[BenchServer, str], None] | None = None) -> int:
             LOG.error("%s", exc)
             return 1
         return 0
-    with BenchServer(args.port, args.ollama_port, args.out) as server:
+    with BenchServer(args.port, args.ollama_port, args.out, args.compatible_port) as server:
         url = f"http://127.0.0.1:{server.server_port}"
         LOG.info("Reports: %s", args.out.resolve())
         if launcher is not None and not args.no_browser:
@@ -522,6 +724,8 @@ def main(launcher: Callable[[BenchServer, str], None] | None = None) -> int:
         LOG.info("Open %s", entry)
         if bundled and not args.no_browser:
             Thread(target=webbrowser.open, args=(entry,), daemon=True).start()
+        if not args.no_browser and sys.stdin is not None and sys.stdin.isatty():
+            Thread(target=reopen_from_console, args=(server, url), daemon=True).start()
         try:
             server.serve_forever()
         except KeyboardInterrupt:

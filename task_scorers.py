@@ -124,7 +124,7 @@ def score_json(check: dict, output: dict):
 def score_label(check: dict, value, output: dict):
     """A label (such as severity) equals the expected value, or one of a list."""
     allowed = [norm(item) for item in as_list(check["expected"])]
-    return (1.0, "match") if norm(value) in allowed else (0.0, f"got {value!r}")
+    return (1.0, "match") if norm(value) in allowed else (0.0, f"got {value!r}, expected {check['expected']!r}")
 
 
 @need_field

@@ -11,22 +11,78 @@
   <header class="topbar">
     <div class="shell topbar-inner">
       <div class="wordmark"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>LLM Bench</div>
-      <span class="connection" id="connection" data-state="checking"><i aria-hidden="true"></i><span>Checking Ollama</span></span>
+      <div class="topbar-actions">
+        <span class="connection" id="connection" data-state="checking"><i aria-hidden="true"></i><span>Checking Ollama</span></span>
+        <button type="button" class="header-help" id="open-start-guide">How to start</button>
+      </div>
     </div>
   </header>
   <main class="shell">
     <nav class="section-nav" aria-label="LLM Bench">
-      <a href="#start" data-link-view="benchmark" aria-current="page">Benchmark</a>
+      <a href="#start" data-link-view="home" aria-current="page">Overview</a>
+      <a href="#speed-test" data-link-view="benchmark">Speed test</a>
+      <a href="#task-evals" data-link-view="eval">Model quality</a>
       <a href="#model-guide" data-link-view="models">Models</a>
       <a href="#history-title" data-link-view="history">History</a>
     </nav>
-    <div data-view="benchmark">
-    <section class="intro" id="start" aria-labelledby="welcome-title">
-      <h1 id="welcome-title">Try AI on this computer</h1>
-      <p>See how long a local model takes to answer, read what it wrote, and decide what you’d try with it.</p>
+    <dialog id="start-guide" aria-labelledby="start-guide-title">
+      <form method="dialog"><button class="quiet" aria-label="Close setup guide">Close</button></form>
+      <h2 id="start-guide-title">Your first local AI test</h2>
+      <ol>
+        <li><strong>Start a model server.</strong> <a href="#setup-title">Ollama</a> is the guided setup. Already use <a href="#lm-studio">LM Studio</a> or <a href="#compatible">llama.cpp</a>? Start its local server and connect there.</li>
+        <li><strong>Pick a model.</strong> Use one you already have or <a href="#model-guide">browse by model family and memory fit</a>.</li>
+        <li><strong>Pick what to measure.</strong> Open <a href="#speed-test">Speed test</a> for Quick Text, or <a href="#task-evals">Model quality</a> to check how an Ollama model follows instructions and uses tools.</li>
+      </ol>
+    </dialog>
+    <aside id="active-test" class="active-test" aria-label="Active local job" hidden>
+      <strong id="active-test-message" role="status"></strong>
+      <p>Closing this tab leaves the job running. To return, use Open Dashboard in the launcher or press Enter in the LLM Bench console.</p>
+      <div class="active-test-actions">
+        <a id="active-test-link" class="secondary" href="#speed-test">View running test</a>
+        <button type="button" id="active-test-stop" class="secondary" hidden>Stop test</button>
+      </div>
+      <p id="active-test-error" role="status" class="hint"></p>
+    </aside>
+    <section class="overview" id="start" data-view="home" aria-labelledby="welcome-title">
+      <div class="overview-hero">
+        <div class="overview-intro">
+          <h1 id="welcome-title">Try local AI on this computer</h1>
+          <p>LLM Bench is a desktop app for testing AI models on your own hardware. See how fast a model replies, what it gets right, and whether it uses your graphics card (GPU).</p>
+          <p>An app like Ollama or LM Studio runs the model. Choose a model downloaded to this computer for a fully local test.</p>
+        </div>
+      <section id="first-run" class="first-run" aria-labelledby="first-run-title">
+        <h2 id="first-run-title">Run your first check</h2>
+        <p id="first-run-message" role="status">Looking for Ollama on this computer.</p>
+        <label for="first-run-model" id="first-run-label" hidden>Model to try</label>
+        <select id="first-run-model" hidden></select>
+        <div class="first-run-actions">
+          <a id="first-run-install" class="secondary" href="https://ollama.com/download" target="_blank" rel="noopener" hidden>Get Ollama</a>
+          <button type="button" id="first-run-refresh" class="secondary" hidden>Check connection</button>
+          <button type="button" id="first-run-download" class="secondary" hidden>Download starter model</button>
+          <button type="button" id="first-run-button" class="primary" hidden>Run my first test</button>
+          <button type="button" id="first-run-copy" class="quiet" hidden>Copy setup prompt for my agent</button>
+        </div>
+        <textarea id="first-run-prompt" class="continue-config" aria-label="Agent setup prompt" rows="4" readonly hidden></textarea>
+        <p id="first-run-note" class="hint" role="status"></p>
+      </section>
+      </div>
+      <section class="overview-destinations" aria-labelledby="destinations-title">
+        <h2 id="destinations-title">What would you like to do?</h2>
+        <div class="start-cards">
+          <a href="#speed-test"><strong>Speed test</strong><span>Time a reply. See how long you wait for the first words and how fast the model writes.</span><span class="card-arrow" aria-hidden="true">&rarr;</span></a>
+          <a href="#task-evals"><strong>Model quality</strong><span>Run five sample tasks or a full benchmark. See which instructions and tool calls the model gets right.</span><span class="card-arrow" aria-hidden="true">&rarr;</span></a>
+          <a href="#model-guide"><strong>Models</strong><span>Find a model for what you want to do and check its estimated memory fit on this computer.</span><span class="card-arrow" aria-hidden="true">&rarr;</span></a>
+          <a href="#history-title"><strong>History</strong><span>Reopen saved speed tests, compare two runs, and download your results.</span><span class="card-arrow" aria-hidden="true">&rarr;</span></a>
+        </div>
+      </section>
+    </section>
+    <div data-view="benchmark" hidden>
+    <section class="intro" id="speed-test">
+      <h1 id="speed-title" tabindex="-1">Speed test</h1>
+      <p>Measure how long this computer takes to start and finish a response.</p>
     </section>
     <fieldset class="test-picker" aria-describedby="preset-description">
-      <legend>Choose an Ollama test</legend>
+      <legend>Choose a speed test for Ollama</legend>
       <div id="preset" class="test-choices"></div>
       <p id="preset-description" class="hint" aria-live="polite">Loading test options…</p>
     </fieldset>
@@ -77,6 +133,22 @@
           <button type="button" class="primary" id="lm-run" hidden>Run LM Studio quick test</button>
           <p class="hint"><a href="https://lmstudio.ai/docs/developer/rest/quickstart" rel="noreferrer">LM Studio setup guide</a></p>
         </details>
+        <details class="method" id="compatible">
+          <summary>Test with llama.cpp, Jan, or vLLM</summary>
+          <p class="hint">Start an OpenAI-compatible server on this computer. This speed test uses loopback servers without API authentication.</p>
+          <label for="compatible-provider">Local server</label>
+          <select id="compatible-provider">
+            <option value="compatible">llama.cpp or custom (port 8080 by default)</option>
+            <option value="jan">Jan (port 1337)</option>
+            <option value="vllm">vLLM (port 8000)</option>
+          </select>
+          <button type="button" class="secondary" id="compatible-refresh">Find local models</button>
+          <label for="compatible-model" id="compatible-model-label" hidden>Model to test</label>
+          <select id="compatible-model" hidden></select>
+          <button type="button" class="primary" id="compatible-run" disabled hidden>Run quick text</button>
+          <p id="compatible-status" class="hint" role="status"></p>
+          <blockquote class="eval-answer" id="compatible-answer" hidden></blockquote>
+        </details>
         <button type="button" class="secondary stop" id="stop" hidden>Stop after current trial</button>
         <p id="action-status" class="hint action-status" role="status"></p>
       </section>
@@ -88,6 +160,10 @@
             <a class="secondary" id="json" aria-label="Download JSON" hidden><span aria-hidden="true">↓</span> JSON</a>
           </div>
         </div>
+        <div id="answer-recovery" class="result-actions" hidden>
+          <p>Try the same model with more room to answer.</p>
+          <button type="button" id="retry-answer" class="secondary">Retry with more time</button>
+        </div>
         <progress id="progress" aria-label="Measured trials attempted" max="5" hidden></progress>
         <div id="details" hidden>
           <div class="model-summary">
@@ -96,32 +172,18 @@
             <p id="answer-count" class="answer-count"></p>
           </div>
           <p id="result-summary" class="result-summary" hidden></p>
+          <div id="next-quality" class="result-actions" hidden>
+            <div><strong>Check what it gets right</strong><p class="hint">Run five built-in tasks with this model. See which checks it passes and misses.</p></div>
+            <button type="button" id="run-tested-quality" class="secondary">Run five quality checks</button>
+          </div>
+          <p class="hint notes">A token is a piece of a word or punctuation. Model load is the time spent getting the model ready. <a href="#task-evals">Check answer quality</a> in Model quality.</p>
+          <dl id="metrics" class="metrics" aria-label="Median per measured trial"></dl>
           <section id="result-takeaway" class="takeaway" aria-labelledby="takeaway-title" hidden>
             <h3 id="takeaway-title">What to try with this model</h3>
             <p id="takeaway-task"></p>
             <p id="takeaway-prompt"></p>
             <p id="takeaway-limit" class="hint"></p>
           </section>
-          <details class="method" id="aider-handoff" hidden>
-            <summary>Use this model in Aider (terminal)</summary>
-            <p class="hint">Save this setup as <code>llm-bench-aider.yml</code> in a scratch folder. Open a terminal there and run <code>aider --config llm-bench-aider.yml</code>. Ask mode lets you discuss code without editing it. Aider can request a different context size than the test used.</p>
-            <label for="aider-config">Aider setup (YAML)</label>
-            <textarea id="aider-config" class="continue-config" rows="4" readonly spellcheck="false"></textarea>
-            <a href="https://aider.chat/docs/llms/ollama.html" rel="noreferrer">Aider setup guide</a>
-          </details>
-          <details class="method" id="continue-handoff" hidden>
-            <summary>Use this model in VS Code</summary>
-            <p id="continue-status" class="hint" role="status"></p>
-            <div id="continue-setup" hidden>
-              <p class="hint">Open Continue’s <strong>Local Config</strong> in VS Code. For a new config, copy the full setup. To keep an existing config, copy the model entry and add it to the <code>models</code> list. Select the model and try it in Chat mode.</p>
-              <label for="continue-config">Continue setup (YAML)</label>
-              <textarea id="continue-config" class="continue-config" rows="11" readonly spellcheck="false"></textarea>
-              <button type="button" class="secondary" id="copy-continue">Copy setup</button>
-              <button type="button" class="secondary" id="copy-model-entry">Copy model entry</button>
-              <a href="https://docs.continue.dev/guides/ollama-guide" rel="noreferrer">Continue setup guide</a>
-              <p id="continue-copy-status" class="hint" role="status"></p>
-            </div>
-          </details>
           <figure id="answer-timeline" class="answer-timeline" hidden>
             <div class="answer-track" aria-hidden="true"><span id="answer-wait"></span></div>
             <figcaption id="answer-timing-text" class="hint"></figcaption>
@@ -136,7 +198,6 @@
             <p id="startup-detail" class="hint"></p>
           </section>
           <h3 id="warm-heading" class="warm-heading" hidden>Warm trials</h3>
-          <dl id="metrics" class="metrics" aria-label="Median per measured trial"></dl>
           <p id="notes" class="hint notes" hidden></p>
           <section class="method trial-detail" id="trial-detail" aria-labelledby="trial-title" hidden>
             <h3 id="trial-title">Trial timings and test settings</h3>
@@ -164,7 +225,85 @@
         </div>
       </section>
     </div>
+    <section class="method machine-bench" aria-labelledby="machine-title">
+      <h2 id="machine-title">Machine benchmark</h2>
+      <p>Import an official llama-bench JSON report to see prompt processing and generation throughput on specific hardware. The file is read in this browser.</p>
+      <label for="machine-report">llama-bench JSON report</label>
+      <input type="file" id="machine-report" accept=".json,application/json">
+      <p class="hint" id="machine-status" role="status"></p>
+      <div class="table-scroll" id="machine-table" hidden>
+        <table>
+          <thead><tr><th scope="col">Workload</th><th scope="col">Model and hardware</th><th scope="col">Mean tokens/s</th><th scope="col">Std. deviation</th><th scope="col">Samples</th></tr></thead>
+          <tbody id="machine-rows"></tbody>
+        </table>
+      </div>
+      <details class="method">
+        <summary>How to run llama-bench</summary>
+        <p>Run this with the llama.cpp benchmark executable and your GGUF model. This example fixes the CPU test at six threads, with five measured runs and the upstream warm-up.</p>
+        <pre><code>llama-bench -m model.gguf -p 512 -n 128 -r 5 -t 6 -ngl 0 -o json &gt; machine.json</code></pre>
+        <p>Use the same model file, llama.cpp build and test settings for each comparison. For GPU testing, select a GPU-enabled llama.cpp build and set the number of layers to offload. <a href="https://github.com/ggml-org/llama.cpp/tree/master/tools/llama-bench" rel="noreferrer">Upstream instructions</a></p>
+      </details>
+    </section>
     </div>
+    <section id="task-evals" data-view="eval" aria-labelledby="eval-title" hidden>
+      <div class="intro">
+        <h1 id="eval-title" tabindex="-1">Model quality</h1>
+        <p>Run the same tasks on your installed Ollama models. See what they got right, which checks they missed, and how fast they answered.</p>
+      </div>
+      <div class="workspace">
+        <section class="setup" aria-labelledby="eval-setup-title">
+          <h2 id="eval-setup-title">Set up your evaluation</h2>
+          <form id="eval-form">
+            <label for="eval-model">Ollama model</label>
+            <select id="eval-model" required></select>
+            <label for="eval-profile">Task set</label>
+            <select id="eval-profile">
+              <optgroup label="Synthetic workload checks">
+                <option value="quick">Quick check · 5 tasks</option>
+                <option value="standard">Standard · 14 tasks</option>
+                <option value="full">Full pack · 17 tasks</option>
+              </optgroup>
+              <optgroup label="Published instruction-following benchmark">
+                <option value="ifeval-pilot">IFEval pilot · 20 prompts</option>
+                <option value="ifeval-full">IFEval full · 541 prompts</option>
+              </optgroup>
+            </select>
+            <p class="hint" id="eval-profile-help"></p>
+            <details class="method">
+              <summary>Compare models or change settings</summary>
+              <label for="eval-compare">Second Ollama model</label>
+              <select id="eval-compare"></select>
+              <label for="eval-reps">Repeats per task</label>
+              <select id="eval-reps"><option>1</option><option>3</option></select>
+              <label for="eval-think">Thinking</label>
+              <select id="eval-think"><option value="off">Off where supported</option><option value="default">Model default</option><option value="on">On</option></select>
+            </details>
+            <button class="primary" id="eval-run" disabled>Run evaluation</button>
+          </form>
+          <button type="button" class="secondary stop" id="eval-stop" hidden>Stop after current task</button>
+          <p class="hint action-status" id="eval-action" role="status"></p>
+          <p class="hint"><a href="#setup-title">Set up Ollama or get a model</a></p>
+        </section>
+        <section class="results" aria-labelledby="eval-results-title">
+          <div class="result-header">
+            <div><h2 id="eval-results-title">Quality and speed</h2><p class="hint" id="eval-status" role="status">Choose a model and run the quick check to start.</p></div>
+            <a class="secondary" id="eval-report" hidden>Download report</a>
+          </div>
+          <progress id="eval-progress" aria-label="Evaluation tasks attempted" hidden></progress>
+          <div id="eval-results" class="eval-results"></div>
+          <div id="quality-agent" class="result-actions" hidden>
+            <div><strong>Try it with your agent</strong><p class="hint">Copy a setup prompt for your tool and start with one task you can check.</p></div>
+            <button type="button" id="open-quality-handoff" class="secondary">Get agent setup prompt</button>
+          </div>
+          <details class="method">
+            <summary>How scoring works</summary>
+            <p><strong>IFEval</strong> uses the published prompts and grader with a documented fix for punctuation counts and repeatable language checks. Prompt accuracy requires every instruction in an answer to pass. Instruction accuracy gives each instruction equal weight. Loose scoring allows specific formatting variations. Pilot accuracy describes the 20 selected prompts.</p>
+            <p><strong>Synthetic workload checks</strong> score specific cases like classifying alerts and chaining simulated tools. Their overall score averages each task group equally. A failed required check or a runtime error scores zero.</p>
+            <p>Compare models on the same task set and settings. Generation speed can include thinking. First output can be text, a tool call, or thinking. <a href="https://arxiv.org/abs/2311.07911" rel="noreferrer">IFEval methodology</a></p>
+          </details>
+        </section>
+      </div>
+    </section>
     <section class="results model-section" id="model-guide" data-view="models" aria-labelledby="guide-title" hidden>
       <h1 id="guide-title" tabindex="-1">Find a model for this computer</h1>
       <p>Memory estimates help you pick a download. A successful test shows what actually ran.</p>
@@ -177,11 +316,13 @@
       </section>
       <p class="hint" id="guide-connection" hidden>Open Ollama on the <a href="#setup-title">Benchmark</a> tab to download or use a model.</p>
       <div class="catalog-controls">
-        <label class="catalog-filter">Task<select id="catalog-task"><option value="">All tasks</option></select></label>
+        <label class="catalog-filter">Model family<select id="catalog-family"><option value="">All families</option></select></label>
+        <label class="catalog-filter">Suggested use<select id="catalog-task"><option value="">All uses</option></select></label>
         <label class="catalog-filter">Estimated fit<select id="catalog-fit"><option value="">All estimates</option>
           <option>Good starting point</option><option>May run slowly</option><option>Probably too large</option><option>Fit unknown</option>
         </select></label>
       </div>
+      <p class="hint catalog-browse">Looking for other models? Browse Hugging Face for <a href="https://huggingface.co/models?pipeline_tag=text-generation" rel="noreferrer">text generation</a>, <a href="https://huggingface.co/models?pipeline_tag=image-text-to-text" rel="noreferrer">image understanding</a>, <a href="https://huggingface.co/models?pipeline_tag=text-to-image" rel="noreferrer">image generation</a>, or <a href="https://huggingface.co/models?search=abliterated" rel="noreferrer">abliterated variants</a>. Image generation requires its own pipeline.</p>
       <div class="catalog" id="catalog"></div>
       <p id="catalog-status" class="hint notes" role="status">Reading model estimates…</p>
       <p id="catalog-empty" class="hint notes" hidden>No models match those filters.</p>
@@ -245,6 +386,26 @@
       <p class="hint"><a href="https://artificialanalysis.ai/models" rel="noreferrer">See current cloud model benchmarks</a> · <a href="https://artificialanalysis.ai/methodology" rel="noreferrer">How they measure speed</a></p>
     </section>
     </div>
+    <section class="handoff-panel" id="model-handoff" aria-labelledby="handoff-title" hidden>
+      <div><h2 id="handoff-title">Use a tested model</h2><p class="hint">Get a short setup prompt for the tool you use.</p></div>
+      <button type="button" class="primary" id="open-handoff">Have your agent set this up</button>
+    </section>
+    <dialog id="handoff-dialog" aria-labelledby="handoff-dialog-title">
+      <form method="dialog"><button class="quiet" aria-label="Close model setup">Close</button></form>
+      <h2 id="handoff-dialog-title">Set up your tested model</h2>
+      <label for="handoff-model">Tested model</label><select id="handoff-model"></select>
+      <label for="handoff-target">Use this model in</label>
+      <select id="handoff-target"><option>VS Code (Continue)</option><option>Hermes Agent</option><option>Aider</option></select>
+      <label for="handoff-prompt">Setup prompt</label>
+      <textarea id="handoff-prompt" class="continue-config" rows="6" readonly></textarea>
+      <div class="handoff-links">
+        <button type="button" class="secondary" id="copy-handoff">Copy prompt</button>
+        <a class="secondary" href="https://github.com/copilot" target="_blank" rel="noopener noreferrer">GitHub Copilot</a>
+        <a class="secondary" href="https://claude.ai/new" target="_blank" rel="noopener noreferrer">Claude</a>
+        <a class="secondary" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPT</a>
+      </div>
+      <p id="handoff-status" class="hint" role="status"></p>
+    </dialog>
   </main>
 </body>
 </html>

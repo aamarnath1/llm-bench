@@ -10,6 +10,7 @@ Stdlib only, so it runs on a bare server. See BENCHMARK-GUIDE.md, "Real-task eva
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 from datetime import datetime, timezone
 import json
 import logging
@@ -24,7 +25,9 @@ from urllib.parse import urlsplit
 import urllib.request
 
 from bench_presets import thinking_request
+from bench_ifeval import load_ifeval, summarize_ifeval
 from bench_runtime import BenchError
+from llm_bench import local_job
 from task_pack import PackError, load_pack
 from task_scorers import judge_prompt, model_family, parse_judge, score_checks, task_score
 
@@ -117,6 +120,7 @@ def chat_turn(client: Ollama, body: dict) -> dict:
         raise BenchError("Ollama stream ended before its final frame")
     return {"content": "".join(content), "thinking_chars": thinking, "tool_calls": calls,
             "first_s": first, "wall_s": time.monotonic() - started,
+            "done_reason": final.get("done_reason"),
             "counters": {key: final.get(key, 0) for key in (
                 "load_duration", "prompt_eval_count", "prompt_eval_duration",
                 "eval_count", "eval_duration")}}
@@ -181,6 +185,7 @@ def run_task(client: Ollama, model: str, task: dict, think) -> dict:
         "text": turns[-1]["content"] if stop == "answered" else "",
         "calls": calls, "turns": len(turns), "stop": stop,
         "thinking_chars": sum(turn["thinking_chars"] for turn in turns),
+        "output_limit": any(turn["done_reason"] == "length" for turn in turns),
         "metrics": {
             "ttft_s": None if first is None else round(max(0.0, first - load_s), 3),
             "load_s": round(load_s, 2),
@@ -228,13 +233,17 @@ def save(path: Path, run: dict) -> None:
     pending.replace(path)
 
 
-def run_model(client: Ollama, pack: dict, name: str, folder: Path, args) -> Path:
+def run_model(client: Ollama, pack: dict, name: str, folder: Path, args, *,
+              on_task=None, stop=None) -> Path:
     """Run every task for one model, checkpointing after each task."""
     model = resolve_model(client, name)
     think = think_setting(args.think, model)
     tasks = sorted(pack["tasks"], key=lambda task: task["options"]["num_ctx"])
+    pack_metadata = {key: pack[key] for key in
+                     ("name", "sha256", "benchmark", "revision", "scoring", "selection_sha256", "options")
+                     if key in pack}
     run = {"schema": SCHEMA, "run_id": folder.name, "model": model,
-           "pack": {"name": pack["name"], "sha256": pack["sha256"], "tasks": len(tasks)},
+           "pack": {**pack_metadata, "tasks": len(tasks)},
            "settings": {"think_policy": args.think, "think_sent": think, "reps": args.reps},
            "ollama_version": client.get("/api/version").get("version"),
            "started_at": datetime.now(timezone.utc).isoformat(), "results": []}
@@ -244,32 +253,42 @@ def run_model(client: Ollama, pack: dict, name: str, folder: Path, args) -> Path
                  "messages": [{"role": "user", "content": "Say ok."}]}
     if think is not None:
         warm_body["think"] = think
-    warm = chat_turn(client, warm_body)
-    run["warmup_load_s"] = round(warm["counters"]["load_duration"] / 1e9, 2)
-    LOG.info("%s loaded in %.1fs", model["name"], run["warmup_load_s"])
-    for task in tasks:
-        for rep in range(1, args.reps + 1):
+    try:
+        warm = chat_turn(client, warm_body)
+        run["warmup_load_s"] = round(warm["counters"]["load_duration"] / 1e9, 2)
+        LOG.info("%s loaded in %.1fs", model["name"], run["warmup_load_s"])
+        attempts = ((task, rep) for task in tasks for rep in range(1, args.reps + 1))
+        for task, rep in attempts:
+            if stop is not None and stop.is_set():
+                break
             row = {"id": task["id"], "group": task["group"], "rep": rep, "status": "ok"}
             try:
                 output = run_task(client, model["name"], task, think)
                 row.update(output)
-                row["checks"] = score_checks(task["checks"], output)
-                row["score"] = task_score(row["checks"])
+                if pack.get("score"):
+                    row.update(pack["score"](task, output["text"]))
+                else:
+                    row["checks"] = score_checks(task["checks"], output)
+                    row["score"] = task_score(row["checks"])
             except BenchError as exc:
                 row.update(status="error", error=str(exc), score=0.0, checks=[])
             row["residency"] = residency(client, model["name"])
             row["gpu_mem_mb"] = gpu_memory_mb(client.url)
             run["results"].append(row)
-            save(path, run)
+            if not pack.get("benchmark") or len(run["results"]) % 10 == 1:
+                save(path, run)
+            if on_task is not None:
+                on_task(row)
             LOG.info("%s %s rep %d: score %s", model["name"], task["id"], rep,
                      "error" if row["status"] == "error" else row["score"])
-    run["finished_at"] = datetime.now(timezone.utc).isoformat()
-    save(path, run)
-    if not args.keep_loaded:
-        try:
-            client.get("/api/generate", {"model": model["name"], "keep_alive": 0})
-        except BenchError:
-            pass
+        run["finished_at"] = datetime.now(timezone.utc).isoformat()
+        save(path, run)
+    finally:
+        if not args.keep_loaded:
+            try:
+                client.get("/api/generate", {"model": model["name"], "keep_alive": 0})
+            except BenchError:
+                pass
     return path
 
 
@@ -325,6 +344,7 @@ def summarize_run(run: dict) -> dict:
     rows = run["results"]
     sizes = [row["residency"] for row in rows if row.get("residency", {}).get("size")]
     return {
+        **({"ifeval": summarize_ifeval(run)} if run["pack"].get("benchmark") == "ifeval" else {}),
         "groups": groups,
         "overall": statistics.mean(groups.values()) if groups else None,
         "errors": sum(row["status"] == "error" for row in rows),
@@ -344,11 +364,13 @@ def render(runs: list[dict]) -> str:
     """Side-by-side Markdown report for one or more model runs."""
     runs = sorted(runs, key=lambda run: run["model"]["name"])
     summaries = [summarize_run(run) for run in runs]
-    groups = sorted({group for summary in summaries for group in summary["groups"]})
-    packs = {(run["pack"]["name"], run["pack"]["sha256"][:12]) for run in runs}
+    groups = sorted({group for summary in summaries for group in summary["groups"] if group != "ifeval"})
+    packs = {(run["pack"]["name"], run["pack"]["sha256"][:12],
+              run["pack"].get("selection_sha256") or "") for run in runs}
     lines = ["# Real-task eval report", ""]
-    for name, digest in sorted(packs):
-        lines.append(f"Pack: {name} (sha256 {digest})")
+    for name, digest, selection in sorted(packs):
+        lines.append(f"Pack: {name} (sha256 {digest})" +
+                     (f". Selection: {selection[:12]}." if selection else ""))
     if len(packs) > 1:
         lines.append("Warning: these runs used different packs, so scores are not comparable.")
     lines += [f"Runs: {', '.join(sorted({run['run_id'] for run in runs}))}. "
@@ -363,15 +385,37 @@ def render(runs: list[dict]) -> str:
     lines += ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
     for run, summary in zip(runs, summaries):
         share = summary["gpu_share"]
+        official = summary.get("ifeval")
         lines.append("| " + " | ".join([
             cell(run["model"]["name"]),
             *[fmt(summary["groups"][group] * 100, 0) if group in summary["groups"] else "n/a"
               for group in groups],
-            fmt(None if summary["overall"] is None else summary["overall"] * 100, 0),
+            "see IFEval" if official else fmt(
+                None if summary["overall"] is None else summary["overall"] * 100, 0),
             str(summary["errors"]), fmt(summary["ttft_s"], 2), fmt(summary["prefill_tps"]),
             fmt(summary["decode_tps"]), fmt(summary["vram_gb"], 1),
             "n/a" if share is None else f"{share:.0%}", fmt(summary["gpu_mem_mb"], 0),
         ]) + " |")
+    if any("ifeval" in summary for summary in summaries):
+        lines += ["", "## IFEval instruction following", "",
+                  "Prompt accuracy requires every instruction in a prompt to pass. "
+                  "Instruction accuracy weights each instruction equally. "
+                  "Partial coverage is calculated over scored responses only.", "",
+                  "| Model | Prompts scored | Prompt strict | Instruction strict | Prompt loose | Instruction loose | Output limit |",
+                  "|---|---|---|---|---|---|---|"]
+        for run, summary in zip(runs, summaries):
+            stats = summary.get("ifeval")
+            if stats is None:
+                continue
+            accuracy = [fmt(None if stats[key] is None else stats[key] * 100, 1) + "%"
+                        if stats[key] is not None else "n/a" for key in
+                        ("prompt_strict", "instruction_strict", "prompt_loose", "instruction_loose")]
+            clipped = sum(row.get("output_limit", False) for row in run["results"])
+            lines.append("| " + " | ".join([cell(run["model"]["name"]),
+                         f"{stats['scored']}/{stats['planned']}", *accuracy, str(clipped)]) + " |")
+            lines += ["", f"Upstream grader revision: `{run['pack']['revision']}`. "
+                      f"Scoring protocol: `{run['pack'].get('scoring', 'unversioned')}`. "
+                      f"Generation settings: `{json.dumps(run['pack']['options'], sort_keys=True)}`.", ""]
     for run, summary in zip(runs, summaries):
         if summary["others"]:
             lines.append(f"\nWarning: {', '.join(summary['others'])} also loaded during the "
@@ -435,7 +479,12 @@ def command_check(args) -> int:
 
 
 def command_run(args) -> int:
-    pack = load_pack(args.pack, args.groups, args.tasks)
+    if args.ifeval:
+        if args.groups or args.tasks or args.judge or args.reps != 1:
+            raise BenchError("IFEval uses its fixed prompt selection and one response per prompt.")
+        pack = load_ifeval(args.ifeval, args.out / ".ifeval-tokenizer")
+    else:
+        pack = load_pack(args.pack, args.groups, args.tasks)
     client = Ollama(args.url, args.timeout)
     if args.judge:
         judge_family = model_family(args.judge)
@@ -445,11 +494,13 @@ def command_run(args) -> int:
                              "Pick a judge from a different model family.")
         resolve_model(client, args.judge)
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    folder = args.out / run_id
-    folder.mkdir(parents=True)
-    paths = [run_model(client, pack, name, folder, args) for name in args.model]
-    if args.judge:
-        judge_run(client, args.judge, pack, paths)
+    local = urlsplit(client.url).hostname in ("127.0.0.1", "localhost", "::1")
+    with local_job(0, "LLM Bench hardware") if local else nullcontext():
+        folder = args.out / run_id
+        folder.mkdir(parents=True)
+        paths = [run_model(client, pack, name, folder, args) for name in args.model]
+        if args.judge:
+            judge_run(client, args.judge, pack, paths)
     report = render(load_runs(paths))
     (folder / "report.md").write_text(report, encoding="utf-8")
     sys.stdout.write(report)
@@ -477,7 +528,10 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("--tasks", type=groups, help="Comma-separated task ids to include")
 
     run = sub.add_parser("run", help="Run a pack against one or more models")
-    run.add_argument("--pack", type=Path, required=True, help="Task pack folder")
+    selection = run.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--pack", type=Path, help="Task pack folder")
+    selection.add_argument("--ifeval", choices=("pilot", "full"),
+                           help="Score the published IFEval prompts with the upstream grader")
     run.add_argument("--model", action="append", required=True,
                      help="Installed Ollama model tag; repeat to compare models")
     run.add_argument("--groups", type=groups, help="Comma-separated groups to include")

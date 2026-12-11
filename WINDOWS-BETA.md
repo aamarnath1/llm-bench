@@ -16,10 +16,10 @@ ran. Keep the same starter and preset if you test more than one PC.
 3. Start [Ollama](https://ollama.com/download). Use **Check connection** if the dashboard
    is waiting for Ollama. Open **Models** and confirm that **This computer** shows your
    CPU, graphics and RAM. Record the starter card’s memory estimate and fit message.
-4. If no models are installed, use **Download starter model** under **Model setup**. If
+4. If no models are installed, use **Download starter model** on **Overview**. If
    you have other models, find the starter card under **Models**. Catalog downloads
    require Ollama 0.35.0 or newer. Check that `qwen2.5:0.5b-instruct` appears in the model
-   picker on **Benchmark**. If it was already installed, record that you skipped the
+   picker on **Speed test**. If it was already installed, record that you skipped the
    download. Choose **Quick text**, close other inference jobs, then click **Run quick test**.
 5. Record how many trials completed and the placement the app shows. If placement is
    unavailable or the run fails, record the message exactly. When the result is complete,

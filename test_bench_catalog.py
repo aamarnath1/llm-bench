@@ -10,11 +10,30 @@ from unittest.mock import Mock, patch
 
 from bench_catalog import GIB, STARTER, catalog_matches, model_fit, model_guide
 from bench_hardware import read_hardware, windows_adapters
-from bench_web import BenchServer, ollama_installation_found
+from bench_web import BenchServer, ollama_installation_found, reopen_from_console
 
 
 class CatalogTests(unittest.TestCase):
     """Exercise the guide's evidence limits and installed model matching."""
+
+    def test_speed_and_quality_share_one_job_slot(self) -> None:
+        with TemporaryDirectory() as folder, patch("bench_web.Thread"):
+            with BenchServer(0, 11434, Path(folder) / "speed") as dashboard:
+                self.assertTrue(dashboard.start_eval(["model"], "quick", 1, "off"))
+                self.assertFalse(dashboard.start("model"))
+                self.assertIsNone(dashboard.compatible_test("model", 8000))
+                dashboard.eval_state = {"status": "complete"}
+                self.assertTrue(dashboard.start("model"))
+                self.assertFalse(dashboard.start_eval(["model"], "quick", 1, "off"))
+
+    def test_console_reopen_issues_a_fresh_link_for_each_request(self) -> None:
+        dashboard = Mock()
+        dashboard.browser_entry.side_effect = ["file:///first.html", "file:///second.html"]
+        with patch("builtins.input", side_effect=["", "", EOFError]), patch("bench_web.webbrowser.open") as open_tab:
+            reopen_from_console(dashboard, "http://127.0.0.1:8765")
+        self.assertEqual(dashboard.browser_entry.call_count, 2)
+        self.assertEqual([args[0][0] for args in open_tab.call_args_list],
+                         ["file:///first.html", "file:///second.html"])
 
     def test_ollama_detection_uses_windows_install_location_without_path(self) -> None:
         with TemporaryDirectory() as directory, patch("bench_web.shutil.which", return_value=None):
@@ -53,6 +72,17 @@ class CatalogTests(unittest.TestCase):
         hardware = {"memory_kind": "system", "adapters": [], "ram_available_bytes": 5 * GIB}
         self.assertEqual(model_fit(4 * GIB, hardware), ("May run slowly", 5 * GIB))
         self.assertEqual(model_fit(5 * GIB, hardware)[0], "Probably too large")
+
+    def test_live_ram_pressure_does_not_change_installed_model_fit(self) -> None:
+        hardware = {"adapters": [{"dedicated_bytes": 16 * GIB}],
+                    "ram_total_bytes": 64 * GIB, "ram_available_bytes": 14 * GIB}
+        with patch("bench_catalog.read_hardware", return_value=hardware):
+            guide = model_guide()
+        qwen = next(row for row in guide["models"] if row["tag"] == "qwen4:35b-a3b-q4_K_M")
+        self.assertEqual(qwen["fit"], "May run slowly")
+        self.assertIn("available right now is below", qwen["fit_reason"])
+        hardware["ram_available_bytes"] = 56 * GIB
+        self.assertEqual(model_fit(qwen["download_bytes"], hardware)[0], qwen["fit"])
 
     def test_apple_silicon_uses_one_memory_pool_and_leaves_headroom(self) -> None:
         hardware = {"memory_kind": "unified", "ram_total_bytes": 8 * GIB, "adapters": []}

@@ -94,15 +94,21 @@ def _fit_details(size: int, hardware: dict) -> tuple[str, int, int | None, str]:
                 "One GPU reports enough dedicated capacity. "
                 "Free VRAM and placement are unverified.")
     available = hardware.get("ram_available_bytes")
-    if available is not None and available >= estimate:
-        return ("May run slowly", estimate, available,
-                "Available system RAM covers the estimate. "
-                "The model may run partly or fully on CPU.")
-    if available is None or adapters is None:
+    installed = hardware.get("ram_total_bytes")
+    budget = max(0, installed - max(4 * GIB, installed // 10)) if installed is not None else available
+    if budget is not None and budget >= estimate:
+        source = "Installed RAM with OS headroom" if installed is not None else "Available system RAM"
+        return ("May run slowly", estimate, budget,
+                f"{source} covers the estimate for a run that may use the CPU. "
+                "Free memory and offload settings affect whether it runs now."
+                + (" System RAM available right now is below the estimate."
+                   if installed is not None and available is not None and available < estimate else ""))
+    if budget is None or adapters is None:
         return ("Fit unknown", estimate, None,
                 "Available system RAM or GPU capacity could not be verified.")
-    return ("Probably too large", estimate, max(available, known_gpu),
-            "The estimate exceeds available system RAM and the dedicated capacity of any one GPU.")
+    return ("Probably too large", estimate, max(budget, known_gpu),
+            "The estimate exceeds the system RAM budget and the dedicated capacity of any one GPU. "
+            "A smaller quantization or mixed CPU/GPU placement may still work.")
 
 
 def model_fit(size: int, hardware: dict) -> tuple[str, int]:
