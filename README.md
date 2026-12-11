@@ -4,12 +4,12 @@
 helps you choose a model for your hardware, understand how it responds on your device, and take
 the tested setup into your coding tool.
 
-**[Download for Windows x64](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.11/llm-bench-windows-x64.zip)** · **[Download Beta.10 for Apple Silicon](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.10/llm-bench-macos-arm64.zip)** · [Beta.11 release notes](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.11)
+**[Download for Windows x64](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.11/llm-bench-windows-x64.zip)** � **[Download for Apple Silicon](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.11/llm-bench-macos-arm64.zip)** � [Beta.11 release notes](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.11)
 
 ## Try it in three steps
 
 1. **Open LLM Bench.** Unzip the download and double-click **LLM Bench** (`.exe` on Windows, `.app` on Mac). The dashboard opens in your browser. Windows may warn about the unsigned launcher. On Mac, the beta requires an Apple M-series chip and may prompt you to approve it in [Privacy & Security](https://support.apple.com/en-us/102445).
-2. **Open Ollama.** If Ollama isn’t ready, follow **Model setup**, then choose **Check connection**.
+2. **Open Ollama.** If Ollama isn't ready, follow **Model setup**, then choose **Check connection**.
 3. **Run a test.** Pick an installed model or click **Download starter model** (about 398 MB). Then click **Run my first test**. After the speed result, run five quality checks with the same model.
 
 After a successful Ollama test, choose **Have your agent set this up** at the bottom of the results. Copy a setup prompt for Continue in VS Code, Hermes Agent, or Aider.
@@ -26,7 +26,7 @@ llama-bench JSON reports for hardware throughput comparisons.
 
 Under **Speed test**, you can also test a local llama.cpp, Jan, or vLLM server through its OpenAI-compatible endpoint.
 
-## What you’ll see
+## What you'll see
 
 - **Wait for the answer** tells you how long it took for the answer to start.
 - **Writing speed** tells you how quickly the model generated tokens, which are pieces of text.
@@ -43,7 +43,7 @@ Open **History** to compare results or download a report to share. **Models** le
 
 The result shows a task to try and the individual trial timings and test settings.
 
-## What’s next
+## What's next
 
 - **Published tool-use suites** for comparable function-calling scores.
 - **Larger-context checks** to help choose a model for longer documents and bigger codebases.
@@ -57,4 +57,4 @@ The result shows a task to try and the individual trial timings and test setting
 
 [Trying it with someone new to local AI? Use the six-person test guide.](https://github.com/aamarnath1/llm-bench/blob/main/UX-TEST-GUIDE.md)
 
-[Benchmark guide](https://github.com/aamarnath1/llm-bench/blob/main/BENCHMARK-GUIDE.md) · [Roadmap](https://github.com/aamarnath1/llm-bench/blob/main/ROADMAP.md) · [Security](https://github.com/aamarnath1/llm-bench/blob/main/SECURITY.md)
+[Benchmark guide](https://github.com/aamarnath1/llm-bench/blob/main/BENCHMARK-GUIDE.md) � [Roadmap](https://github.com/aamarnath1/llm-bench/blob/main/ROADMAP.md) � [Security](https://github.com/aamarnath1/llm-bench/blob/main/SECURITY.md)
