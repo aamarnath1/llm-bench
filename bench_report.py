@@ -346,6 +346,8 @@ def render_lm_studio(run: dict, summary: dict) -> str:
     """Render the native LM Studio run with metric provenance."""
     model = run["model"]
     preset = run["preset"]
+    thinking = "off requested" if preset.get("think_requested") is False else "model default"
+    visible = summary["metrics"]["first_text_ms"]["n"]
     lines = [
         "# Local LLM benchmark · LM Studio", "",
         f"- Run: {display(run['run_id'])} ({display(run['status'])})",
@@ -353,6 +355,7 @@ def render_lm_studio(run: dict, summary: dict) -> str:
         f"- Platform: {display(run['platform'])}",
         f"- Preset: {display(preset['id'])}, {preset['options']['num_ctx']} context requested",
         f"- Measured trials: {summary['completed']} of {preset['repetitions']} completed",
+        f"- Thinking: {thinking}. Visible answers: {visible} of {summary['completed']}.",
         "- Writing speed is reported by LM Studio and may include reasoning tokens.",
         "- First visible text and full response time use the client monotonic clock.",
         "- Uncached prefill, placement and actual context are unavailable for this connector.",

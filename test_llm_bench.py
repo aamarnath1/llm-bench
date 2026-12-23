@@ -18,15 +18,68 @@ from urllib.request import url2pathname
 import unittest
 from unittest.mock import patch
 
+import bench_compatible
+import bench_lm_studio
+from bench_runtime import BenchError
 from bench_lm_studio import run_trial as run_lm_studio_trial
 from bench_report import memory_reading, prompt_cache_evidence, summarize, trial_metrics
 from bench_presets import ANSWER, COLD, DEEP, LM_STUDIO, PRESETS, SHORT, VISION, thinking_request
 from bench_web import BenchServer
-from llm_bench import local_job, run_trial
+from llm_bench import benchmark, local_job, run_trial
 
 
 class ReportTests(unittest.TestCase):
     """Check that missing data and short outputs cannot inflate rates."""
+
+    def test_compatible_thinking_and_length(self) -> None:
+        for owner in ("llamacpp", "basalt", "custom"):
+            inventory = {"data": [{"id": "test", "owned_by": owner}]}
+            stream = [b'data: {"choices":[{"delta":{"content":"Hi"},"finish_reason":"length"}]}',
+                      b'data: [DONE]']
+            replies = [[json.dumps(inventory).encode()], stream]
+            with patch("bench_compatible.request", side_effect=replies) as request:
+                result = bench_compatible.quick_text(8080, "test")
+            self.assertTrue(result["limited"])
+            body = request.call_args.args[2]
+            if owner == "llamacpp":
+                self.assertEqual(body["chat_template_kwargs"], {"enable_thinking": False})
+            else:
+                self.assertNotIn("chat_template_kwargs", body)
+
+    def test_reasoning_is_not_an_answer(self) -> None:
+        replies = [[b'{"data":[{"id":"test"}]}'],
+                   [b'data: {"choices":[{"delta":{"reasoning":"Hi"},"finish_reason":"length"}]}']]
+        with patch("bench_compatible.request", side_effect=replies):
+            with self.assertRaisesRegex(BenchError, "token limit"):
+                bench_compatible.quick_text(8080, "test")
+
+    def test_lm_reasoning_preference_reaches_stream(self) -> None:
+        frame = b'data: {"type":"chat.end","result":{"model_instance_id":"test"}}\n\n'
+        for supported in (True, False):
+            model = {"name": "test", "can_disable_reasoning": supported}
+            streams = [nullcontext(BytesIO(frame)) for _ in range(6)]
+            with (
+                TemporaryDirectory() as folder,
+                patch("llm_bench.read_hardware", return_value={}),
+                patch("bench_lm_studio.models", return_value={"test": model}),
+                patch("bench_lm_studio.request", side_effect=streams) as request,
+            ):
+                result = benchmark("test", 1234, Path(folder), preset_id=LM_STUDIO)
+                self.assertEqual(request.call_count, 6)
+                for call in request.call_args_list:
+                    self.assertEqual(call.args[1].get("reasoning"), "off" if supported else None)
+                report = (result / "summary.md").read_text(encoding="utf8")
+                self.assertIn("off requested" if supported else "model default", report)
+
+    def test_lm_reasoning_capabilities(self) -> None:
+        for options in (["off", "on"], ["on"], None):
+            entry = {"type": "llm", "format": "gguf", "key": "test"}
+            if options:
+                entry["capabilities"] = {"reasoning": {"allowed_options": options}}
+            inventory = BytesIO(json.dumps({"models": [entry]}).encode())
+            with patch("bench_lm_studio.request", return_value=nullcontext(inventory)):
+                model = bench_lm_studio.models()["test"]
+            self.assertEqual(model["can_disable_reasoning"], options == ["off", "on"])
 
     def test_memory_reading_uses_measured_residency_only(self) -> None:
         gib = 1024 ** 3

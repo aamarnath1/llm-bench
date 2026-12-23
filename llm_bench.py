@@ -282,12 +282,15 @@ def benchmark(
                 if selected is None:
                     raise BenchError("Choose a downloaded LM Studio language model.")
                 run["model"] = selected
+                if selected.get("can_disable_reasoning"):
+                    preset["thinking"] = "prefer-off"
+                    preset["think_requested"] = False
             else:
                 run["ollama_version"] = metadata(port, "/api/version").get("version")
                 run["model"] = local_model(port, name)
             if preset_id == VISION and "vision" not in (run["model"]["capabilities"] or []):
                 raise BenchError("Choose a model that Ollama lists as supporting images.")
-            if preset["thinking"] == "prefer-off":
+            if preset_id != LM_STUDIO and preset["thinking"] == "prefer-off":
                 preset["think_requested"] = thinking_request(run["model"])
             capture_answer = True
             for index in range(preset["repetitions"] + 1):

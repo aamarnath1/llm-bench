@@ -1672,6 +1672,8 @@ byId("compatible-run").addEventListener("click", async () => {
   try {
     const result = await postModelTest("/api/compatible/run", {model: name, provider: compatibleProvider.value});
     status.textContent = `${format.format(result.first_text_s)} s to first text · ${format.format(result.elapsed_s)} s total`;
+    if (result.thinking_off_requested) status.textContent += " · Thinking off requested";
+    if (result.limited) status.textContent += " · Reply cut off at the token limit";
     answer.textContent = result.answer;
     answer.hidden = false;
   } catch (error) {
