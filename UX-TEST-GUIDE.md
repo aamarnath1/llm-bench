@@ -43,6 +43,16 @@ Write down whether each task was completed **without help**, **with help**, or *
 Any confusion between “estimated to fit,” “ran on my machine,” and “gave a good answer” is a
 priority finding. So is any point where the person believes the benchmark typed or checked their own work.
 
+## Check two ways to recover from a wrong choice
+
+- From Overview, choose Basalt. Return to Overview and choose another local server.
+  Check that the server selector now shows “llama.cpp or custom” and any Basalt answers
+  are hidden. Go back and choose Basalt again to check the reverse path.
+- With Ollama idle and a model installed, select the same model twice in Model quality.
+  Collapse the comparison settings. The explanation should still be visible and the run
+  button disabled. Choose “No second model” and check that the message disappears and
+  the button works again.
+
 ## Patterns to look at
 
 - **Local-Bench** puts two actual model answers side by side. Try the same idea in History so a

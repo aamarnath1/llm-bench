@@ -116,8 +116,9 @@ function showView() {
   }
   if (view === "eval") refreshEval();
   if (hash === "#setup-title") byId("setup-title").scrollIntoView();
-  if (hash === "#basalt" && !compatibleStarting && !compatibleProvider.disabled) {
-    compatibleProvider.value = "basalt";
+  const server = {"#basalt": "basalt", "#compatible": "compatible"}[hash];
+  if (server && !compatibleProvider.disabled && compatibleProvider.value !== server) {
+    compatibleProvider.value = server;
     compatibleProvider.dispatchEvent(new Event("change"));
   }
   if (["#lm-studio", "#compatible", "#basalt"].includes(hash)) {
@@ -144,7 +145,9 @@ function updateControls() {
   runButton.disabled = model.disabled || !model.value || !presets.length;
   lmModel.disabled = busy;
   byId("lm-run").disabled = busy || !lmModel.value;
-  byId("eval-run").disabled = busy || !evalModel.value || evalModel.value === evalCompare.value;
+  const duplicate = Boolean(evalModel.value) && evalModel.value === evalCompare.value;
+  byId("eval-duplicate").hidden = !duplicate;
+  byId("eval-run").disabled = busy || !evalModel.value || duplicate;
   for (const id of ["eval-model", "eval-compare", "eval-profile", "eval-reps", "eval-think"]) {
     byId(id).disabled = busy || id === "eval-reps" && byId("eval-profile").value.startsWith("ifeval-");
   }
