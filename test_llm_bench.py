@@ -19,7 +19,7 @@ import unittest
 from unittest.mock import patch
 
 from bench_lm_studio import run_trial as run_lm_studio_trial
-from bench_report import prompt_cache_evidence, summarize, trial_metrics
+from bench_report import memory_reading, prompt_cache_evidence, summarize, trial_metrics
 from bench_presets import ANSWER, COLD, DEEP, LM_STUDIO, PRESETS, SHORT, VISION, thinking_request
 from bench_web import BenchServer
 from llm_bench import local_job, run_trial
@@ -27,6 +27,44 @@ from llm_bench import local_job, run_trial
 
 class ReportTests(unittest.TestCase):
     """Check that missing data and short outputs cannot inflate rates."""
+
+    def test_memory_reading_uses_measured_residency_only(self) -> None:
+        gib = 1024 ** 3
+        trial = {"phase": "measure", "status": "complete",
+                 "residency": {"size": 6 * gib, "size_vram": 4 * gib, "context_length": 2048}}
+        run = {"model": {"package_bytes": 4 * gib}, "preset": {"id": SHORT},
+               "trials": [dict(trial, phase="warmup", residency={}), trial]}
+        reading = memory_reading(run)
+        self.assertIn("6.00 GiB", reading)
+        self.assertIn("4.00 GiB", reading)
+        self.assertIn("2.00 GiB", reading)
+        self.assertIn("5.00 GiB", reading)
+        trial["residency"]["context_length"] = 4096
+        self.assertNotIn("5.00 GiB", memory_reading(run))
+        trial["residency"]["size_vram"] = 7 * gib
+        self.assertIsNone(memory_reading(run))
+        trial["residency"] = {}
+        self.assertIsNone(memory_reading(run))
+
+    def test_basalt_discovery_uses_selected_loopback_port(self) -> None:
+        with TemporaryDirectory() as directory, BenchServer(0, 0, Path(directory)) as server:
+            worker = Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                for key, port in (("basalt", 8080), ("basalt-alt", 18080)):
+                    with patch("bench_compatible.models", return_value=["model"]) as models:
+                        connection = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+                        connection.request("GET", f"/api/compatible/models/{key}", headers={
+                            "X-LLM-Bench-Session": server.credential,
+                        })
+                        response = connection.getresponse()
+                        self.assertEqual(response.status, 200)
+                        self.assertEqual(json.load(response)["port"], port)
+                        models.assert_called_once_with(port)
+                        connection.close()
+            finally:
+                server.shutdown()
+                worker.join(timeout=5)
 
     def test_dashboard_credentials_expire_with_server(self) -> None:
         with TemporaryDirectory() as directory:
@@ -406,6 +444,8 @@ class ReportTests(unittest.TestCase):
                 self.assertEqual([row["run_id"] for row in history], [folder.name])
                 self.assertNotIn("trials", history[0])
                 self.assertTrue(history[0]["markdown"])
+                self.assertEqual(state["memory"], history[0]["memory"])
+                self.assertIn("loaded model memory", state["memory"])
                 thread = Thread(target=dashboard.serve_forever, daemon=True)
                 thread.start()
                 try:

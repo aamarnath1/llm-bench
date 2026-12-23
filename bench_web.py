@@ -25,7 +25,7 @@ from bench_lm_studio import models as lm_studio_models
 from bench_ifeval import load_ifeval
 import bench_compatible
 from bench_presets import LABELS, PRESETS, SHORT
-from bench_report import count, prompt_cache_evidence, render, summarize
+from bench_report import count, memory_reading, prompt_cache_evidence, render, summarize
 from llm_bench import (
     BenchError, benchmark, installed_models, local_job, metadata, ollama_request, read_object,
     replay_result,
@@ -43,7 +43,7 @@ EVAL_PROFILES = {
     "full": (None, None),
 }
 IFEVAL_PROFILES = {"ifeval-pilot": "pilot", "ifeval-full": "full"}
-COMPATIBLE_PORTS = {"jan": 1337, "vllm": 8000}
+COMPATIBLE_PORTS = {"jan": 1337, "vllm": 8000, "basalt": 8080, "basalt-alt": 18080}
 STATIC = {
     "/": ("index.html", "text/html"),
     "/app.js": ("app.js", "text/javascript"),
@@ -203,6 +203,7 @@ class BenchServer(ThreadingHTTPServer):
                     "preset", "summary", "host_hardware",
                 )},
                 "markdown": True,
+                "memory": memory_reading(run),
                 "prompt_cache": prompt_cache_evidence(run),
             })
         return rows
@@ -412,8 +413,9 @@ class BenchServer(ThreadingHTTPServer):
             folder = self.output / identifier
             if (folder / "result.json").is_file():
                 files = list(REPORTS)
+        result = json.loads(payload) if payload else None
         return {"running": running, "stopping": stopping,
-                "result": json.loads(payload) if payload else None,
+                "result": result, "memory": memory_reading(result) if result else None,
                 "error": error, "exports": files, "pull": pull, "ollama_port": self.ollama_port,
                 "auxiliary": auxiliary, "quality_running": quality_running,
                 "quality_stopping": quality_stopping}
@@ -534,7 +536,7 @@ class BenchHandler(BaseHTTPRequestHandler):
                 self.respond_json(200, {"models": sorted(lm_studio_models())})
             except BenchError as exc:
                 self.respond_json(503, {"error": str(exc)})
-        elif match := re.fullmatch(r"/api/compatible/models(?:/(jan|vllm))?", self.path):
+        elif match := re.fullmatch(r"/api/compatible/models(?:/(jan|vllm|basalt|basalt-alt))?", self.path):
             try:
                 port = COMPATIBLE_PORTS.get(match[1], self.server.compatible_port)
                 self.respond_json(200, {"models": bench_compatible.models(port), "port": port})

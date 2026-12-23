@@ -97,7 +97,7 @@ function showConnection(state, label) {
 
 function showView() {
   const hash = window.location.hash;
-  const view = {"#model-guide": "models", "#history-title": "history", "#task-evals": "eval",
+  const view = {"#learn": "learn", "#basalt": "benchmark", "#model-guide": "models", "#history-title": "history", "#task-evals": "eval",
     "#speed-test": "benchmark", "#setup-title": "benchmark", "#lm-studio": "benchmark",
     "#compatible": "benchmark"}[hash] || "home";
   currentView = view;
@@ -108,7 +108,7 @@ function showView() {
     if (link.dataset.linkView === view) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  const heading = {models: "guide-title", history: "history-title", eval: "eval-title",
+  const heading = {learn: "learn-title", models: "guide-title", history: "history-title", eval: "eval-title",
     benchmark: "speed-title"}[view];
   if (heading) {
     window.scrollTo(0, 0);
@@ -116,8 +116,12 @@ function showView() {
   }
   if (view === "eval") refreshEval();
   if (hash === "#setup-title") byId("setup-title").scrollIntoView();
-  if (hash === "#lm-studio" || hash === "#compatible") {
-    const provider = byId(hash.slice(1));
+  if (hash === "#basalt" && !compatibleStarting && !compatibleProvider.disabled) {
+    compatibleProvider.value = "basalt";
+    compatibleProvider.dispatchEvent(new Event("change"));
+  }
+  if (["#lm-studio", "#compatible", "#basalt"].includes(hash)) {
+    const provider = byId(hash === "#basalt" ? "compatible" : hash.slice(1));
     provider.open = true;
     provider.scrollIntoView();
   }
@@ -192,9 +196,16 @@ function updateControls() {
     article.querySelector(".fit-label").textContent = differs
       ? "Fit unknown" : article.dataset.fitLabel;
     article.querySelector(".fit-estimate").hidden = Boolean(differs);
+    const observed = digest?.length === 64 && savedRuns.find((run) => run.memory && run.status === "complete"
+      && run.preset.id === "short-v1" && run.model.digest?.replace(/^sha256:/, "") === digest
+      && run.summary.observed_contexts.length === 1 && run.summary.observed_contexts[0] === 2048);
+    const reading = article.querySelector(".observed-memory");
+    reading.hidden = !observed;
+    reading.textContent = observed
+      ? `Saved Quick Text run · ${String(observed.started_at || "").slice(0, 10)} · ${observed.memory}` : "";
     revision.hidden = !differs;
     revision.textContent = differs
-      ? `The installed version differs from the catalog download. Its memory fit is unknown until you test it. (${digest.slice(0, 12)} vs. ${checked})`
+      ? `The installed version differs from the catalog package. Its estimate is hidden. (${digest.slice(0, 12)} vs. ${checked})`
       : "";
     button.disabled = busy || !ollamaOnline || (!present && !downloadsSupported);
     button.textContent = present ? "Use installed model" : "Download model";
@@ -631,7 +642,9 @@ async function refreshGuide() {
       const estimate = document.createElement("div");
       estimate.className = "fit-estimate";
       estimate.append(reason, memory);
-      article.append(title, task, fit, estimate, revision, pull, information);
+      const reading = document.createElement("p");
+      reading.className = "hint observed-memory";
+      article.append(title, task, fit, estimate, revision, reading, pull, information);
       return article;
     }));
     catalogStatus.textContent = "";
@@ -644,9 +657,9 @@ async function refreshGuide() {
   }
 }
 
-function showRun({running: active, stopping: stopPending, result, error, exports, pull, ollama_port,
+function showRun({running: active, stopping: stopPending, result, memory, error, exports, pull, ollama_port,
   auxiliary, quality_running, quality_stopping}) {
-  const key = JSON.stringify([active, stopPending, result, error, exports, pull, ollama_port,
+  const key = JSON.stringify([active, stopPending, result, memory, error, exports, pull, ollama_port,
     auxiliary, quality_running, quality_stopping]);
   if (key === rendered) return;
   rendered = key;
@@ -718,6 +731,8 @@ function showRun({running: active, stopping: stopPending, result, error, exports
   const placementLabel = placements.length
     ? `Ran on ${placements.join(" / ")}` : "The runtime did not report where the model ran.";
   byId("placement").textContent = `${runTest} · ${placementLabel}`;
+  byId("model-memory").hidden = !memory;
+  byId("model-memory").textContent = memory || "";
   const requestMode = result.preset.think_requested;
   const thinking = requestMode === false ? "Thinking off requested"
     : typeof requestMode === "string" ? `Thinking ${requestMode} requested` : "Model-default thinking";
@@ -1019,6 +1034,7 @@ function showComparison() {
       }),
     ]),
     ["Placement", ...selected.map((run) => run?.summary.placement.join(" / ") || "Unavailable")],
+    ["Loaded model memory", ...selected.map((run) => run?.memory || "Unavailable")],
     ["Reports", ...selected.map(historyLinks)],
   ];
   setRows("compare-rows", rows);
@@ -1033,6 +1049,7 @@ async function refreshHistory() {
     const {runs} = await request("/api/history");
     if (number !== historyRefresh) return;
     savedRuns = runs;
+    updateControls();
     const dates = new Intl.DateTimeFormat(undefined, {dateStyle: "short", timeStyle: "short"});
     for (const [index, id] of ["run-a", "run-b"].entries()) {
       const select = byId(id);
@@ -1051,7 +1068,9 @@ async function refreshHistory() {
     if (!single.hidden) {
       const name = document.createElement("p");
       name.textContent = savedRuns[0].model.name;
-      single.replaceChildren(name, historyLinks(savedRuns[0]));
+      single.replaceChildren(name);
+      if (savedRuns[0].memory) single.append(evalElement("p", savedRuns[0].memory, "hint"));
+      single.append(historyLinks(savedRuns[0]));
     }
     byId("comparison").hidden = savedRuns.length < 2;
     status.textContent = savedRuns.length > 1 ? "Numbers in parentheses are valid trial counts."
@@ -1277,13 +1296,26 @@ function refreshHandoffPrompt() {
   const name = byId("handoff-model").value;
   const endpoint = Number.isInteger(handoffPort) ? `http://127.0.0.1:${handoffPort}` : "";
   const tool = byId("handoff-target").value;
+  const checkOnly = ["Cursor", "Google Antigravity"].includes(tool);
+  byId("handoff-help").textContent = checkOnly
+    ? "Local access is unverified. This prompt checks support before making any changes."
+    : "Copy these instructions to your assistant. Check the model’s context and tool support first.";
   const instructions = {
+    "Claude Code": "Walk me through ollama launch claude with this local model.",
+    "GitHub Copilot in VS Code": "Check my VS Code version and policy. Open Language Models, add the Ollama provider if available and select my local model in chat.",
+    "OpenAI Codex": "Use ollama launch codex and confirm this model with /model.",
+    OpenCode: "Show me ollama launch opencode with this local model.",
     "VS Code (Continue)": "Use Continue's Ollama provider. Show the smallest config change for my existing Continue setup and start with Chat mode.",
     "Hermes Agent": "Use hermes model with a custom OpenAI-compatible endpoint and /v1 on the URL. Check Hermes' context requirement and the model's tool support before recommending agent mode.",
     Aider: "Use Aider's Ollama chat provider. Show the command to start in Ask mode.",
   };
+  if (checkOnly) {
+    byId("handoff-prompt").value = `Check the official documentation for my version of ${tool}. Can it connect directly to Ollama on this computer for ${JSON.stringify(name)} without a cloud relay? Show the source. If unsupported or unclear, stop and suggest a local alternative. Never expose my port publicly or change settings.`;
+    byId("handoff-status").textContent = "";
+    return;
+  }
   byId("handoff-prompt").value = name && endpoint
-    ? `Help me use my installed Ollama model ${JSON.stringify(name)} in ${tool}. Ollama is at ${endpoint} on the computer running the model. ${instructions[tool]} Preserve my existing config and verify the connection with one short task I can check. Tell me what result to expect and how to confirm it came from this local model.`
+    ? `Help me use my installed Ollama model ${JSON.stringify(name)} in ${tool}. Ollama is at ${endpoint} on the computer running the model. ${instructions[tool]} Explain context and tool requirements. Ask before changing files. Preserve my existing config and verify the connection with one short task I can check. Tell me what result to expect and how to confirm it came from this local model.`
     : "";
   byId("handoff-status").textContent = "";
 }
@@ -1608,7 +1640,8 @@ byId("compatible-refresh").addEventListener("click", async (event) => {
     status.textContent = models.length ? `Connected on port ${port}.` : "Load a language model in your server first.";
   } catch (error) {
     compatibleModel.replaceChildren();
-    status.textContent = error.message;
+    status.textContent = error.message + (compatibleProvider.value.startsWith("basalt")
+      ? " Match the port in the dropdown to the address printed by Basalt." : "");
   } finally {
     compatibleModel.hidden = byId("compatible-model-label").hidden = byId("compatible-run").hidden
       = compatibleModel.options.length < 2;

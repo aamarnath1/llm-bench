@@ -12,7 +12,13 @@ the tested setup into your coding tool.
 2. **Open Ollama.** If Ollama isn't ready, follow **Model setup**, then choose **Check connection**.
 3. **Run a test.** Pick an installed model or click **Download starter model** (about 398 MB). Then click **Run my first test**. After the speed result, run five quality checks with the same model.
 
-After a successful Ollama test, choose **Have your agent set this up** at the bottom of the results. Copy a setup prompt for Continue in VS Code, Hermes Agent, or Aider.
+Start with **Learn** for a worked example of speed, memory and quality. **Agent prompts**
+offers optional teaching prompts. Review any report before sharing it outside your computer.
+
+After a successful Ollama test, choose **Get agent setup prompt** above the results.
+Copy guidance for Continue, Hermes, Aider, Claude Code, GitHub Copilot in VS Code, Codex
+or OpenCode. Cursor and Google Antigravity have compatibility checks only. These are
+instructions for your assistant. LLM Bench does not configure or launch agents.
 [Follow the Windows walkthrough](https://github.com/aamarnath1/llm-bench/blob/main/BENCHMARK-GUIDE.md#use-a-tested-model-in-continue).
 
 Already use LM Studio? Start its local server, then open **Test with LM Studio (preview)** in LLM Bench to
@@ -24,7 +30,11 @@ five-task quick check from the bundled synthetic pack, or choose **IFEval** for 
 published instruction-following benchmark. **Machine benchmark** reads native
 llama-bench JSON reports for hardware throughput comparisons.
 
-Under **Speed test**, you can also test a local llama.cpp, Jan, or vLLM server through its OpenAI-compatible endpoint.
+Under **Speed test**, use **Basalt and other local servers** for a single timed reply.
+Choose Basalt on 8080 or 18080, llama.cpp on 8080, Jan on 1337, or vLLM on 8000. For another port,
+launch with `--compatible-port PORT` and choose custom. The server must provide
+`GET /v1/models` and streaming `POST /v1/chat/completions` on loopback without a key.
+Use a local model. A server can forward requests elsewhere even when its address is local.
 
 ## What you'll see
 

@@ -121,6 +121,7 @@ def local_model(port: int, name: str) -> dict:
         if isinstance(value := show.get(field), str)
     }
     return {"name": name, "digest": entry["digest"],
+            "package_bytes": entry.get("size"),
             "quantization": details.get("quantization_level"),
             "capabilities": show.get("capabilities"), "thinking": show.get("thinking"),
             "configuration_sha256": configuration}

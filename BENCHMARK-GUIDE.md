@@ -85,10 +85,12 @@ With Ollama connected and no models installed, **Download starter model** appear
 
 ### Use a tested model in Continue
 
-Run a successful Ollama speed or quality test. At the bottom of the page, choose
-**Have your agent set this up**, select **VS Code (Continue)**, and copy the prompt.
+Run a successful Ollama speed or quality test. Above the results, choose
+**Get agent setup prompt**, select **VS Code (Continue)**, and copy the prompt.
 You can paste it into GitHub Copilot, Claude, ChatGPT, or an agent you already use.
-Hermes Agent and Aider have their own setup prompts.
+Hermes Agent, Aider, Claude Code, GitHub Copilot in VS Code, Codex and OpenCode have setup
+prompts. The Cursor and Google Antigravity prompts ask for a compatibility check first.
+A short text test does not verify agent tool use or long context support.
 
 Keep Ollama running and preserve your existing agent configuration. In Continue,
 start with Chat mode, select the exact model tag, and send a short test message.
@@ -138,6 +140,16 @@ a newer Ollama release, shown on the card when required. We include local packag
 registry manifest and a publisher card across tasks and sizes. Each suggested use is an
 example. Download counts and third-party rankings play no part in sorting. Catalog browsing and inventory work
 offline, and source links open only when selected.
+
+### Reading a measured result
+
+The speed report reads Ollama’s [loaded model data](https://docs.ollama.com/api/ps)
+after each completed measured request. It shows the median size, GPU portion and remainder.
+The remainder is calculated from each reading. It excludes other process memory and is
+not a measurement of total system RAM. A zero remainder can coexist with a runtime using
+RAM. These snapshots can miss startup peaks. For Quick Text at the requested context,
+the report also shows the screening estimate for the installed package. Compare like
+revisions and settings. Other connectors can omit these fields.
 
 ### Starting points by memory
 

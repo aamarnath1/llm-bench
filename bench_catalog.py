@@ -111,9 +111,14 @@ MODELS = {
 }
 
 
+def quick_estimate(size: int) -> int:
+    """Return the catalog's screening estimate in bytes for a short text run."""
+    return size + max(GIB, (size + 3) // 4)
+
+
 def _fit_details(size: int, hardware: dict) -> tuple[str, int, int | None, str]:
     """Compare an estimated workload to one memory pool at a time."""
-    estimate = size + max(GIB, (size + 3) // 4)
+    estimate = quick_estimate(size)
     if hardware.get("memory_kind") == "unified":
         total = hardware.get("ram_total_bytes")
         if total is None:

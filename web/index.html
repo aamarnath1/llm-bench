@@ -24,6 +24,7 @@
       <a href="#task-evals" data-link-view="eval">Model quality</a>
       <a href="#model-guide" data-link-view="models">Models</a>
       <a href="#history-title" data-link-view="history">History</a>
+      <a href="#learn" data-link-view="learn">Learn</a>
       <button class="prompt-link" id="open-prompts" type="button">Agent prompts</button>
     </nav>
     <dialog id="prompts" aria-labelledby="prompts-title">
@@ -70,7 +71,8 @@
       <div class="overview-hero">
         <div class="overview-intro">
           <h1 id="welcome-title">Try local AI on this computer</h1>
-          <p>LLM Bench is a desktop app for testing AI models on your own hardware. See how fast a model replies, what it gets right, and whether it uses your graphics card (GPU).</p>
+          <p>Start with one reply. See how long you wait, where the model runs, and what
+            it gets right on your computer.</p>
           <details class="local-path">
             <summary>How does a local test work?</summary>
             <ol>
@@ -80,6 +82,7 @@
               <li><strong>LLM Bench</strong> times the reply or checks it against the task.</li>
             </ol>
           </details>
+          <a class="learn-link" href="#learn">New to local AI? Take the guided tour →</a>
         </div>
       <section id="first-run" class="first-run" aria-labelledby="first-run-title">
         <h2 id="first-run-title">Run your first check</h2>
@@ -95,6 +98,8 @@
         </div>
         <textarea id="first-run-prompt" class="continue-config" aria-label="Agent setup prompt" rows="4" readonly hidden></textarea>
         <p id="first-run-note" class="hint" role="status"></p>
+        <p class="hint other-engines">Already using <a href="#lm-studio">LM Studio</a>,
+          <a href="#basalt">Basalt</a> or <a href="#compatible">another local server</a>?</p>
       </section>
       </div>
       <section class="overview-destinations" aria-labelledby="destinations-title">
@@ -106,6 +111,70 @@
           <a href="#history-title"><strong>History</strong><span>Reopen saved speed tests, compare two runs, and download your results.</span><span class="card-arrow" aria-hidden="true">&rarr;</span></a>
         </div>
       </section>
+    </section>
+    <section id="learn" data-view="learn" aria-labelledby="learn-title" hidden>
+      <div class="intro">
+        <h1 id="learn-title" tabindex="-1">How local AI works</h1>
+        <p>A model is a file of learned patterns. A runtime loads it into memory and
+          uses it to predict one piece of an answer at a time. Try tracing a single reply.</p>
+      </div>
+      <ol class="flow" aria-label="A local request from start to finish">
+        <li><strong>Your prompt</strong>“Explain a solar eclipse.”</li>
+        <li><strong>Local runtime</strong>Ollama turns text into tokens.</li>
+        <li><strong>Model in memory</strong>The CPU or GPU predicts the next token.</li>
+        <li><strong>Your answer</strong>Text appears as tokens arrive.</li>
+      </ol>
+      <div class="learn-grid">
+        <section>
+          <h2>Read a speed test</h2>
+          <p>Imagine waiting 2 seconds for the first words, then watching 100 more tokens
+            arrive at 20 tokens per second. That’s roughly 7 seconds altogether.</p>
+          <div class="example-time" aria-hidden="true"><span>2 s</span><span>5 s</span></div>
+          <p class="hint">Example only. The first 2 seconds include setup and reading.
+            The next 5 seconds are writing. Thinking can add time before visible text.</p>
+          <details open><summary>What should I compare?</summary>
+            <p>For chat, look at the wait for the first visible words. For a long draft,
+              compare time to finish with similar answer lengths. For a long document,
+              check how quickly the model reads uncached input.</p>
+            <p>Run the same test on both models. The median is the middle result when you
+              sort the trials. A missing value means there wasn’t enough evidence.</p>
+          </details>
+          <details><summary>What are tokens and context?</summary>
+            <p>A token can be part of a word or punctuation. Each model splits text its own
+              way. Context is the space for instructions, conversation and output. Longer
+              conversations can need more memory to store earlier work in a cache.</p>
+          </details>
+          <a href="#speed-test">Try a speed test →</a>
+        </section>
+        <section>
+          <h2>Choose a model</h2>
+          <details open><summary>How much memory do I need?</summary>
+            <p>Download size is disk space. RAM is working memory. VRAM is memory on a
+              graphics card. Apple silicon shares one pool. A model split between CPU and
+              GPU can take longer to reply.</p>
+            <p>After a test, compare the estimate with Ollama’s loaded model reading.
+              Other apps and the runtime need space too. Leave room for them.</p>
+          </details>
+          <details><summary>What do 7B and Q4 mean?</summary>
+            <p>7B means about seven billion parameters, the numbers a model learned.
+              Q4 stores many of them with roughly four bits each. This compression,
+              called quantization, saves space and can change the answers.</p>
+          </details>
+          <details><summary>How do I check quality?</summary>
+            <p>Try asking for exactly three bullets with no introduction. Count the
+              bullets, then check the facts separately. A format check can pass even
+              when the answer is wrong. <a href="#task-evals">Try five checks</a>.</p>
+          </details>
+          <details><summary>Which tools do I need?</summary>
+            <p>Choose one runtime. Ollama runs the full tests here. LM Studio has a
+              desktop model browser. Basalt, llama.cpp, Jan and vLLM can serve a local
+              chat API, a way for apps to talk to a model.</p>
+            <p>An agent like Aider can use a model to help edit files. Start in a
+              read-only mode and check one suggestion before allowing changes.</p>
+          </details>
+          <a href="#model-guide">Find a model →</a>
+        </section>
+      </div>
     </section>
     <div data-view="benchmark" hidden>
     <section class="intro" id="speed-test">
@@ -165,14 +234,20 @@
           <p class="hint"><a href="https://lmstudio.ai/docs/developer/rest/quickstart" rel="noreferrer">LM Studio setup guide</a></p>
         </details>
         <details class="method" id="compatible">
-          <summary>Test with llama.cpp, Jan, or vLLM</summary>
-          <p class="hint">Start an OpenAI-compatible server on this computer. This speed test uses loopback servers without API authentication.</p>
+          <summary>Basalt and other local servers</summary>
+          <p class="hint">Start a local OpenAI-compatible server with a model loaded. This checks one
+            streamed reply and its timing. Quality tests and memory readings require Ollama.</p>
           <label for="compatible-provider">Local server</label>
           <select id="compatible-provider">
-            <option value="compatible">llama.cpp or custom (port 8080 by default)</option>
+            <option value="compatible">llama.cpp or custom</option>
+            <option value="basalt">Basalt (port 8080)</option>
+            <option value="basalt-alt">Basalt (port 18080)</option>
             <option value="jan">Jan (port 1337)</option>
             <option value="vllm">vLLM (port 8000)</option>
           </select>
+          <p class="hint">Use a server on this computer without API authentication.
+            Check the port shown by your server. For a different port, launch LLM Bench with <code>--compatible-port 9000</code>
+            (replace 9000 with your port) and choose custom.</p>
           <button type="button" class="secondary" id="compatible-refresh">Find local models</button>
           <label for="compatible-model" id="compatible-model-label" hidden>Model to test</label>
           <select id="compatible-model" hidden></select>
@@ -204,6 +279,7 @@
           <div class="model-summary">
             <h3 id="model-name"></h3>
             <p id="placement" class="hint"></p>
+            <p id="model-memory" class="hint" hidden></p>
             <p id="answer-count" class="answer-count"></p>
           </div>
           <p id="result-summary" class="result-summary" hidden></p>
@@ -211,7 +287,7 @@
             <div><strong>Check what it gets right</strong><p class="hint">Run five built-in tasks with this model. See which checks it passes and misses.</p></div>
             <button type="button" id="run-tested-quality" class="secondary">Run five quality checks</button>
           </div>
-          <p class="hint notes">A token is a piece of a word or punctuation. Model load is the time spent getting the model ready. <a href="#task-evals">Check answer quality</a> in Model quality.</p>
+          <p class="hint notes"><a href="#learn">Learn how to read these numbers</a>. A token is a piece of a word or punctuation. Model load is the time spent getting the model ready. <a href="#task-evals">Check answer quality</a> in Model quality.</p>
           <dl id="metrics" class="metrics" aria-label="Median per measured trial"></dl>
           <section id="result-takeaway" class="takeaway" aria-labelledby="takeaway-title" hidden>
             <h3 id="takeaway-title">What to try with this model</h3>
@@ -422,7 +498,17 @@
       <h2 id="handoff-dialog-title">Set up your tested model</h2>
       <label for="handoff-model">Tested model</label><select id="handoff-model"></select>
       <label for="handoff-target">Use this model in</label>
-      <select id="handoff-target"><option>VS Code (Continue)</option><option>Hermes Agent</option><option>Aider</option></select>
+      <select id="handoff-target">
+        <optgroup label="Local setup guides">
+          <option>VS Code (Continue)</option><option>Hermes Agent</option><option>Aider</option>
+          <option>Claude Code</option><option>GitHub Copilot in VS Code</option>
+          <option>OpenAI Codex</option><option>OpenCode</option>
+        </optgroup>
+        <optgroup label="Check compatibility first">
+          <option>Cursor</option><option>Google Antigravity</option>
+        </optgroup>
+      </select>
+      <p class="hint" id="handoff-help"></p>
       <label for="handoff-prompt">Setup prompt</label>
       <textarea id="handoff-prompt" class="continue-config" rows="6" readonly></textarea>
       <div class="handoff-links">

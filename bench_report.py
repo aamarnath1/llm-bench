@@ -3,7 +3,8 @@
 from statistics import median
 from typing import Any
 
-from bench_presets import COLD, DEEP, LM_STUDIO, PRESETS, VISION
+from bench_catalog import GIB, quick_estimate
+from bench_presets import COLD, DEEP, LM_STUDIO, PRESETS, SHORT, VISION
 
 SCHEMA_VERSION = 1
 NS_PER_SECOND = 1_000_000_000
@@ -76,6 +77,33 @@ def placement(observation: dict) -> str:
     if gpu_bytes == 0:
         return "CPU"
     return "GPU" if gpu_bytes == size else "mixed"
+
+
+def memory_reading(run: dict) -> str | None:
+    """Explain observed Ollama residency without changing saved summary verification."""
+    observations = [
+        trial["residency"] for trial in run["trials"]
+        if trial["phase"] == "measure" and trial["status"] == "complete"
+        and placement(trial["residency"]) != "unknown"
+    ]
+    if not observations:
+        return None
+    total = median(row["size"] for row in observations)
+    gpu = median(row["size_vram"] for row in observations)
+    host = median(row["size"] - row["size_vram"] for row in observations)
+    text = (
+        f"Ollama reported {total / GIB:.2f} GiB of loaded model memory "
+        f"({gpu / GIB:.2f} GiB on GPU, {host / GIB:.2f} GiB outside GPU). "
+        f"Medians from {len(observations)} post-response readings. "
+        "Process RAM and peak device use can be higher."
+    )
+    size = count(run["model"].get("package_bytes"))
+    if size and run["preset"]["id"] == SHORT and all(
+        row.get("context_length") == PRESETS[SHORT]["options"]["num_ctx"] for row in observations
+    ):
+        estimate = quick_estimate(size)
+        text += f" Pre-run estimate: {estimate / GIB:.2f} GiB."
+    return text
 
 
 def summarize(run: dict) -> dict:
@@ -215,6 +243,8 @@ def render(run: dict, *, summary: dict | None = None) -> str:
         f"- Measured trials: {summary['completed']} completed, {summary['attempted']} attempted, "
         f"{preset['repetitions']} planned, {summary['short_outputs']} short outputs",
     ]
+    if reading := memory_reading(run):
+        lines.append(f"- {reading}")
     if run["status"] == "running":
         lines.append("- Checkpoint saved during the run. Only recorded trials are included.")
     if run.get("error"):
