@@ -257,7 +257,7 @@ function updateFirstRun(busy) {
     : !ollamaOnline ? ollamaInstalled ? "Open Ollama, then check the connection."
       : "Install and open Ollama. It runs AI models on this computer."
     : !names.length ? downloadsSupported ? "Get a small starter model to try a reply. The download is about 398 MB."
-      : "Update Ollama to download a starter model here." : "Pick one of your models. We’ll check how fast it replies and where it runs.";
+      : "Update Ollama to download a starter model here." : "Choose a model. We’ll warm it up, then time five replies using More time to answer.";
   const messageField = byId("first-run-message");
   if (messageField.textContent !== firstMessage) messageField.textContent = firstMessage;
   const note = byId("first-run-note");
@@ -713,6 +713,7 @@ function showRun({running: active, stopping: stopPending, result, memory, error,
   } else {
     status.textContent = "Run a quick test to see how long your model takes to answer.";
   }
+  byId("speed-example").hidden = Boolean(active || result || error);
   byId("details").hidden = !result || (active && !attempted && !(cold && result.trials.length));
   byId("speed-lesson").hidden = !result || !exports.includes("summary.md");
   byId("exports").hidden = !result || !exports.length;
@@ -731,7 +732,7 @@ function showRun({running: active, stopping: stopPending, result, memory, error,
   const placementLabel = placements.length
     ? `Ran on ${placements.join(" / ")}` : "The runtime did not report where the model ran.";
   byId("placement").textContent = `${runTest} · ${placementLabel}`;
-  byId("model-memory").hidden = !memory;
+  byId("model-memory").closest("details").hidden = !memory;
   byId("model-memory").textContent = memory || "";
   const requestMode = result.preset.think_requested;
   const thinking = requestMode === false ? "Thinking off requested"
@@ -855,7 +856,7 @@ function showTakeaway(result, active) {
   prompt.hidden = true;
   if (!first.n) {
     task.textContent = "The model ran but gave no visible answer in the measured trials.";
-    limit.textContent = "Try Answer responsiveness or a smaller chat model before judging how it feels to use.";
+    limit.textContent = "Try More time to answer or choose a smaller chat model.";
   } else if (first.n < result.summary.completed || result.status !== "complete") {
     task.textContent = `Visible answers arrived in ${first.n} of ${result.summary.completed} finished trials.`;
     limit.textContent = "Repeat this test and check whether the answers are consistent before trying a longer task.";
@@ -886,7 +887,9 @@ function showAnswer(summary, completed, capped) {
     : first.n ? `When an answer appeared, the typical wait was ${seconds(first.median)}.`
     : "The model finished without showing an answer.";
   const finish = total.n ? ` A typical request ended after ${seconds(total.median)}.` : "";
-  const limited = capped ? " Some replies reached the test’s length limit." : "";
+  const limited = capped > 0 && capped === completed.length
+    ? " Every reply reached the length limit."
+    : capped ? " Some replies reached the length limit." : "";
   message.textContent = wait + finish + limited;
 
   const trial = completed.find(({client}) => Number.isFinite(client.first_text_ns)
@@ -899,7 +902,9 @@ function showAnswer(summary, completed, capped) {
     byId("answer-timing-text").textContent = `Trial ${trial.index}: answer appears at ${seconds(firstNs / 1e6)}. Request ends at ${seconds(totalNs / 1e6)}.`;
   }
 
-  const excerpt = completed.find((attempt) => attempt.answer_excerpt)?.answer_excerpt;
+  const example = completed.find((attempt) => attempt.answer_excerpt);
+  const excerpt = example?.answer_excerpt;
+  if (example) byId("answer-label").textContent = `Trial ${example.index} · Model reply`;
   byId("answer-preview").hidden = !excerpt;
   byId("answer-text").textContent = excerpt || "";
 }
@@ -1283,7 +1288,6 @@ function updateHandoff() {
   const names = candidates.filter(({name, digest}) => Object.hasOwn(installedDigests, name)
     && (!digest || installedDigests[name] === digest.replace(/^sha256:/, ""))).map(({name}) => name);
   byId("model-handoff").hidden = !ollamaOnline || !names.length;
-  byId("quality-agent").hidden = currentView !== "eval" || !ollamaOnline || !names.length;
   const field = byId("handoff-model");
   if (JSON.stringify(names) === JSON.stringify([...field.options].map((option) => option.value))) return;
   const previous = field.value;
@@ -1326,7 +1330,6 @@ function openHandoff() {
   handoffDialog.showModal();
 }
 byId("open-handoff").addEventListener("click", openHandoff);
-byId("open-quality-handoff").addEventListener("click", openHandoff);
 byId("handoff-target").addEventListener("change", refreshHandoffPrompt);
 byId("handoff-model").addEventListener("change", refreshHandoffPrompt);
 async function copyPrompt(field, status) {
@@ -1374,7 +1377,9 @@ function showEvalResults(results, settings) {
     : {quick: "Quick check", standard: "Standard", full: "Full pack"}[settings.profile];
   const context = [profile, `${settings.pack.tasks} task${settings.pack.tasks === 1 ? "" : "s"} per model`, `${settings.reps} run${settings.reps === 1 ? "" : "s"} per task`,
     `Thinking: ${settings.think}`, `Pack ${settings.pack.sha256.slice(0, 12)}`];
-  container.append(evalElement("p", context.join(" · "), "hint"));
+  const settingsDetail = evalElement("details", "", "method");
+  settingsDetail.append(evalElement("summary", "Test settings"),
+    evalElement("p", context.join(" · "), "hint"));
   const cards = evalElement("div", "", "eval-grid");
   const attempts = evalElement("div", "", "eval-attempts");
   for (const result of results) {
@@ -1442,9 +1447,12 @@ function showEvalResults(results, settings) {
       }
       if (task.error) row.append(evalElement("p", task.error, "hint"));
       if (checks.children.length) row.append(checks);
-      if (task.text) row.append(evalElement("blockquote", task.text, "eval-answer"));
+      if (task.text) {
+        row.append(evalElement("p", "Model reply", "hint"),
+          evalElement("blockquote", task.text, "eval-answer"));
+      }
       report.append(row);
-      if (missed) report.append(evalElement("p", `${missed.name} · ${missed.detail}`, "hint eval-miss"));
+      if (missed) title.append(evalElement("span", `${missed.name} · ${missed.detail}`, "hint eval-miss"));
     }
     attempts.append(report);
   }
@@ -1454,13 +1462,14 @@ function showEvalResults(results, settings) {
     : "The score covers these tasks only. It can’t predict how often the model will " +
       "be right in everyday use.";
   container.append(cards, evalElement("p", meaning +
-    " Compare the same settings. A faster reply can still miss a requirement.", "hint"), attempts);
+    " Compare the same settings. A faster reply can still miss a requirement.", "hint"), attempts, settingsDetail);
 }
 
 async function refreshEval() {
   try {
     const state = await request("/api/eval");
     evalActive = state.status === "running";
+    byId("quality-example").hidden = state.status !== "idle";
     const status = byId("eval-status");
     const progress = byId("eval-progress");
     progress.hidden = !evalActive;
@@ -1678,6 +1687,18 @@ async function poll() {
       && !byId("check-ollama").disabled) refreshModels(null, true);
   setTimeout(poll, running || downloading || evalActive ? 650 : 2500);
 }
+
+const rate = byId("token-rate");
+function illustrateSpeed() {
+  const duration = 100 / rate.valueAsNumber;
+  byId("rate-label").textContent = `${rate.value} tok/s`;
+  byId("write-time").style.flexGrow = String(duration);
+  byId("write-time").textContent = `${format.format(duration)} s`;
+  byId("example-total").textContent =
+    `2 s waiting + ${format.format(duration)} s writing ≈ ${format.format(2 + duration)} seconds total`;
+}
+rate.addEventListener("input", illustrateSpeed);
+illustrateSpeed();
 
 showView();
 refreshModels();

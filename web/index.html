@@ -63,7 +63,7 @@
       </div>
       <p id="active-test-error" role="status" class="hint"></p>
     </aside>
-    <section hidden class="handoff-panel" id="model-handoff" aria-labelledby="handoff-title" hidden>
+    <section class="handoff-panel" id="model-handoff" aria-labelledby="handoff-title" hidden>
       <div><h2 id="handoff-title">Use a tested model</h2><p class="hint">Get a short setup prompt for the tool you use.</p></div>
       <button type="button" class="primary" id="open-handoff">Get agent setup prompt</button>
     </section>
@@ -115,23 +115,50 @@
     <section id="learn" data-view="learn" aria-labelledby="learn-title" hidden>
       <div class="intro">
         <h1 id="learn-title" tabindex="-1">How local AI works</h1>
-        <p>A model is a file of learned patterns. A runtime loads it into memory and
-          uses it to predict one piece of an answer at a time. Try tracing a single reply.</p>
+        <p>Start with a sentence. Follow it through a model, then try changing how fast
+          the answer arrives. You can explore this page without installing anything.</p>
       </div>
+      <section class="primer">
+        <div>
+          <h2>What is a model?</h2>
+          <p>A language model is a computer program trained to predict what comes next
+            in text. Its learned patterns are stored as numbers in files you can download.
+            A runtime, such as Ollama, opens those files and runs the model on your computer.</p>
+          <p>Your message is called a <strong>prompt</strong>. The model reads it in
+            small pieces called <strong>tokens</strong>. Each new token becomes part of
+            the text it uses to predict the next one.</p>
+        </div>
+        <figure class="tokens">
+          <figcaption>One possible way to split a prompt</figcaption>
+          <div aria-label="Write a poem about rain.">
+            <span>Write</span><span>a</span><span>poem</span><span>about</span><span>rain</span><span>.</span>
+          </div>
+          <p class="hint">Five words, six tokens in this example. A token can include
+            a space, part of a word or punctuation. Different models split text differently.</p>
+        </figure>
+      </section>
       <ol class="flow" aria-label="A local request from start to finish">
-        <li><strong>Your prompt</strong>“Explain a solar eclipse.”</li>
-        <li><strong>Local runtime</strong>Ollama turns text into tokens.</li>
-        <li><strong>Model in memory</strong>The CPU or GPU predicts the next token.</li>
-        <li><strong>Your answer</strong>Text appears as tokens arrive.</li>
+        <li><strong>1 · You ask</strong>“Write a poem about rain.”</li>
+        <li><strong>2 · The runtime reads</strong>It converts tokens into numbers.</li>
+        <li><strong>3 · The model predicts</strong>Your processor or graphics card does the math.</li>
+        <li><strong>4 · You see a reply</strong>“Rain taps the window…”</li>
       </ol>
       <div class="learn-grid">
         <section>
-          <h2>Read a speed test</h2>
-          <p>Imagine waiting 2 seconds for the first words, then watching 100 more tokens
-            arrive at 20 tokens per second. That’s roughly 7 seconds altogether.</p>
-          <div class="example-time" aria-hidden="true"><span>2 s</span><span>5 s</span></div>
-          <p class="hint">Example only. The first 2 seconds include setup and reading.
-            The next 5 seconds are writing. Thinking can add time before visible text.</p>
+          <h2>What are tokens per second?</h2>
+          <p>Writing speed tells you how many tokens the model generates each second.
+            At 20 tokens per second (tok/s), another 100 tokens take about 5 seconds.
+            This can include thinking you don’t see.</p>
+          <div class="speed-example">
+            <label for="token-rate">Try a speed <output id="rate-label" for="token-rate"></output></label>
+            <input id="token-rate" type="range" min="5" max="100" step="5" value="20">
+            <div class="example-time" aria-hidden="true">
+              <span>2 s</span><span id="write-time"></span>
+            </div>
+            <p id="example-total" aria-live="polite"></p>
+            <p class="hint">Illustration only. The light bar is a fixed wait for the first
+              words. The dark bar is the time to generate 100 more tokens.</p>
+          </div>
           <details open><summary>What should I compare?</summary>
             <p>For chat, look at the wait for the first visible words. For a long draft,
               compare time to finish with similar answer lengths. For a long document,
@@ -139,26 +166,38 @@
             <p>Run the same test on both models. The median is the middle result when you
               sort the trials. A missing value means there wasn’t enough evidence.</p>
           </details>
-          <details><summary>What are tokens and context?</summary>
-            <p>A token can be part of a word or punctuation. Each model splits text its own
-              way. Context is the space for instructions, conversation and output. Longer
+          <details><summary>How much can a model remember?</summary>
+            <p>Context is the space for instructions, conversation and output. Longer
               conversations can need more memory to store earlier work in a cache.</p>
           </details>
           <a href="#speed-test">Try a speed test →</a>
         </section>
         <section>
-          <h2>Choose a model</h2>
+          <h2>What does 7B Q4 mean?</h2>
+          <p>A <strong>parameter</strong> is a number the model learned during training.
+            Think of a dial that affects which token it predicts. A 7B model has about
+            seven billion of these numbers. More parameters alone can’t guarantee a better reply.</p>
+          <p>A <strong>bit</strong> is a single 0 or 1. Eight bits make a byte.
+            Using fewer bits to store each number saves space but can lose precision.
+            This is called <strong>quantization</strong>.</p>
+          <figure class="bits">
+            <figcaption>Space for one number</figcaption>
+            <div><span>4 bits</span><code>0101</code></div>
+            <div><span>8 bits</span><code>01011001</code></div>
+            <p class="hint">Q4 uses roughly four bits for many parameters. A 7B model
+              at exactly four bits per number would need 3.5 GB for those numbers alone.
+              File overhead and working memory add to that.</p>
+          </figure>
           <details open><summary>How much memory do I need?</summary>
             <p>Download size is disk space. RAM is working memory. VRAM is memory on a
-              graphics card. Apple silicon shares one pool. A model split between CPU and
-              GPU can take longer to reply.</p>
+              graphics card. Apple silicon shares one pool. A CPU is the main processor. A GPU is a processor
+              built for many calculations at once. When a model splits work between
+              them, some layers stay in RAM and others use VRAM.</p>
+            <p>For example, if Ollama reports 3 GiB loaded and 2 GiB on the GPU,
+              the remaining 1 GiB is outside the GPU. Your system can use more than this.
+              A GiB is a unit of memory, about 1.07 GB.</p>
             <p>After a test, compare the estimate with Ollama’s loaded model reading.
               Other apps and the runtime need space too. Leave room for them.</p>
-          </details>
-          <details><summary>What do 7B and Q4 mean?</summary>
-            <p>7B means about seven billion parameters, the numbers a model learned.
-              Q4 stores many of them with roughly four bits each. This compression,
-              called quantization, saves space and can change the answers.</p>
           </details>
           <details><summary>How do I check quality?</summary>
             <p>Try asking for exactly three bullets with no introduction. Count the
@@ -177,9 +216,10 @@
       </div>
     </section>
     <div data-view="benchmark" hidden>
-    <section class="intro" id="speed-test">
+    <section class="intro banner" id="speed-test">
       <h1 id="speed-title" tabindex="-1">Speed test</h1>
-      <p>Measure how long this computer takes to start and finish a response.</p>
+      <p>Time the wait for the first words and see how quickly the rest of the answer arrives.</p>
+        <svg viewBox="0 0 120 84" aria-hidden="true"><path d="M12 65A48 48 0 0 1 108 65"/><path d="M60 65 87 30"/><circle cx="60" cy="65" r="6"/><path d="M25 54h4m5-19 4 4m22-13v5m31 23h4"/></svg>
     </section>
     <fieldset class="test-picker" aria-describedby="preset-description">
       <legend>Choose a speed test for Ollama</legend>
@@ -188,7 +228,7 @@
     </fieldset>
     <div class="workspace">
       <section class="setup" aria-labelledby="setup-title">
-        <h2 id="setup-title" tabindex="-1">Model setup</h2>
+        <h2 id="setup-title" tabindex="-1">Choose a model</h2>
         <form id="run-form">
           <p id="model-status" class="hint" role="status">Connecting to Ollama…</p>
           <p id="ollama-update" class="hint" hidden>
@@ -262,15 +302,18 @@
         <div class="result-header">
           <div><h2 id="results-title">Your test result</h2><p id="run-status" class="hint" role="status">Loading results…</p></div>
           <div class="exports" id="exports" hidden>
-            <a class="secondary" id="markdown" aria-label="Download Markdown" hidden><span aria-hidden="true">↓</span> Markdown</a>
+            <a class="secondary" id="markdown" aria-label="Download Markdown" hidden><span aria-hidden="true">↓</span> Markdown report</a>
             <a class="secondary" id="json" aria-label="Download JSON" hidden><span aria-hidden="true">↓</span> JSON</a>
           </div>
         </div>
-        <div id="speed-lesson" class="lesson" hidden>
-            <p>Download the Markdown report and ask your AI chat to walk you through it.</p>
-            <button type="button" class="secondary" data-lesson="speed">Get teaching prompt</button>
-          </div>
-          <div id="answer-recovery" class="result-actions" hidden>
+        <aside class="first-example" id="speed-example" hidden>
+          <h3>What will I see?</h3>
+          <p>Each attempt is called a trial. Quick text starts with a warm-up, then
+            times five trials asking the model to write a travel guide.</p>
+          <p>Look for the wait before the first words and how quickly the model writes.
+            <a href="#learn">Try a timing example</a>.</p>
+        </aside>
+        <div id="answer-recovery" class="result-actions" hidden>
           <p>Try the same model with more room to answer.</p>
           <button type="button" id="retry-answer" class="secondary">Retry with more time</button>
         </div>
@@ -279,39 +322,46 @@
           <div class="model-summary">
             <h3 id="model-name"></h3>
             <p id="placement" class="hint"></p>
-            <p id="model-memory" class="hint" hidden></p>
+            <details class="memory-details" hidden>
+              <summary>How much memory did it use?</summary>
+              <p id="model-memory" class="hint"></p>
+            </details>
             <p id="answer-count" class="answer-count"></p>
           </div>
           <p id="result-summary" class="result-summary" hidden></p>
+          <dl id="metrics" class="metrics" aria-label="Median per measured trial"></dl>
+          <figure id="answer-timeline" class="answer-timeline" hidden>
+            <div class="answer-track" aria-hidden="true"><span id="answer-wait"></span></div>
+            <figcaption id="answer-timing-text" class="hint"></figcaption>
+          </figure>
+          <details class="method" id="answer-preview" open hidden>
+            <summary id="answer-label">See what the model wrote</summary>
+            <blockquote id="answer-text"></blockquote>
+            <p class="hint">An excerpt from the test. Judge the answer separately from its speed.</p>
+          </details>
+          <div id="speed-lesson" class="lesson" hidden>
+            <p>Download the Markdown report above and ask your AI chat to explain it.</p>
+            <button type="button" class="secondary" data-lesson="speed">Get teaching prompt</button>
+          </div>
+          <p class="hint notes"><a href="#learn">How do I read these numbers?</a></p>
           <div id="next-quality" class="result-actions" hidden>
             <div><strong>Check what it gets right</strong><p class="hint">Run five built-in tasks with this model. See which checks it passes and misses.</p></div>
             <button type="button" id="run-tested-quality" class="secondary">Run five quality checks</button>
           </div>
-          <p class="hint notes"><a href="#learn">Learn how to read these numbers</a>. A token is a piece of a word or punctuation. Model load is the time spent getting the model ready. <a href="#task-evals">Check answer quality</a> in Model quality.</p>
-          <dl id="metrics" class="metrics" aria-label="Median per measured trial"></dl>
           <section id="result-takeaway" class="takeaway" aria-labelledby="takeaway-title" hidden>
             <h3 id="takeaway-title">What to try with this model</h3>
             <p id="takeaway-task"></p>
             <p id="takeaway-prompt"></p>
             <p id="takeaway-limit" class="hint"></p>
           </section>
-          <figure id="answer-timeline" class="answer-timeline" hidden>
-            <div class="answer-track" aria-hidden="true"><span id="answer-wait"></span></div>
-            <figcaption id="answer-timing-text" class="hint"></figcaption>
-          </figure>
-          <details class="method" id="answer-preview" open hidden>
-            <summary>See what the model wrote</summary>
-            <blockquote id="answer-text"></blockquote>
-            <p class="hint">An excerpt from the test. Judge the answer separately from its speed.</p>
-          </details>
           <section id="startup-result" class="model-summary" aria-labelledby="startup-title" hidden>
             <h3 id="startup-title">Startup request</h3>
             <p id="startup-detail" class="hint"></p>
           </section>
           <h3 id="warm-heading" class="warm-heading" hidden>Warm trials</h3>
           <p id="notes" class="hint notes" hidden></p>
-          <section class="method trial-detail" id="trial-detail" aria-labelledby="trial-title" hidden>
-            <h3 id="trial-title">Trial timings and test settings</h3>
+          <details class="method trial-detail" id="trial-detail" hidden>
+            <summary>Trial timings and test settings</summary>
             <p id="configuration" class="hint"></p>
             <div class="table-scroll" tabindex="0" role="region" aria-label="Trial timing table">
               <table>
@@ -327,7 +377,7 @@
               </table>
             </div>
             <p class="hint">Bars share one time scale. Total is measured separately by the app and includes waiting.</p>
-          </section>
+          </details>
           <details class="method">
             <summary>How we measure</summary>
             <p>Each number is the middle value across trials that supplied a valid measurement. Higher is faster for tokens per second. Lower is faster for time.</p>
@@ -336,8 +386,8 @@
         </div>
       </section>
     </div>
-    <section class="method machine-bench" aria-labelledby="machine-title">
-      <h2 id="machine-title">Machine benchmark</h2>
+    <details class="method machine-bench">
+      <summary>Advanced · Import a llama-bench hardware test</summary>
       <p>Import an official llama-bench JSON report to see prompt processing and generation throughput on specific hardware. The file is read in this browser.</p>
       <label for="machine-report">llama-bench JSON report</label>
       <input type="file" id="machine-report" accept=".json,application/json">
@@ -354,16 +404,18 @@
         <pre><code>llama-bench -m model.gguf -p 512 -n 128 -r 5 -t 6 -ngl 0 -o json &gt; machine.json</code></pre>
         <p>Use the same model file, llama.cpp build and test settings for each comparison. For GPU testing, select a GPU-enabled llama.cpp build and set the number of layers to offload. <a href="https://github.com/ggml-org/llama.cpp/tree/master/tools/llama-bench" rel="noreferrer">Upstream instructions</a></p>
       </details>
-    </section>
+    </details>
     </div>
     <section id="task-evals" data-view="eval" aria-labelledby="eval-title" hidden>
-      <div class="intro">
+      <div class="intro banner">
         <h1 id="eval-title" tabindex="-1">Model quality</h1>
-        <p>Run the same tasks on your installed Ollama models. See what they got right, which checks they missed, and how fast they answered.</p>
+        <p>Start with five tasks. Open any answer to see what the model got right and
+          which instructions it missed.</p>
+        <svg viewBox="0 0 120 84" aria-hidden="true"><rect x="24" y="9" width="72" height="64" rx="12"/><path d="m37 29 5 5 9-11m-14 30 5 5 9-11M62 29h20M62 53h14"/></svg>
       </div>
       <div class="workspace">
         <section class="setup" aria-labelledby="eval-setup-title">
-          <h2 id="eval-setup-title">Set up your evaluation</h2>
+          <h2 id="eval-setup-title">Choose what to test</h2>
           <form id="eval-form">
             <label for="eval-model">Ollama model</label>
             <select id="eval-model" required></select>
@@ -389,7 +441,7 @@
               <label for="eval-think">Thinking</label>
               <select id="eval-think"><option value="off">Off where supported</option><option value="default">Model default</option><option value="on">On</option></select>
             </details>
-            <button class="primary" id="eval-run" disabled>Run evaluation</button>
+            <button class="primary" id="eval-run" disabled>Run quality test</button>
           </form>
           <button type="button" class="secondary stop" id="eval-stop" hidden>Stop after current task</button>
           <p class="hint action-status" id="eval-action" role="status"></p>
@@ -401,14 +453,16 @@
             <a class="secondary" id="eval-report" hidden>Download report</a>
           </div>
           <progress id="eval-progress" aria-label="Evaluation tasks attempted" hidden></progress>
+          <aside class="first-example" id="quality-example" hidden>
+            <h3>How does a check work?</h3>
+            <p>Imagine asking for exactly two colors. The answer “blue, green, yellow”
+              names valid colors but misses the instruction to give only two.</p>
+            <p>After the test, open a task to compare the model’s reply with each rule.</p>
+          </aside>
+          <div id="eval-results" class="eval-results"></div>
           <div id="quality-lesson" class="lesson" hidden>
             <p>Download the quality report and ask your AI chat to walk you through it.</p>
             <button type="button" class="secondary" data-lesson="quality">Get teaching prompt</button>
-          </div>
-          <div id="eval-results" class="eval-results"></div>
-          <div id="quality-agent" class="result-actions" hidden>
-            <div><strong>Try it with your agent</strong><p class="hint">Copy a setup prompt for your tool and start with one task you can check.</p></div>
-            <button type="button" id="open-quality-handoff" class="secondary">Get agent setup prompt</button>
           </div>
           <details class="method">
             <summary>How scoring works</summary>
@@ -420,9 +474,12 @@
       </div>
     </section>
     <section class="results model-section" id="model-guide" data-view="models" aria-labelledby="guide-title" hidden>
-      <h1 id="guide-title" tabindex="-1">Find a model for this computer</h1>
-      <p>Choose a task, then compare download sizes. We sort by estimated memory fit and
-        then by size. Run a test to check speed and answer quality.</p>
+      <div class="intro banner">
+        <h1 id="guide-title" tabindex="-1">Find a model for this computer</h1>
+        <p>Pick what you want to do. We show models by estimated memory fit, then
+          download size. Try a small one first.</p>
+        <svg viewBox="0 0 120 84" aria-hidden="true"><path d="m14 26 46-19 46 19-46 19zM14 42l46 19 46-19M14 58l46 19 46-19"/></svg>
+      </div>
       <section class="hardware device-overview" aria-labelledby="hardware-title">
         <div class="result-header">
           <div><h2 id="hardware-title">This computer</h2><p id="hardware-status" class="hint" role="status">Reading hardware…</p></div>
