@@ -21,20 +21,45 @@ or OpenCode. Cursor and Google Antigravity have compatibility checks only. These
 instructions for your assistant. LLM Bench does not configure or launch agents.
 [Follow the Windows walkthrough](https://github.com/aamarnath1/llm-bench/blob/main/BENCHMARK-GUIDE.md#use-a-tested-model-in-continue).
 
+## Update on Windows
+
+Close the previous launcher after active tests finish. Download the Windows x64 ZIP from
+the release page. If a checksum is provided, compare it with the output of
+`Get-FileHash .\llm-bench-windows-x64.zip -Algorithm SHA256` in PowerShell.
+Extract the **entire** ZIP into a new folder. Keep the old folder until you have opened
+the new executable and checked History. Default Windows reports stay under
+`%LOCALAPPDATA%\LLM Bench\results`. If you used `--out`, use that same path again.
+Keep your existing runtime and models. To roll back, close the new launcher and reopen
+the old one. A browser tab from a previous launch needs a new launcher session.
+
+## Runtime support in this checkout
+
+The download links above point to beta.11. The additional connector tests below require
+a build from this branch.
+
 Already use LM Studio? Start its local server, then open **Test with LM Studio (preview)** in LLM Bench to
 run the short text preview. It uses the local server on port 1234. [Start the LM Studio server](https://lmstudio.ai/docs/developer/rest/quickstart).
 
-Open **Model quality** in the dashboard. Select one or two
-installed Ollama models to compare task scores and generation speed. Start with the
+Open **Model quality**, choose Ollama, LM Studio, Basalt or llama.cpp, then pick
+one or two models from that server. For LM Studio, use a chat model available on both
+the native model list and the local OpenAI-compatible chat endpoint. Tool tasks use
+canned data only. Models need tool calling support to pass them. Non-Ollama quality
+checks score answers only. Use Speed test for response times. Start with the
 five-task quick check from the bundled synthetic pack, or choose **IFEval** for the
 published instruction-following benchmark. **Machine benchmark** reads native
 llama-bench JSON reports for hardware throughput comparisons.
 
-Under **Speed test**, use **Basalt and other local servers** for a single timed reply.
+Under **Speed test**, use **Basalt and other local servers** for one timed reply
+or **Run five trials and save report**. The latter excludes one warm-up and records
+first visible text and elapsed time for five prompts. Writing speed requires server
+timing counters. Unavailable values are left blank or marked unavailable. Use History
+to compare equivalent settings. Download Markdown or JSON from the speed result.
 Choose Basalt on 8080 or 18080, llama.cpp on 8080, Jan on 1337, or vLLM on 8000. For another port,
 launch with `--compatible-port PORT` and choose custom. The server must provide
 `GET /v1/models` and streaming `POST /v1/chat/completions` on loopback without a key.
-Use a local model. A server can forward requests elsewhere even when its address is local.
+Quality checks also need non-streaming chat completions. If a test is interrupted,
+restart the server, refresh models, and repeat the test. Check the completed trial count
+before comparing results. Use a local model. A server can forward requests elsewhere even when its address is local.
 
 ## What you'll see
 

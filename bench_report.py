@@ -4,7 +4,7 @@ from statistics import median
 from typing import Any
 
 from bench_catalog import GIB, quick_estimate
-from bench_presets import COLD, DEEP, LM_STUDIO, PRESETS, SHORT, VISION
+from bench_presets import COLD, COMPATIBLE, DEEP, LM_STUDIO, PRESETS, SHORT, VISION
 
 SCHEMA_VERSION = 1
 NS_PER_SECOND = 1_000_000_000
@@ -52,7 +52,7 @@ def trial_metrics(trial: dict, minimum_decode_tokens: int) -> dict:
     prefill_ns = count(final.get("prompt_eval_duration"))
     if prompt is not None and cached is not None and cached < prompt and prefill_ns:
         metrics["prefill_tps"] = (prompt - cached) * NS_PER_SECOND / prefill_ns
-    native = trial.get("lm_studio", {})
+    native = trial.get("lm_studio") or trial.get("compatible", {})
     output = count(native.get("total_output_tokens"))
     speed = native.get("tokens_per_second")
     if output is not None and output >= minimum_decode_tokens and (
@@ -131,6 +131,9 @@ def summarize(run: dict) -> dict:
                 instance != run["trials"][0].get("model_instance_id")
             ):
                 raise ValueError("Completed trial is missing a consistent LM Studio model instance")
+        elif preset_id == COMPATIBLE:
+            if not isinstance(trial.get("compatible"), dict):
+                raise ValueError("Missing compatible server observations")
         elif not has_generation_counters(trial["ollama"]):
             raise ValueError("Completed trial is missing valid generation counters")
         client = trial["client"]
@@ -159,7 +162,8 @@ def summarize(run: dict) -> dict:
         "short_outputs": sum(
             (output := count(trial["lm_studio"].get("total_output_tokens")
                              if preset_id == LM_STUDIO else
-                             trial["ollama"].get("eval_count"))) is not None
+                             trial["compatible"].get("total_output_tokens")
+                             if preset_id == COMPATIBLE else trial["ollama"].get("eval_count"))) is not None
             and output < minimum for trial in completed
         ),
         "placement": sorted({placement(trial["residency"]) for trial in completed}),
@@ -221,7 +225,7 @@ def render(run: dict, *, summary: dict | None = None) -> str:
     if summary is None:
         summary = summarize(run)
     preset = run["preset"]
-    if preset["id"] == LM_STUDIO:
+    if preset["id"] in (LM_STUDIO, COMPATIBLE):
         return render_lm_studio(run, summary)
     model = run["model"]
     thinking = "model-default thinking"
@@ -343,23 +347,33 @@ def render(run: dict, *, summary: dict | None = None) -> str:
 
 
 def render_lm_studio(run: dict, summary: dict) -> str:
-    """Render the native LM Studio run with metric provenance."""
+    """Render a local chat run with its runtime and metric provenance."""
     model = run["model"]
     preset = run["preset"]
     thinking = "off requested" if preset.get("think_requested") is False else "model default"
     visible = summary["metrics"]["first_text_ms"]["n"]
+    runtime = display(preset.get("runtime", "Compatible")
+                      if preset["id"] == COMPATIBLE else "LM Studio")
+    context = preset["options"].get("num_ctx")
+    context_note = f"{context} context requested" if context else "server context"
+    capped = sum(t.get("limited", False) for t in run["trials"] if t["index"])
     lines = [
-        "# Local LLM benchmark · LM Studio", "",
+        f"# Local LLM benchmark · {runtime}", "",
         f"- Run: {display(run['run_id'])} ({display(run['status'])})",
         f"- Model: {display(model['name'])} ({display(model.get('quantization'))})",
         f"- Platform: {display(run['platform'])}",
-        f"- Preset: {display(preset['id'])}, {preset['options']['num_ctx']} context requested",
+        f"- Preset: {display(preset['id'])}, {context_note}",
         f"- Measured trials: {summary['completed']} of {preset['repetitions']} completed",
         f"- Thinking: {thinking}. Visible answers: {visible} of {summary['completed']}.",
-        "- Writing speed is reported by LM Studio and may include reasoning tokens.",
+        f"- Writing speed uses {runtime} counters when available and may include reasoning tokens.",
         "- First visible text and full response time use the client monotonic clock.",
         "- Uncached prefill, placement and actual context are unavailable for this connector.",
     ]
+    if capped:
+        lines.append(f"- Replies cut off at the token limit: {capped}.")
+    for trial in run["trials"]:
+        if trial.get("error"):
+            lines.append(f"- Request {trial['index']}: {display(trial['error'])}")
     if run.get("error"):
         lines.append(f"- Error: {display(run['error'])}")
     lines.extend([
@@ -367,7 +381,7 @@ def render_lm_studio(run: dict, summary: dict) -> str:
     ])
     for metric, label in METRICS.items():
         if metric == "decode_tps":
-            label = "LM Studio reported tokens/s"
+            label = f"{runtime} reported tokens/s"
         stats = summary["metrics"][metric]
         cells = " | ".join(display(stats[key]) for key in ("median", "min", "max", "n"))
         lines.append(f"| {label} | {cells} |")

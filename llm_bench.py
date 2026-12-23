@@ -18,9 +18,10 @@ import time
 from uuid import uuid4
 
 from bench_hardware import read_hardware
+import bench_compatible
 import bench_lm_studio
 from bench_presets import (
-    COLD, DEEP, LM_STUDIO, PRESETS, SHORT, TOPICS, VISION, short_prompt, thinking_request,
+    COLD, COMPATIBLE, DEEP, LM_STUDIO, PRESETS, SHORT, TOPICS, VISION, short_prompt, thinking_request,
 )
 from bench_report import FIELDS, SCHEMA_VERSION, has_generation_counters, render, summarize
 from bench_runtime import BenchError
@@ -56,9 +57,11 @@ def local_job(port: int, runtime: str = "Ollama") -> Iterator[None]:
 
 
 @contextmanager
-def ollama_request(port: int, path: str, body: dict | None = None) -> Iterator[HTTPResponse]:
+def ollama_request(port: int, path: str, body: dict | None = None, *,
+                   timeout: float | None = None) -> Iterator[HTTPResponse]:
     """Open an HTTP request directly to the local runtime."""
-    timeout = 180 if path in ("/api/generate", "/api/pull") else 5
+    if timeout is None:
+        timeout = 180 if path in ("/api/generate", "/api/pull") else 5
     connection = HTTPConnection("127.0.0.1", port, timeout=timeout)
     try:
         if body is None:
@@ -274,10 +277,14 @@ def benchmark(
         if preset_id == LM_STUDIO:
             port = bench_lm_studio.PORT
         with local_job(0, "LLM Bench hardware"), local_job(
-            port, "LM Studio" if preset_id == LM_STUDIO else "Ollama",
+            port, {LM_STUDIO: "LM Studio", COMPATIBLE: "Compatible"}.get(preset_id, "Ollama"),
         ):
             run["host_hardware"] = read_hardware()
-            if preset_id == LM_STUDIO:
+            if preset_id == COMPATIBLE:
+                preset["runtime"] = bench_compatible.runtime(port, name)
+                if preset["runtime"] == "llama.cpp":
+                    preset["think_requested"] = False
+            elif preset_id == LM_STUDIO:
                 selected = bench_lm_studio.models().get(name)
                 if selected is None:
                     raise BenchError("Choose a downloaded LM Studio language model.")
@@ -300,7 +307,10 @@ def benchmark(
                     "startup" if preset_id == COLD else "warm-up"
                 )
                 LOG.info("Running %s", label)
-                if preset_id == LM_STUDIO:
+                if preset_id == COMPATIBLE:
+                    trial = bench_compatible.run_trial(port, run["model"], index, preset,
+                                                       capture_answer)
+                elif preset_id == LM_STUDIO:
                     trial = bench_lm_studio.run_trial(
                         run["model"], index, preset, capture_answer=capture_answer,
                     )
@@ -321,6 +331,8 @@ def benchmark(
                     if preset_id == COLD:
                         raise BenchError(trial.get("error") or "Startup trial failed")
                     raise BenchError("Warm-up failed. See the trial details.")
+                if preset_id in (COMPATIBLE, LM_STUDIO) and trial["status"] == "error":
+                    break
                 if preset_id == COLD and trial["client"]["elapsed_ns"] is None:
                     break
             completed = run["summary"]["completed"]

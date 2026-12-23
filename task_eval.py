@@ -24,10 +24,11 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 import urllib.request
 
+import bench_compatible
 from bench_presets import thinking_request
 from bench_ifeval import load_ifeval, summarize_ifeval
 from bench_runtime import BenchError
-from llm_bench import local_job
+from llm_bench import local_job, ollama_request
 from task_pack import PackError, load_pack
 from task_scorers import judge_prompt, model_family, parse_judge, score_checks, task_score
 
@@ -45,6 +46,9 @@ class Ollama:
         self.timeout = timeout
 
     def open(self, path: str, body: dict | None = None):
+        endpoint = urlsplit(self.url)
+        if endpoint.hostname == "127.0.0.1" and endpoint.scheme == "http" and not endpoint.path:
+            return ollama_request(endpoint.port or 80, path, body, timeout=self.timeout)
         data = None if body is None else json.dumps(body).encode()
         request = urllib.request.Request(self.url + path, data=data,
                                          headers={"Content-Type": "application/json"})
@@ -60,7 +64,7 @@ class Ollama:
         with self.open(path, body) as response:
             value = json.loads(response.read())
         if not isinstance(value, dict) or value.get("error"):
-            raise BenchError(f"Ollama {path} error: {value.get('error') if isinstance(value, dict) else value}")
+            raise BenchError(f"Ollama {path} returned an invalid result")
         return value
 
     def stream(self, path: str, body: dict):
@@ -68,8 +72,8 @@ class Ollama:
             for line in response:
                 if line.strip():
                     frame = json.loads(line)
-                    if frame.get("error"):
-                        raise BenchError(f"Ollama {path} error: {frame['error']}")
+                    if not isinstance(frame, dict) or frame.get("error"):
+                        raise BenchError(f"Ollama {path} could not complete the request")
                     yield frame
 
 
@@ -233,11 +237,57 @@ def save(path: Path, run: dict) -> None:
     pending.replace(path)
 
 
+def compatible_task(port: int, runtime: str, model: str, task: dict) -> dict:
+    """Score local chat completions with canned tools and no external actions."""
+    messages = []
+    if task.get("system"):
+        messages.append({"role": "system", "content": task["system"]})
+    messages.append({"role": "user", "content": task["prompt"]})
+    body = dict(model=model, messages=messages, temperature=0, stream=False,
+                max_tokens=task["options"]["num_predict"])
+    if runtime == "llama.cpp":
+        body["chat_template_kwargs"] = {"enable_thinking": False}
+    elif runtime in ("LM Studio", "Basalt"):
+        body["reasoning_effort"] = "none"
+    if task.get("tools"):
+        body["tools"] = task["tools"]
+    calls = []
+    try:
+        for _ in range(MAX_TURNS):
+            data = bench_compatible.request(port, "/v1/chat/completions", body)
+            choice = json.loads(b"".join(data))["choices"][0]
+            message = choice["message"]
+            if choice.get("finish_reason") not in ("stop", "tool_calls"):
+                raise BenchError("The server did not finish the answer. Check the output limit.")
+            tools = message.get("tool_calls") or []
+            if not tools:
+                text = message.get("content")
+                if not isinstance(text, str) or not text.strip():
+                    raise BenchError("No visible answer. Check thinking settings.")
+                return {"text": text, "calls": calls}
+            messages.append(message)
+            for tool in tools:
+                name = tool["function"]["name"]
+                args = tool["function"]["arguments"]
+                if isinstance(args, str):
+                    args = json.loads(args)
+                if not isinstance(args, dict) or not isinstance(name, str):
+                    raise ValueError
+                calls.append({"name": name, "arguments": args})
+                result = mock_result(task, name, args)
+                messages.append({"role": "tool", "tool_call_id": tool["id"],
+                                 "content": json.dumps(result)})
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+        raise BenchError("The server returned an invalid answer or tool call.") from exc
+    raise BenchError("The model exceeded the tool turn limit.")
+
+
 def run_model(client: Ollama, pack: dict, name: str, folder: Path, args, *,
-              on_task=None, stop=None) -> Path:
+              on_task=None, stop=None, runtime: str = "Ollama", port: int = 0) -> Path:
     """Run every task for one model, checkpointing after each task."""
-    model = resolve_model(client, name)
-    think = think_setting(args.think, model)
+    native = runtime == "Ollama"
+    model = resolve_model(client, name) if native else {"name": name}
+    think = think_setting(args.think, model) if native else None
     tasks = sorted(pack["tasks"], key=lambda task: task["options"]["num_ctx"])
     pack_metadata = {key: pack[key] for key in
                      ("name", "sha256", "benchmark", "revision", "scoring", "selection_sha256", "options")
@@ -245,25 +295,31 @@ def run_model(client: Ollama, pack: dict, name: str, folder: Path, args, *,
     run = {"schema": SCHEMA, "run_id": folder.name, "model": model,
            "pack": {**pack_metadata, "tasks": len(tasks)},
            "settings": {"think_policy": args.think, "think_sent": think, "reps": args.reps},
-           "ollama_version": client.get("/api/version").get("version"),
+           "runtime": runtime,
+           "ollama_version": client.get("/api/version").get("version") if native else None,
            "started_at": datetime.now(timezone.utc).isoformat(), "results": []}
-    path = folder / f"{slug(model['name'])}.json"
+    filename = slug(model["name"])[:120]
+    if not native or filename.casefold() == "dashboard":
+        filename = f"model-{filename}"
+    path = folder / f"{filename}.json"
     warm_body = {"model": model["name"], "keep_alive": "10m",
                  "options": {**tasks[0]["options"], "num_predict": 4},
                  "messages": [{"role": "user", "content": "Say ok."}]}
     if think is not None:
         warm_body["think"] = think
     try:
-        warm = chat_turn(client, warm_body)
-        run["warmup_load_s"] = round(warm["counters"]["load_duration"] / 1e9, 2)
-        LOG.info("%s loaded in %.1fs", model["name"], run["warmup_load_s"])
+        if native:
+            warm = chat_turn(client, warm_body)
+            run["warmup_load_s"] = round(warm["counters"]["load_duration"] / 1e9, 2)
+            LOG.info("%s loaded in %.1fs", model["name"], run["warmup_load_s"])
         attempts = ((task, rep) for task in tasks for rep in range(1, args.reps + 1))
         for task, rep in attempts:
             if stop is not None and stop.is_set():
                 break
             row = {"id": task["id"], "group": task["group"], "rep": rep, "status": "ok"}
             try:
-                output = run_task(client, model["name"], task, think)
+                output = (run_task(client, model["name"], task, think) if native
+                          else compatible_task(port, runtime, name, task))
                 row.update(output)
                 if pack.get("score"):
                     row.update(pack["score"](task, output["text"]))
@@ -272,8 +328,9 @@ def run_model(client: Ollama, pack: dict, name: str, folder: Path, args, *,
                     row["score"] = task_score(row["checks"])
             except BenchError as exc:
                 row.update(status="error", error=str(exc), score=0.0, checks=[])
-            row["residency"] = residency(client, model["name"])
-            row["gpu_mem_mb"] = gpu_memory_mb(client.url)
+            if native:
+                row["residency"] = residency(client, model["name"])
+                row["gpu_mem_mb"] = gpu_memory_mb(client.url)
             run["results"].append(row)
             if not pack.get("benchmark") or len(run["results"]) % 10 == 1:
                 save(path, run)
@@ -284,7 +341,7 @@ def run_model(client: Ollama, pack: dict, name: str, folder: Path, args, *,
         run["finished_at"] = datetime.now(timezone.utc).isoformat()
         save(path, run)
     finally:
-        if not args.keep_loaded:
+        if native and not args.keep_loaded:
             try:
                 client.get("/api/generate", {"model": model["name"], "keep_alive": 0})
             except BenchError:
@@ -331,7 +388,8 @@ def fmt(value, digits: int = 1) -> str:
 
 
 def cell(text) -> str:
-    return str(text).replace("|", "/").replace("\n", " ")
+    return (str(text).replace("|", "/").replace("\n", " ").replace("\r", " ")
+            .replace("<", "&lt;").replace(">", "&gt;").replace("[", "&#91;"))
 
 
 def summarize_run(run: dict) -> dict:
@@ -367,7 +425,11 @@ def render(runs: list[dict]) -> str:
     groups = sorted({group for summary in summaries for group in summary["groups"] if group != "ifeval"})
     packs = {(run["pack"]["name"], run["pack"]["sha256"][:12],
               run["pack"].get("selection_sha256") or "") for run in runs}
-    lines = ["# Real-task eval report", ""]
+    runtimes = sorted({cell(run.get("runtime", "Ollama")) for run in runs})
+    lines = ["# Real-task eval report", "", f"Runtime: {', '.join(runtimes)}", ""]
+    timings = "Ollama" in runtimes
+    if not timings:
+        lines += ["These checks score answers only. Use Speed test for timings.", ""]
     for name, digest, selection in sorted(packs):
         lines.append(f"Pack: {name} (sha256 {digest})" +
                      (f". Selection: {selection[:12]}." if selection else ""))
@@ -376,26 +438,33 @@ def render(runs: list[dict]) -> str:
     lines += [f"Runs: {', '.join(sorted({run['run_id'] for run in runs}))}. "
               f"Thinking: {', '.join(sorted({str(run['settings']['think_policy']) for run in runs}))}. "
               f"Judge: {', '.join(sorted({run.get('judge') or 'off' for run in runs}))}.", "",
-              "## Scores and speed", "",
-              "Scores are 0 to 100. Overall is the mean of the group scores. Speed figures are "
-              "medians across tasks; TTFT excludes model load time. VRAM is Ollama's resident "
-              "size on GPU; GPU share below 100% means part of the model ran on the CPU.", ""]
-    header = ["Model", *groups, "Overall", "Errors", "TTFT s", "Prefill tok/s",
-              "Decode tok/s", "VRAM GB", "GPU share", "GPU used MiB"]
+              "## Scores and speed" if timings else "## Scores", "",
+              "Scores are 0 to 100. Overall is the mean of the group scores.", ""]
+    header = ["Model", *groups, "Overall", "Errors"]
+    if timings:
+        lines += ["Speed figures are medians across tasks. TTFT excludes model load time. "
+                  "VRAM is Ollama's resident size on GPU. A GPU share below 100% means "
+                  "part of the model ran on the CPU.", ""]
+        header += ["TTFT s", "Prefill tok/s", "Decode tok/s", "VRAM GB", "GPU share", "GPU used MiB"]
     lines += ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
     for run, summary in zip(runs, summaries):
         share = summary["gpu_share"]
         official = summary.get("ifeval")
-        lines.append("| " + " | ".join([
+        values = [
             cell(run["model"]["name"]),
             *[fmt(summary["groups"][group] * 100, 0) if group in summary["groups"] else "n/a"
               for group in groups],
             "see IFEval" if official else fmt(
                 None if summary["overall"] is None else summary["overall"] * 100, 0),
-            str(summary["errors"]), fmt(summary["ttft_s"], 2), fmt(summary["prefill_tps"]),
-            fmt(summary["decode_tps"]), fmt(summary["vram_gb"], 1),
-            "n/a" if share is None else f"{share:.0%}", fmt(summary["gpu_mem_mb"], 0),
-        ]) + " |")
+            str(summary["errors"]),
+        ]
+        if timings:
+            values += [
+                fmt(summary["ttft_s"], 2), fmt(summary["prefill_tps"]),
+                fmt(summary["decode_tps"]), fmt(summary["vram_gb"], 1),
+                "n/a" if share is None else f"{share:.0%}", fmt(summary["gpu_mem_mb"], 0),
+            ]
+        lines.append("| " + " | ".join(values) + " |")
     if any("ifeval" in summary for summary in summaries):
         lines += ["", "## IFEval instruction following", "",
                   "Prompt accuracy requires every instruction in a prompt to pass. "
@@ -421,7 +490,8 @@ def render(runs: list[dict]) -> str:
             lines.append(f"\nWarning: {', '.join(summary['others'])} also loaded during the "
                          f"{run['model']['name']} run. Its speed and VRAM figures may be off.")
     lines += ["", "## Per task", "",
-              "Each cell: score, TTFT seconds, decode tok/s, then any failed checks.", "",
+              ("Each cell shows score, TTFT seconds, decode tok/s and failed checks."
+               if timings else "Each cell shows the score and any failed checks."), "",
               "| Task | Group | " + " | ".join(cell(run["model"]["name"]) for run in runs) + " |",
               "|---|---|" + "---|" * len(runs)]
     order = []
@@ -441,9 +511,10 @@ def render(runs: list[dict]) -> str:
                 continue
             scores = [row["score"] for row in rows if row["score"] is not None]
             metrics = [row.get("metrics", {}) for row in rows]
-            text = (f"{fmt(statistics.mean(scores) * 100 if scores else None, 0)}, "
-                    f"{fmt(median(m.get('ttft_s') for m in metrics), 2)}s, "
-                    f"{fmt(median(m.get('decode_tps') for m in metrics), 0)} t/s")
+            text = fmt(statistics.mean(scores) * 100 if scores else None, 0)
+            if timings:
+                text += (f", {fmt(median(m.get('ttft_s') for m in metrics), 2)}s, "
+                         f"{fmt(median(m.get('decode_tps') for m in metrics), 0)} t/s")
             failed = [f"{check['name']}: {check['detail']}" for check in rows[0]["checks"]
                       if check["score"] is not None and check["score"] < 1]
             if failed:

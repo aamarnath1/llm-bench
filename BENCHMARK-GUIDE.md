@@ -210,6 +210,23 @@ count, model artifact digest, and CPU/GPU residency are unavailable for LM Studi
 [Streaming events](https://lmstudio.ai/docs/developer/rest/streaming-events) ·
 [Model inventory](https://lmstudio.ai/docs/developer/rest/list)
 
+### Local server checks
+
+In **Speed test**, open **Basalt and other local servers**, match the server port and
+select **Find local models**. The single reply is temporary. **Run five trials and save
+report** excludes a 32-token warm-up and times five different prompts, each capped at
+256 tokens. Read the number of completed trials before comparing results. A cutoff means
+the answer may end mid-sentence. Server-reported generation speed requires at least 128
+output tokens and a valid rate. A server that sends no counters still supports client timing.
+
+In **Model quality**, choose the same local server. Start with five tasks. Task scores use
+the same checks across servers. Requests for tools receive only predefined test data.
+The chat API must support non-streaming responses and tool call IDs for multi-step tasks.
+LLM Bench requests thinking off for recognized llama.cpp, Basalt and LM Studio quality
+requests. A server may ignore or reject that request. Check the error count and settings.
+These checks leave timing, memory and context management to the server. For consistent
+comparisons keep the model file, server settings, prompt set and hardware load fixed.
+
 ### Command line
 
 Install [Ollama](https://ollama.com/download), start it if needed, and run `ollama list` to pick an

@@ -9,6 +9,8 @@ const download = byId("download");
 const presetPicker = byId("preset");
 const lmPreset = "lm-studio-short-v1";
 const lmModel = byId("lm-model");
+const evalProvider = byId("eval-provider");
+const compatiblePreset = "compatible-short-v1";
 const evalModel = byId("eval-model");
 const evalCompare = byId("eval-compare");
 const compatibleModel = byId("compatible-model");
@@ -145,12 +147,19 @@ function updateControls() {
   runButton.disabled = model.disabled || !model.value || !presets.length;
   lmModel.disabled = busy;
   byId("lm-run").disabled = busy || !lmModel.value;
+  byId("compatible-full").hidden = compatibleModel.options.length < 2;
+  byId("compatible-full").disabled = busy || !compatibleModel.value;
+  evalProvider.disabled = busy;
+  byId("eval-refresh").disabled = busy;
   const duplicate = Boolean(evalModel.value) && evalModel.value === evalCompare.value;
   byId("eval-duplicate").hidden = !duplicate;
   byId("eval-run").disabled = busy || !evalModel.value || duplicate;
   for (const id of ["eval-model", "eval-compare", "eval-profile", "eval-reps", "eval-think"]) {
     byId(id).disabled = busy || id === "eval-reps" && byId("eval-profile").value.startsWith("ifeval-");
   }
+  const external = evalProvider.value !== "ollama";
+  byId("eval-think").hidden = external;
+  document.querySelector('label[for="eval-think"]').hidden = external;
   byId("compatible-run").disabled = busy || !compatibleModel.value;
   compatibleModel.disabled = busy;
   compatibleProvider.disabled = compatibleStarting || byId("compatible-refresh").disabled;
@@ -405,7 +414,7 @@ async function refreshModels(selectTag = null, quiet = false) {
     if (models.includes(previous)) model.value = previous;
     else if (Object.hasOwn(catalogInstalled, starter)) model.value = catalogInstalled[starter];
     else if (models.length === 1) model.value = models[0];
-    syncEvalModels(models);
+    if (evalProvider.value === "ollama") syncEvalModels(models);
     byId("starter").hidden = Boolean(models.length);
     byId("setup-help").hidden = true;
     describeStarter();
@@ -414,7 +423,7 @@ async function refreshModels(selectTag = null, quiet = false) {
   } catch (error) {
     if (number !== modelRefresh) return;
     model.replaceChildren();
-    syncEvalModels([]);
+    if (evalProvider.value === "ollama") syncEvalModels([]);
     catalogInstalled = {};
     catalogDigests = {};
     installedDigests = {};
@@ -672,17 +681,19 @@ function showRun({running: active, stopping: stopPending, result, memory, error,
   qualityStopping = quality_stopping === true;
   stopping = stopPending;
   const lmStudio = result?.preset.id === lmPreset;
+  const compatible = result?.preset.id === compatiblePreset;
+  const runtime = compatible ? result.preset.runtime || "Compatible" : lmStudio ? "LM Studio" : "";
   const answered = (result?.summary.metrics.first_text_ms.n ?? 0) > 0;
   const noAnswer = !active && !error && result?.summary.completed > 0 && !answered;
-  speedOutcome = !active && !error && !lmStudio && result
+  speedOutcome = !active && !error && !runtime && result
     ? {model: result.model, answered, retry: noAnswer && result.preset.id === "short-v1"} : null;
-  if (!lmStudio) lastRunModel = result?.model.name ?? lastRunModel;
+  if (!runtime) lastRunModel = result?.model.name ?? lastRunModel;
   if (!model.value && lastRunModel && [...model.options].some((option) => option.value === lastRunModel)) {
     model.value = lastRunModel;
   }
   showPull(pull);
   updateControls();
-  handoffRun = !lmStudio && !active && exports.includes("result.json") && result?.summary.completed
+  handoffRun = !runtime && !active && exports.includes("result.json") && result?.summary.completed
     ? result : null;
   handoffPort = ollama_port;
   updateHandoff();
@@ -712,7 +723,8 @@ function showRun({running: active, stopping: stopPending, result, memory, error,
       ? "Ollama couldn’t run this model with its current settings. Try the starter model or another installed model."
       : result.error;
     status.textContent = [label, `${summary.completed} of ${planned} trials completed`,
-      retry, failure === result.error ? null : failure].filter(Boolean).join(" · ");
+      retry, failure === result.error ? null : failure,
+      failure && runtime ? "Check your server, refresh models and retry." : null].filter(Boolean).join(" · ");
   } else {
     status.textContent = "Run a quick test to see how long your model takes to answer.";
   }
@@ -730,7 +742,7 @@ function showRun({running: active, stopping: stopPending, result, memory, error,
   const placements = summary.placement.filter((value) => value !== "unknown")
     .map((value) => ({GPU: "graphics card (GPU)", CPU: "CPU", mixed: "CPU + graphics card"})[value]);
   byId("model-name").textContent = result.model.name;
-  const runTest = lmStudio ? "LM Studio quick text"
+  const runTest = runtime ? runtime + " quick text"
     : testChoices[result.preset.id]?.[0] || result.preset.id;
   const placementLabel = placements.length
     ? `Ran on ${placements.join(" / ")}` : "The runtime did not report where the model ran.";
@@ -740,12 +752,12 @@ function showRun({running: active, stopping: stopPending, result, memory, error,
   const requestMode = result.preset.think_requested;
   const thinking = requestMode === false ? "Thinking off requested"
     : typeof requestMode === "string" ? `Thinking ${requestMode} requested` : "Model-default thinking";
-  const requestedContext = format.format(result.preset.options.num_ctx);
+  const requestedContext = compatible ? "" : format.format(result.preset.options.num_ctx);
   byId("configuration").textContent = [result.model.quantization, result.preset.id, thinking,
-    context === requestedContext ? `${context} context tokens`
+    compatible ? "Server context" : context === requestedContext ? `${context} context tokens`
       : `Context: ${requestedContext} requested, ${context || "unreported"} observed`,
     `${format.format(result.preset.options.num_predict)} output token limit`,
-    lmStudio ? "LM Studio" : result.ollama_version && `Ollama ${result.ollama_version}`,
+    runtime || result.ollama_version && `Ollama ${result.ollama_version}`,
   ].filter(Boolean).join(" · ");
   byId("answer-count").textContent = summary.completed
     ? `Visible answer in ${summary.metrics.first_text_ms.n} of ${summary.completed} trials` : "";
@@ -800,8 +812,8 @@ function showRun({running: active, stopping: stopPending, result, memory, error,
     }
     const detail = document.createElement("dd");
     detail.className = "explanation";
-    detail.textContent = lmStudio && key === "decode_tps"
-      ? "Reported by LM Studio. Can include reasoning tokens." : explanation;
+    detail.textContent = runtime && key === "decode_tps"
+      ? `Reported by ${runtime} when available. Can include reasoning tokens.` : explanation;
     const range = document.createElement("dd");
     range.className = "range";
     range.textContent = stats.n
@@ -822,20 +834,20 @@ function showRun({running: active, stopping: stopPending, result, memory, error,
   }
   const completed = result.trials.filter((trial) => trial.phase === "measure" && trial.status === "complete");
   const thinkingCount = completed.filter((trial) => trial.client.first_thinking_ns != null).length;
-  const capped = completed.filter((trial) => trial.ollama.done_reason === "length").length;
+  const capped = completed.filter((trial) => trial.limited || trial.ollama.done_reason === "length").length;
   showAnswer(summary, completed, capped);
   showTakeaway(result, active);
   if (thinkingCount) {
     notes.push(`The runtime streamed thinking in ${thinkingCount} of ${summary.completed} completed trials.`);
   }
   if (capped) {
-    notes.push(`Ollama stopped at the output limit in ${capped} of ${summary.completed} completed trials.`);
+    notes.push(`${runtime || "Ollama"} stopped at the output limit in ${capped} of ${summary.completed} completed trials.`);
   }
   if (summary.short_outputs) notes.push(`Short outputs excluded from generation speed: ${summary.short_outputs}.`);
   const hasCacheCount = result.trials.some((trial) => trial.phase === "measure" &&
     trial.status === "complete" && Number.isInteger(trial.ollama.prompt_eval_cached_count));
   if (summary.completed && !summary.metrics.prefill_tps.n && !hasCacheCount) {
-    notes.push(lmStudio ? "Uncached prompt processing speed is unavailable for LM Studio."
+    notes.push(runtime ? `Uncached prompt processing speed is unavailable for ${runtime}.`
       : "Ollama did not report cache counts for this run, so prompt processing speed is unavailable.");
   }
   byId("notes").textContent = notes.join(" ");
@@ -966,7 +978,8 @@ function showComparison() {
   const config = (run) => Object.entries(run.model.configuration_sha256 || {}).sort().toString();
   const notes = [];
   plain.hidden = true;
-  const mixedRuntimes = a && b && (a.preset.id === lmPreset) !== (b.preset.id === lmPreset);
+  const engine = run => run.preset.runtime || (run.preset.id === lmPreset ? "LM Studio" : "Ollama");
+  const mixedRuntimes = a && b && engine(a) !== engine(b);
   if (a && b) {
     const conditions = [
       ["model revision", a.model.digest, b.model.digest],
@@ -1016,9 +1029,9 @@ function showComparison() {
   note.hidden = !note.textContent;
   const rows = [
     ["Test type", ...selected.map((run) =>
-      run?.preset.id === lmPreset ? "LM Studio quick test"
+      run?.preset.id === compatiblePreset ? "Five trials" : run?.preset.id === lmPreset ? "LM Studio quick test"
         : presets.find((preset) => preset.id === run?.preset.id)?.label || "Unavailable")],
-    ["Runtime", ...selected.map((run) => run?.preset.id === lmPreset ? "LM Studio"
+    ["Runtime", ...selected.map((run) => run && engine(run) !== "Ollama" ? engine(run)
       : run ? `Ollama ${run.ollama_version || "(version unavailable)"}` : "Unavailable")],
     ["Observed context", ...selected.map((run) => run?.summary.observed_contexts.join(" / ") || "Unavailable")],
     ["Reported prompt-cache hits", ...selected.map((run) => run?.prompt_cache?.reported_trials
@@ -1162,14 +1175,14 @@ byId("refresh-hardware").addEventListener("click", refreshGuide);
 byId("catalog-task").addEventListener("change", filterCatalog);
 byId("catalog-family").addEventListener("change", filterCatalog);
 byId("catalog-fit").addEventListener("change", filterCatalog);
-async function startBenchmark(name, preset) {
+async function startBenchmark(name, preset, provider) {
   starting = true;
   actionStatus("Starting benchmark…");
   updateControls();
   try {
     await request("/api/run", {method: "POST",
       headers: {"Content-Type": "application/json", "X-LLM-Bench": "1"},
-      body: JSON.stringify({model: name, preset})});
+      body: JSON.stringify({model: name, preset, provider})});
     await refreshRun();
   } catch (error) {
     actionStatus(error.message, true);
@@ -1362,8 +1375,39 @@ function syncEvalModels(models) {
     field.replaceChildren(new Option(placeholder, ""), ...models.map((name) => new Option(name, name)));
     if (models.includes(previous)) field.value = previous;
   }
-  if (!evalModel.value) evalModel.value = model.value || (models.length === 1 ? models[0] : "");
+  if (!evalModel.value) {
+    evalModel.value = evalProvider.value === "ollama" && model.value
+      ? model.value : models.length === 1 ? models[0] : "";
+  }
 }
+
+async function refreshEvalModels() {
+  const provider = evalProvider.value;
+  const status = byId("eval-connection");
+  syncEvalModels([]);
+  updateControls();
+  status.textContent = "Looking for models…";
+  if (provider === "ollama") {
+    status.textContent = "";
+    await refreshModels();
+    return;
+  }
+  const path = provider === "lm-studio" ? "/api/lm-studio/models"
+    : "/api/compatible/models" + (provider === "compatible" ? "" : "/" + provider);
+  try {
+    const {models} = await request(path);
+    if (provider !== evalProvider.value) return;
+    syncEvalModels(models);
+    status.textContent = models.length
+      ? "These checks score answers. Use Speed test for timings. Thinking depends on server support."
+      : "Load a chat model in the server, then refresh models.";
+  } catch (error) {
+    if (provider === evalProvider.value) status.textContent = error.message;
+  }
+  updateControls();
+}
+evalProvider.addEventListener("change", refreshEvalModels);
+byId("eval-refresh").addEventListener("click", refreshEvalModels);
 
 function evalElement(tag, value, className) {
   const element = document.createElement(tag);
@@ -1378,7 +1422,7 @@ function showEvalResults(results, settings) {
   if (!results?.length) return;
   const profile = settings.pack.benchmark ? settings.pack.name
     : {quick: "Quick check", standard: "Standard", full: "Full pack"}[settings.profile];
-  const context = [profile, `${settings.pack.tasks} task${settings.pack.tasks === 1 ? "" : "s"} per model`, `${settings.reps} run${settings.reps === 1 ? "" : "s"} per task`,
+  const context = [settings.runtime || "Ollama", profile, `${settings.pack.tasks} task${settings.pack.tasks === 1 ? "" : "s"} per model`, `${settings.reps} run${settings.reps === 1 ? "" : "s"} per task`,
     `Thinking: ${settings.think}`, `Pack ${settings.pack.sha256.slice(0, 12)}`];
   const settingsDetail = evalElement("details", "", "method");
   settingsDetail.append(evalElement("summary", "Test settings"),
@@ -1392,6 +1436,7 @@ function showEvalResults(results, settings) {
     const speed = summary.decode_tps == null ? "—" : `${format.format(summary.decode_tps)} tokens/s`;
     const wait = summary.ttft_s == null ? "—" : `${format.format(summary.ttft_s)} s`;
     card.append(evalElement("h3", result.model));
+    if (settings.runtime) card.append(evalElement("p", settings.runtime, "hint"));
     if (summary.ifeval) {
       const stats = summary.ifeval;
       const pct = (value) => value == null ? "—" : `${(value * 100).toFixed(1)}%`;
@@ -1410,8 +1455,10 @@ function showEvalResults(results, settings) {
       const passed = tasks.filter((task) => task.status === "ok" && task.score === 1).length;
       card.append(evalElement("p", `Got every check right on ${passed} of ${tasks.length} attempted tasks.`));
     }
-    card.append(evalElement("p", `${speed} generation speed · ${wait} to first output after load`),
-      evalElement("p", `${result.attempted ?? tasks.length} attempted · ${summary.errors} runtime errors`, "hint"));
+    if (!settings.runtime || settings.runtime === "Ollama") {
+      card.append(evalElement("p", `${speed} generation speed · ${wait} to first output after load`));
+    }
+    card.append(evalElement("p", `${result.attempted ?? tasks.length} attempted · ${summary.errors} runtime errors`, "hint"));
     if (summary.others.length) {
       card.append(evalElement("p", "Other loaded models may have affected the timing.", "hint"));
     }
@@ -1502,7 +1549,7 @@ async function refreshEval() {
     if (evalResults !== nextResults) {
       evalResults = nextResults;
       showEvalResults(state.results, state);
-      testedQualityModels = (state.results || []).filter(({summary, attempted, tasks}) =>
+      testedQualityModels = state.runtime && state.runtime !== "Ollama" ? [] : (state.results || []).filter(({summary, attempted, tasks}) =>
         (attempted ?? tasks.length) > summary.errors)
         .map(({model: name, digest}) => ({name, digest}));
       updateHandoff();
@@ -1554,7 +1601,8 @@ async function startQualityTest() {
   updateControls();
   try {
     await postModelTest("/api/eval", {
-      models: [evalModel.value, evalCompare.value].filter(Boolean), profile: evalProfile.value,
+      provider: evalProvider.value, profile: evalProfile.value,
+      models: [evalModel.value, evalCompare.value].filter(Boolean),
       reps: Number(byId("eval-reps").value), think: byId("eval-think").value,
     });
     evalActive = true;
@@ -1571,6 +1619,9 @@ byId("eval-form").addEventListener("submit", (event) => {
   if (!byId("eval-run").disabled) startQualityTest();
 });
 byId("run-tested-quality").addEventListener("click", () => {
+  evalProvider.value = "ollama";
+  byId("eval-connection").textContent = "";
+  syncEvalModels([...model.options].map(option => option.value).filter(Boolean));
   evalModel.value = speedOutcome.model.name;
   evalCompare.value = "";
   evalProfile.value = "quick";
@@ -1660,6 +1711,11 @@ byId("compatible-refresh").addEventListener("click", async (event) => {
     button.disabled = false;
     updateControls();
   }
+});
+byId("compatible-full").addEventListener("click", () => {
+  byId("compatible-answer").hidden = true;
+  byId("compatible-status").textContent = "";
+  startBenchmark(compatibleModel.value, compatiblePreset, compatibleProvider.value);
 });
 byId("compatible-run").addEventListener("click", async () => {
   const name = compatibleModel.value;

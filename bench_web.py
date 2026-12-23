@@ -24,7 +24,7 @@ from bench_catalog import (
 from bench_lm_studio import models as lm_studio_models
 from bench_ifeval import load_ifeval
 import bench_compatible
-from bench_presets import LABELS, PRESETS, SHORT
+from bench_presets import COMPATIBLE, LABELS, PRESETS, SHORT
 from bench_report import count, memory_reading, prompt_cache_evidence, render, summarize
 from llm_bench import (
     BenchError, benchmark, installed_models, local_job, metadata, ollama_request, read_object,
@@ -208,7 +208,7 @@ class BenchServer(ThreadingHTTPServer):
             })
         return rows
 
-    def start(self, name: str, preset_id: str = SHORT) -> bool:
+    def start(self, name: str, preset_id: str = SHORT, provider: str = "compatible") -> bool:
         """Start a job unless this server already owns an active run."""
         with self.lock:
             if self.busy():
@@ -218,7 +218,9 @@ class BenchServer(ThreadingHTTPServer):
             self.running = True
             self.stop.clear()
             self.error = None
-            Thread(target=self.work, args=(name, self.latest, preset_id), daemon=True).start()
+            port = (COMPATIBLE_PORTS.get(provider, self.compatible_port)
+                    if preset_id == COMPATIBLE else self.ollama_port)
+            Thread(target=self.work, args=(name, self.latest, preset_id, port), daemon=True).start()
         return True
 
     def request_stop(self) -> bool:
@@ -256,17 +258,19 @@ class BenchServer(ThreadingHTTPServer):
             pass
         return {"status": "idle"}
 
-    def start_eval(self, names: list[str], profile: str, reps: int, think: str) -> bool:
+    def start_eval(self, names: list[str], profile: str, reps: int, think: str,
+                   provider: str = "ollama") -> bool:
         with self.lock:
             if self.busy():
                 return False
             self.stop.clear()
             self.eval_state = {"status": "running", "done": 0, "total": None,
                                "profile": profile, "reps": reps, "think": think}
-            Thread(target=self.eval_work, args=(names, profile, reps, think), daemon=True).start()
+            Thread(target=self.eval_work, args=(names, profile, reps, think, provider), daemon=True).start()
         return True
 
-    def eval_work(self, names: list[str], profile: str, reps: int, think: str) -> None:
+    def eval_work(self, names: list[str], profile: str, reps: int, think: str,
+                  provider: str = "ollama") -> None:
         identifier = uuid4().hex
         folder = self.eval_output / identifier
         paths = []
@@ -286,10 +290,25 @@ class BenchServer(ThreadingHTTPServer):
                 self.eval_state["total"] = len(names) * len(pack["tasks"]) * reps
             args = SimpleNamespace(reps=reps, think=think, keep_loaded=False)
             client = Ollama(f"http://127.0.0.1:{self.ollama_port}", 600)
-            with local_job(0, "LLM Bench hardware"), local_job(self.ollama_port):
-                installed = {model["name"] for model in installed_models(self.ollama_port)}
+            port = {"ollama": self.ollama_port, "lm-studio": 1234,
+                    "compatible": self.compatible_port, **COMPATIBLE_PORTS}[provider]
+            with local_job(0, "LLM Bench hardware"), local_job(port, provider):
+                if provider == "ollama":
+                    runtime = "Ollama"
+                    installed = {model["name"] for model in installed_models(port)}
+                elif provider == "lm-studio":
+                    runtime = "LM Studio"
+                    installed = set(lm_studio_models())
+                else:
+                    runtime = bench_compatible.runtime(port, names[0])
+                    installed = set(bench_compatible.models(port))
                 if not set(names) <= installed:
-                    raise BenchError("Select models from your installed Ollama models.")
+                    raise BenchError("Refresh the model list and choose an available model.")
+                with self.lock:
+                    self.eval_state["runtime"] = runtime
+                    if provider != "ollama":
+                        args.think = "off requested" if runtime != "Compatible" else "default"
+                        self.eval_state["think"] = args.think
                 folder.mkdir(parents=True)
                 for name in names:
                     if self.stop.is_set():
@@ -297,7 +316,8 @@ class BenchServer(ThreadingHTTPServer):
                     with self.lock:
                         self.eval_state["current_model"] = name
                     paths.append(run_model(client, pack, name, folder, args,
-                                           on_task=progress, stop=self.stop))
+                                           on_task=progress, stop=self.stop,
+                                           runtime=runtime, port=port))
             completed = self.eval_state["done"] == self.eval_state["total"]
             outcome["status"] = "complete" if completed else "stopped"
         except (BenchError, OSError, PackError, ValueError) as exc:
@@ -309,6 +329,10 @@ class BenchServer(ThreadingHTTPServer):
             try:
                 if paths:
                     runs = load_runs(paths)
+                    rows = [row for run in runs for row in run["results"]]
+                    if rows and all(row["status"] == "error" for row in rows):
+                        outcome.update(status="failed", error="No tasks completed. "
+                                       "Check the server and model, then retry.")
                     (folder / "report.md").write_text(render_eval(runs), encoding="utf-8")
                     outcome["report"] = f"/eval-reports/{identifier}/report.md"
                     outcome["pack"] = runs[0]["pack"]
@@ -380,10 +404,10 @@ class BenchServer(ThreadingHTTPServer):
             with self.lock:
                 self.pull = {**outcome, "model": name}
 
-    def work(self, name: str, run_id: str, preset_id: str) -> None:
+    def work(self, name: str, run_id: str, preset_id: str, port: int) -> None:
         """Run the same engine used by the CLI and release the job slot."""
         try:
-            benchmark(name, self.ollama_port, self.output, run_id=run_id,
+            benchmark(name, port, self.output, run_id=run_id,
                       on_checkpoint=self.publish, stop=self.stop, preset_id=preset_id)
         except Exception:
             LOG.exception("Benchmark worker failed")
@@ -643,7 +667,11 @@ class BenchHandler(BaseHTTPRequestHandler):
             if not isinstance(preset_id, str) or preset_id not in PRESETS:
                 self.respond_json(400, {"error": "Choose a supported benchmark preset."})
                 return
-            accepted = self.server.start(name, preset_id)
+            provider = payload.get("provider", "compatible")
+            if not isinstance(provider, str) or provider not in ("compatible", *COMPATIBLE_PORTS):
+                self.respond_json(400, {"error": "Choose a supported local server."})
+                return
+            accepted = self.server.start(name, preset_id, provider)
         if accepted:
             self.respond_json(202, {"running": True})
         else:
@@ -653,20 +681,26 @@ class BenchHandler(BaseHTTPRequestHandler):
         if not isinstance(payload, dict):
             self.respond_json(400, {"error": "Choose a supported task evaluation."})
             return
+        provider = payload.get("provider", "ollama")
+        if provider not in ("ollama", "lm-studio", "compatible", *COMPATIBLE_PORTS):
+            self.respond_json(400, {"error": "Choose a supported local runtime."})
+            return
         models = payload.get("models")
         profile = payload.get("profile", "quick")
         reps = payload.get("reps", 1)
         think = payload.get("think", "off")
+        if provider != "ollama":
+            think = "server dependent"
         valid = (isinstance(models, list) and 1 <= len(models) <= 2
                  and all(isinstance(name, str) and name.strip() for name in models)
-                 and len({slug(name) for name in models}) == len(models)
+                 and len({slug(name)[:120].casefold() for name in models}) == len(models)
                  and isinstance(profile, str) and (profile in EVAL_PROFILES or profile in IFEVAL_PROFILES)
                  and type(reps) is int and reps in (1, 3)
                  and (profile not in IFEVAL_PROFILES or reps == 1)
-                 and think in ("off", "on", "default"))
+                 and (provider != "ollama" or think in ("off", "on", "default")))
         if not valid:
             self.respond_json(400, {"error": "Choose distinct models and supported evaluation settings."})
-        elif self.server.start_eval(models, profile, reps, think):
+        elif self.server.start_eval(models, profile, reps, think, provider):
             self.respond_json(202, {"running": True})
         else:
             self.respond_json(409, {"error": "Wait for the current download or test."})
