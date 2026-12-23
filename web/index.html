@@ -24,7 +24,26 @@
       <a href="#task-evals" data-link-view="eval">Model quality</a>
       <a href="#model-guide" data-link-view="models">Models</a>
       <a href="#history-title" data-link-view="history">History</a>
+      <button class="prompt-link" id="open-prompts" type="button">Agent prompts</button>
     </nav>
+    <dialog id="prompts" aria-labelledby="prompts-title">
+      <form method="dialog"><button class="quiet">Close</button></form>
+      <h2 id="prompts-title">Agent prompts</h2>
+      <label for="lesson">What would you like to learn?</label>
+      <select id="lesson">
+        <option value="setup">Run my first local model</option>
+        <option value="speed">Read my speed report</option>
+        <option value="quality">Understand my quality score</option>
+        <option value="memory">Choose a model for my computer</option>
+      </select>
+      <p class="hint" id="lesson-help"></p>
+      <textarea class="continue-config" id="lesson-text" readonly rows="9"
+        aria-label="Prompt to paste into your AI chat"></textarea>
+      <button class="primary" type="button" id="copy-lesson">Copy prompt</button>
+      <p class="hint" role="status" id="lesson-status"></p>
+      <p class="hint">Only the prompt is copied. Review reports for private details before
+        sharing. Use a local chat to keep your data on this computer.</p>
+    </dialog>
     <dialog id="start-guide" aria-labelledby="start-guide-title">
       <form method="dialog"><button class="quiet" aria-label="Close setup guide">Close</button></form>
       <h2 id="start-guide-title">Your first local AI test</h2>
@@ -43,12 +62,24 @@
       </div>
       <p id="active-test-error" role="status" class="hint"></p>
     </aside>
+    <section hidden class="handoff-panel" id="model-handoff" aria-labelledby="handoff-title" hidden>
+      <div><h2 id="handoff-title">Use a tested model</h2><p class="hint">Get a short setup prompt for the tool you use.</p></div>
+      <button type="button" class="primary" id="open-handoff">Get agent setup prompt</button>
+    </section>
     <section class="overview" id="start" data-view="home" aria-labelledby="welcome-title">
       <div class="overview-hero">
         <div class="overview-intro">
           <h1 id="welcome-title">Try local AI on this computer</h1>
           <p>LLM Bench is a desktop app for testing AI models on your own hardware. See how fast a model replies, what it gets right, and whether it uses your graphics card (GPU).</p>
-          <p>An app like Ollama or LM Studio runs the model. Choose a model downloaded to this computer for a fully local test.</p>
+          <details class="local-path">
+            <summary>How does a local test work?</summary>
+            <ol>
+              <li><strong>LLM Bench</strong> sends a sample task.</li>
+              <li><strong>Ollama or LM Studio</strong> loads a downloaded model into memory.</li>
+              <li><strong>Your CPU or GPU</strong> runs the model to generate a reply.</li>
+              <li><strong>LLM Bench</strong> times the reply or checks it against the task.</li>
+            </ol>
+          </details>
         </div>
       <section id="first-run" class="first-run" aria-labelledby="first-run-title">
         <h2 id="first-run-title">Run your first check</h2>
@@ -160,7 +191,11 @@
             <a class="secondary" id="json" aria-label="Download JSON" hidden><span aria-hidden="true">↓</span> JSON</a>
           </div>
         </div>
-        <div id="answer-recovery" class="result-actions" hidden>
+        <div id="speed-lesson" class="lesson" hidden>
+            <p>Download the Markdown report and ask your AI chat to walk you through it.</p>
+            <button type="button" class="secondary" data-lesson="speed">Get teaching prompt</button>
+          </div>
+          <div id="answer-recovery" class="result-actions" hidden>
           <p>Try the same model with more room to answer.</p>
           <button type="button" id="retry-answer" class="secondary">Retry with more time</button>
         </div>
@@ -290,6 +325,10 @@
             <a class="secondary" id="eval-report" hidden>Download report</a>
           </div>
           <progress id="eval-progress" aria-label="Evaluation tasks attempted" hidden></progress>
+          <div id="quality-lesson" class="lesson" hidden>
+            <p>Download the quality report and ask your AI chat to walk you through it.</p>
+            <button type="button" class="secondary" data-lesson="quality">Get teaching prompt</button>
+          </div>
           <div id="eval-results" class="eval-results"></div>
           <div id="quality-agent" class="result-actions" hidden>
             <div><strong>Try it with your agent</strong><p class="hint">Copy a setup prompt for your tool and start with one task you can check.</p></div>
@@ -306,7 +345,8 @@
     </section>
     <section class="results model-section" id="model-guide" data-view="models" aria-labelledby="guide-title" hidden>
       <h1 id="guide-title" tabindex="-1">Find a model for this computer</h1>
-      <p>Memory estimates help you pick a download. A successful test shows what actually ran.</p>
+      <p>Choose a task, then compare download sizes. We sort by estimated memory fit and
+        then by size. Run a test to check speed and answer quality.</p>
       <section class="hardware device-overview" aria-labelledby="hardware-title">
         <div class="result-header">
           <div><h2 id="hardware-title">This computer</h2><p id="hardware-status" class="hint" role="status">Reading hardware…</p></div>
@@ -314,20 +354,7 @@
         </div>
         <dl id="hardware-facts" class="hardware-facts"></dl>
       </section>
-      <p class="hint" id="guide-connection" hidden>Open Ollama on the <a href="#setup-title">Benchmark</a> tab to download or use a model.</p>
-      <div class="catalog-controls">
-        <label class="catalog-filter">Model family<select id="catalog-family"><option value="">All families</option></select></label>
-        <label class="catalog-filter">Suggested use<select id="catalog-task"><option value="">All uses</option></select></label>
-        <label class="catalog-filter">Estimated fit<select id="catalog-fit"><option value="">All estimates</option>
-          <option>Good starting point</option><option>May run slowly</option><option>Probably too large</option><option>Fit unknown</option>
-        </select></label>
-      </div>
-      <p class="hint catalog-browse">Looking for other models? Browse Hugging Face for <a href="https://huggingface.co/models?pipeline_tag=text-generation" rel="noreferrer">text generation</a>, <a href="https://huggingface.co/models?pipeline_tag=image-text-to-text" rel="noreferrer">image understanding</a>, <a href="https://huggingface.co/models?pipeline_tag=text-to-image" rel="noreferrer">image generation</a>, or <a href="https://huggingface.co/models?search=abliterated" rel="noreferrer">abliterated variants</a>. Image generation requires its own pipeline.</p>
-      <div class="catalog" id="catalog"></div>
-      <p id="catalog-status" class="hint notes" role="status">Reading model estimates…</p>
-      <p id="catalog-empty" class="hint notes" hidden>No models match those filters.</p>
-      <p id="guide-download-status" class="hint" role="status" hidden></p>
-      <button type="button" class="secondary" id="test-downloaded-model" hidden>Test this model</button>
+      <p class="hint" id="guide-connection" hidden>Open Ollama on the <a href="#setup-title">Speed test</a> tab to download or use a model.</p>
       <details class="method">
         <summary>How memory estimates work</summary>
         <p class="hint" id="guide-method"></p>
@@ -337,8 +364,25 @@
         <p class="hint"><a href="https://github.com/aamarnath1/llm-bench/blob/main/BENCHMARK-GUIDE.md#starting-points-by-memory"
           rel="noreferrer">Model starting points by memory</a></p>
         <p class="hint"><a href="https://modelfit.io/llm-memory-calculator/" rel="noreferrer">Explore memory sizes on ModelFit</a> · <a href="https://ollama.com/search" rel="noreferrer">Browse the Ollama catalog</a></p>
-        <p class="hint">Ollama download counts show activity across model families. They do not measure answer quality.</p>
       </details>
+      <div class="catalog-controls">
+        <label class="catalog-filter">Model family<select id="catalog-family"><option value="">All families</option></select></label>
+        <label class="catalog-filter">Suggested use<select id="catalog-task"><option value="">All uses</option></select></label>
+        <label class="catalog-filter">Estimated fit<select id="catalog-fit"><option value="">All estimates</option>
+          <option value="Good starting point">Within GPU or unified budget</option>
+          <option value="May run slowly">May need CPU or extra memory</option>
+          <option>Fit unknown</option>
+          <option value="Probably too large">Over memory budget</option>
+        </select></label>
+      </div>
+      <p id="model-count" class="hint" role="status"></p>
+      <div class="catalog" id="catalog"></div>
+      <p class="hint catalog-browse">Looking for other models? Browse Hugging Face for <a href="https://huggingface.co/models?pipeline_tag=text-generation" rel="noreferrer">text generation</a>, <a href="https://huggingface.co/models?pipeline_tag=image-text-to-text" rel="noreferrer">image understanding</a>, <a href="https://huggingface.co/models?pipeline_tag=text-to-image" rel="noreferrer">image generation</a>, or <a href="https://huggingface.co/models?search=abliterated" rel="noreferrer">abliterated variants</a>. Image generation requires its own pipeline.</p>
+      <p id="catalog-status" class="hint notes" role="status">Reading model estimates…</p>
+      <p id="catalog-empty" class="hint notes" hidden>No models match those filters.</p>
+      <p id="guide-download-status" class="hint" role="status" hidden></p>
+      <button type="button" class="secondary" id="test-downloaded-model" hidden>Test this model</button>
+
     </section>
     <div data-view="history" hidden>
     <section class="results" aria-labelledby="history-title">
@@ -366,30 +410,13 @@
     </section>
     <section class="results history cloud-reference" aria-labelledby="cloud-title">
       <h2 id="cloud-title">How does this compare with ChatGPT or Claude?</h2>
-      <p>Compare two local runs using the same test. Public cloud benchmarks give separate reference points for flagship and lower-cost models.</p>
-      <p class="hint">Cloud results depend on the provider and task. The published output rate below includes the wait before the answer. LLM Bench’s writing speed uses the time Ollama spent generating.</p>
-      <details class="method">
-        <summary>See flagship and lower-cost examples</summary>
-        <p class="hint">Source: Artificial Analysis. Performance v3, snapshot from November 26, 2026. Figures average recent API workloads on OpenAI and Anthropic’s representative endpoints. Rates include reasoning tokens.</p>
-        <div class="table-scroll" tabindex="0" role="region" aria-label="Illustrative figures from Artificial Analysis">
-          <table>
-            <thead><tr><th scope="col">Cloud model and setting</th><th scope="col">Tier</th><th scope="col">Output Speed</th></tr></thead>
-            <tbody>
-              <tr><th scope="row"><a href="https://artificialanalysis.ai/models/gpt-6-2-astra" rel="noreferrer">GPT-6.2 Astra (Max)</a></th><td>Flagship</td><td>44 tok/s</td></tr>
-              <tr><th scope="row"><a href="https://artificialanalysis.ai/models/claude-opus-5-5" rel="noreferrer">Claude Opus 5.5 (Max, Default Fallback)</a></th><td>Flagship</td><td>117 tok/s</td></tr>
-              <tr><th scope="row"><a href="https://artificialanalysis.ai/models/gpt-6-luna" rel="noreferrer">GPT-6 Luna (Low)</a></th><td>Lower-cost</td><td>103 tok/s</td></tr>
-              <tr><th scope="row"><a href="https://artificialanalysis.ai/models/claude-haiku-5-5" rel="noreferrer">Claude Haiku 5.5 (Low)</a></th><td>Lower-cost</td><td>223 tok/s</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </details>
-      <p class="hint"><a href="https://artificialanalysis.ai/models" rel="noreferrer">See current cloud model benchmarks</a> · <a href="https://artificialanalysis.ai/methodology" rel="noreferrer">How they measure speed</a></p>
+      <p>Try the same short, public task in both chats. Time the wait for the first
+        words and the whole reply separately. Then check both answers against the same
+        requirements. Which one would you use, and why?</p>
+      <p class="hint">Network delay and server load affect cloud replies. Different models
+        split text into different tokens, so tokens per second alone can mislead.</p>
     </section>
     </div>
-    <section class="handoff-panel" id="model-handoff" aria-labelledby="handoff-title" hidden>
-      <div><h2 id="handoff-title">Use a tested model</h2><p class="hint">Get a short setup prompt for the tool you use.</p></div>
-      <button type="button" class="primary" id="open-handoff">Have your agent set this up</button>
-    </section>
     <dialog id="handoff-dialog" aria-labelledby="handoff-dialog-title">
       <form method="dialog"><button class="quiet" aria-label="Close model setup">Close</button></form>
       <h2 id="handoff-dialog-title">Set up your tested model</h2>

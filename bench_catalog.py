@@ -5,19 +5,62 @@ from bench_presets import PRESETS, SHORT
 
 
 GIB = 1024 ** 3
-CHECKED = "2026-12-07"
+CHECKED = "2026-12-23"
 STARTER = "qwen2.5:0.5b-instruct"
-FAMILY_PULLS = {
-    "qwen2.5": "49.1M", "llama3.2": "89.2M", "gemma3": "42.5M", "gemma4": "30.7M",
-    "qwen2.5-coder": "24.9M", "gpt-oss": "16.3M", "qwen3.5": "28.8M",
-    "qwen3-coder": "11.7M", "qwen3.8": "8.6M", "qwen4": "620K",
-}
 MODEL_MINIMUM_OLLAMA_VERSIONS = {"qwen4:35b-a3b-q4_K_M": (0, 40, 21)}
 # Download sizes sum the config and layer bytes from the referenced registry manifest.
 MODELS = {
     STARTER: (
         "Qwen2.5 0.5B Instruct", "Quick setup test", 397_821_319, "a8b0c5157701",
         "Qwen/Qwen2.5-0.5B-Instruct",
+    ),
+    "codegemma:7b": (
+        "CodeGemma 7B Instruct", "Code", 5_011_852_809, "0c96700aaada",
+        "google/codegemma-7b-it",
+    ),
+    "devstral-small-2:24b": (
+        "Devstral Small 2 24B", "Code", 15_177_374_099, "24277f07f62d",
+        "mistralai/Devstral-Small-2-24B-Instruct-2512",
+    ),
+    "deepseek-r1:1.5b": (
+        "DeepSeek R1 Distill Qwen 1.5B", "Reasoning", 1_117_322_768, "e0979632db5a",
+        "deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B",
+    ),
+    "deepseek-r1:8b": (
+        "DeepSeek R1 0528 Qwen3 8B", "Reasoning", 5_225_376_047, "6995872bfe4c",
+        "deepseek-ai/DeepSeek-R1-0528-Qwen3-8B",
+    ),
+    "phi4-mini:3.8b": (
+        "Phi-4 Mini 3.8B", "General text", 2_491_876_774, "78fad5d182a7",
+        "microsoft/Phi-4-mini-instruct",
+    ),
+    "granite4:3b": (
+        "Granite 4.0 Micro 3B", "General text", 2_099_521_385, "89962fcc7523",
+        "ibm-granite/granite-4.0-micro",
+    ),
+    "ministral-3:3b": (
+        "Ministral 3 3B", "Images and text", 2_953_840_808, "f04aa1c738f6",
+        "mistralai/Ministral-3-3B-Instruct-2512",
+    ),
+    "mistral-small3.2:24b": (
+        "Mistral Small 3.2 24B", "Images and text", 15_177_384_862, "5a408ab55df5",
+        "mistralai/Mistral-Small-3.2-24B-Instruct-2506",
+    ),
+    "gemma4:e2b": (
+        "Gemma 4 E2B", "Images and text", 4_587_156_505, "b37049369adf",
+        "google/gemma-4-E2B-it",
+    ),
+    "llama3.1:8b": (
+        "Llama 3.1 8B Instruct", "General text", 4_920_753_328, "46e0c10c039e",
+        "meta-llama/Llama-3.1-8B-Instruct",
+    ),
+    "nemotron-3-nano:4b": (
+        "Nemotron 3 Nano 4B", "Reasoning", 2_837_597_147, "d94b6dfae26d",
+        "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16",
+    ),
+    "olmo-3:7b": (
+        "Olmo 3 7B Think", "Reasoning", 4_472_011_564, "b8d4c92ac9c1",
+        "allenai/Olmo-3-7B-Think",
     ),
     "llama3.2:3b-instruct-q4_K_M": (
         "Llama 3.2 3B Instruct", "General text", 2_019_393_189, "a80c4f17acd5",
@@ -91,7 +134,7 @@ def _fit_details(size: int, hardware: dict) -> tuple[str, int, int | None, str]:
     known_gpu = max((item["dedicated_bytes"] for item in adapters or []), default=0)
     if known_gpu >= estimate:
         return ("Good starting point", estimate, known_gpu,
-                "One GPU reports enough dedicated capacity. "
+                "The estimate fits one GPU’s total dedicated memory. "
                 "Free VRAM and placement are unverified.")
     available = hardware.get("ram_available_bytes")
     installed = hardware.get("ram_total_bytes")
@@ -103,9 +146,12 @@ def _fit_details(size: int, hardware: dict) -> tuple[str, int, int | None, str]:
                 "Free memory and offload settings affect whether it runs now."
                 + (" System RAM available right now is below the estimate."
                    if installed is not None and available is not None and available < estimate else ""))
+    if installed is not None and estimate <= installed:
+        return ("Fit unknown", estimate, None,
+                "The estimate fits installed RAM only by using space reserved for other apps.")
     if budget is None or adapters is None:
         return ("Fit unknown", estimate, None,
-                "Available system RAM or GPU capacity could not be verified.")
+                "System RAM or GPU capacity could not be verified.")
     return ("Probably too large", estimate, max(budget, known_gpu),
             "The estimate exceeds the system RAM budget and the dedicated capacity of any one GPU. "
             "A smaller quantization or mixed CPU/GPU placement may still work.")
@@ -129,7 +175,6 @@ def model_guide() -> dict:
                      "budget_bytes": budget, "checked_digest": digest_prefix,
                      "minimum_ollama_version": ".".join(map(str, minimum)) or None,
                      "source": f"https://ollama.com/library/{tag}",
-                     "family_pulls": FAMILY_PULLS[tag.split(":")[0]],
                      "publisher_card": f"https://huggingface.co/{publisher_repo}"})
     return {"hardware": hardware, "models": rows, "checked": CHECKED,
             "context": PRESETS[SHORT]["options"]["num_ctx"]}

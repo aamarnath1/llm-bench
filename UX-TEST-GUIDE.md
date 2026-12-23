@@ -21,7 +21,7 @@ Use fictional notes, code, and screenshots.
 
 - The everyday AI user may think installing Ollama also downloads a model. Watch what they expect
   to see after opening Ollama.
-- The project manager may read “Good starting point” as a quality recommendation. Ask what the
+- The project manager may read “Within GPU capacity” as a quality recommendation. Ask what the
   memory estimate means in their own words before explaining it.
 - The developer new to local models may take a fast reply as proof the model can edit a repo.
   Ask which single change they would try before handing it a larger project.
@@ -49,6 +49,4 @@ priority finding. So is any point where the person believes the benchmark typed 
   user can weigh what the answer said alongside how long they waited. [GitHub screenshots](https://github.com/companionintelligence/Local-Bench#screenshots)
 - **llmfit** pairs machine specs with model fit and use cases. LLM Bench can surface one easy
   starting point for a task and let technical users inspect the memory estimate below it. [GitHub project](https://github.com/AlexsJones/llmfit)
-- **Artificial Analysis** describes its agent benchmark in terms of replaying real workloads.
-  If users want to know whether they can build an app, a separate small coding task with a
-  correctness check would give them more evidence. [GitHub project](https://github.com/ArtificialAnalysis/aa-agentperf-local)
+- Ask users to pick a small coding task and describe how they would check the answer.
