@@ -387,6 +387,11 @@ def fmt(value, digits: int = 1) -> str:
     return "n/a" if value is None else f"{value:.{digits}f}"
 
 
+def score_points(value: float | None) -> str:
+    """Round nonnegative scores to whole points like the dashboard's Math.round."""
+    return "n/a" if value is None else str(int(value * 100 + 0.5))
+
+
 def cell(text) -> str:
     return (str(text).replace("|", "/").replace("\n", " ").replace("\r", " ")
             .replace("<", "&lt;").replace(">", "&gt;").replace("[", "&#91;"))
@@ -452,10 +457,8 @@ def render(runs: list[dict]) -> str:
         official = summary.get("ifeval")
         values = [
             cell(run["model"]["name"]),
-            *[fmt(summary["groups"][group] * 100, 0) if group in summary["groups"] else "n/a"
-              for group in groups],
-            "see IFEval" if official else fmt(
-                None if summary["overall"] is None else summary["overall"] * 100, 0),
+            *[score_points(summary["groups"].get(group)) for group in groups],
+            "see IFEval" if official else score_points(summary["overall"]),
             str(summary["errors"]),
         ]
         if timings:
@@ -511,7 +514,7 @@ def render(runs: list[dict]) -> str:
                 continue
             scores = [row["score"] for row in rows if row["score"] is not None]
             metrics = [row.get("metrics", {}) for row in rows]
-            text = fmt(statistics.mean(scores) * 100 if scores else None, 0)
+            text = score_points(statistics.mean(scores) if scores else None)
             if timings:
                 text += (f", {fmt(median(m.get('ttft_s') for m in metrics), 2)}s, "
                          f"{fmt(median(m.get('decode_tps') for m in metrics), 0)} t/s")

@@ -71,8 +71,8 @@
       <div class="overview-hero">
         <div class="overview-intro">
           <h1 id="welcome-title">Try local AI on this computer</h1>
-          <p>Start with one reply. See how long you wait, where the model runs, and what
-            it gets right on your computer.</p>
+          <p>Time your first replies, see where the model runs, then check how well
+            it follows instructions.</p>
           <details class="local-path">
             <summary>How does a local test work?</summary>
             <ol>
@@ -96,8 +96,9 @@
           <button type="button" id="first-run-button" class="primary" hidden>Run my first test</button>
           <button type="button" id="first-run-copy" class="quiet" hidden>Copy setup prompt for my agent</button>
         </div>
+        <progress id="first-run-progress" max="100" aria-label="Current model file" hidden></progress>
         <textarea id="first-run-prompt" class="continue-config" aria-label="Agent setup prompt" rows="4" readonly hidden></textarea>
-        <p id="first-run-note" class="hint" role="status"></p>
+        <p id="first-run-note" class="hint" role="status" role="status"></p>
         <p class="hint other-engines">Already using <a href="#lm-studio">LM Studio</a>,
           <a href="#basalt">Basalt</a> or <a href="#compatible">another local server</a>?</p>
       </section>

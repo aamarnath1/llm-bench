@@ -259,23 +259,31 @@ function updateFirstRun(busy) {
   installer.hidden = !needsUpdate && (checkingFirstRun || !runtimeStatusKnown || ollamaInstalled || ollamaOnline);
   installer.href = byId("ollama-download").href;
   installer.textContent = needsUpdate ? "Update Ollama" : "Get Ollama";
-  byId("first-run-refresh").hidden = ollamaOnline;
+  byId("first-run-refresh").hidden = ollamaOnline && !needsUpdate;
   byId("first-run-refresh").disabled = checkingFirstRun || byId("check-ollama").disabled;
   byId("first-run-copy").hidden = checkingFirstRun || !runtimeStatusKnown || ollamaOnline;
   byId("first-run-download").hidden = !inventoryReady || names.length > 0 || !downloadsSupported;
   byId("first-run-download").disabled = busy;
+  const gettingStarter = inventoryReady && !names.length && (startingDownload || downloading);
+  byId("first-run-progress").hidden = !gettingStarter;
+  byId("first-run-download").textContent = gettingStarter
+    ? "Downloading…" : "Download starter model";
   const firstMessage = checkingFirstRun ? "Looking for Ollama on this computer."
     : !runtimeStatusKnown ? "The dashboard could not check Ollama. Reopen LLM Bench or check the connection again."
     : !ollamaOnline ? ollamaInstalled ? "Open Ollama, then check the connection."
       : "Install and open Ollama. It runs AI models on this computer."
-    : !names.length ? downloadsSupported ? "Get a small starter model to try a reply. The download is about 398 MB."
-      : "Update Ollama to download a starter model here." : "Choose a model. We’ll warm it up, then time five replies using More time to answer.";
+    : needsUpdate ? "Update and reopen Ollama, then select Check connection."
+    : gettingStarter ? "Keep this window open while Ollama downloads and checks the model."
+    : !names.length ? "Download a small model to try your first test. It takes about 398 MB."
+    : "We’ll send one practice prompt, then time five replies. You can read a sample afterward.";
   const messageField = byId("first-run-message");
   if (messageField.textContent !== firstMessage) messageField.textContent = firstMessage;
   const note = byId("first-run-note");
   if (ollamaOnline || checkingFirstRun) {
+    byId("first-run-prompt").hidden = true;
     const message = !names.length ? byId("download-status").textContent
-      : entry ? `Estimated memory for the short test: ${gib(entry.screening_bytes)}. ${entry.fit_reason}`
+      : entry ? `Suggested memory budget: ${gib(entry.screening_bytes)} including extra space. `
+        + (entry.fit === "Good starting point" ? "Actual use can differ." : entry.fit_reason)
         : firstModel.value ? "Run the test to see whether this model uses the processor or graphics card." : "";
     if (note.textContent !== message) note.textContent = message;
   }
@@ -460,12 +468,13 @@ function describeStarter() {
 }
 
 function showPull(pull) {
-  const progress = byId("download-progress");
   const status = byId("download-status");
   downloading = pull.status === "running";
-  progress.hidden = !downloading;
-  if (pull.layer_percent == null) progress.removeAttribute("value");
-  else progress.value = pull.layer_percent;
+  byId("download-progress").hidden = !downloading;
+  for (const progress of [byId("download-progress"), byId("first-run-progress")]) {
+    if (pull.layer_percent == null) progress.removeAttribute("value");
+    else progress.value = pull.layer_percent;
+  }
   status.hidden = pull.status === "idle";
   status.textContent = {
     idle: "",
@@ -1464,6 +1473,11 @@ function showEvalResults(results, settings) {
     }
     const miss = tasks.find((task) => task.status === "ok" && task.score != null
       && task.score < 1);
+    if (result.model === starter && miss && !summary.errors && settings.profile === "quick"
+        && settings.runtime === "Ollama" && settings.reps === 1) {
+      card.append(evalElement("p", "Your setup works. This small model is for trying a first reply. "
+        + "Try the same checks with another model to see which instructions it follows better."));
+    }
     const takeaway = summary.errors
       ? "Open a runtime error below. Check the connection and retry before comparing scores."
       : miss ? `Open “${miss.id.replaceAll("-", " ")}” below. Compare the reply with the missed check, then try a similar request of your own.`

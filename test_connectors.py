@@ -80,6 +80,17 @@ class ConnectorTests(unittest.TestCase):
         self.assertNotIn("TTFT", report)
         self.assertNotIn("VRAM", report)
 
+    def test_report_matches_dashboard_at_half_points(self) -> None:
+        """The dashboard displays 12.5 percent as 13 on its 100-point scale."""
+        report = render([{
+            "model": {"name": "starter"}, "runtime": "Basalt", "run_id": "trial",
+            "pack": {"name": "sample", "sha256": "123"}, "settings": {"think_policy": "off"},
+            "results": [{"id": "simple", "group": "format", "score": 0.125,
+                         "checks": [], "status": "ok"}],
+        }])
+        self.assertIn("| starter | 13 | 13 | 0 |", report)
+        self.assertIn("| simple | format | 13 |", report)
+
     def test_quality_hides_server_error_body(self) -> None:
         client = Ollama(f"http://127.0.0.1:{self.server.server_port}", 2)
         with self.assertRaises(BenchError) as caught:
