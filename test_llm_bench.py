@@ -18,15 +18,106 @@ from urllib.request import url2pathname
 import unittest
 from unittest.mock import patch
 
+import bench_compatible
+import bench_lm_studio
+from bench_runtime import BenchError
 from bench_lm_studio import run_trial as run_lm_studio_trial
-from bench_report import prompt_cache_evidence, summarize, trial_metrics
+from bench_report import memory_reading, prompt_cache_evidence, summarize, trial_metrics
 from bench_presets import ANSWER, COLD, DEEP, LM_STUDIO, PRESETS, SHORT, VISION, thinking_request
 from bench_web import BenchServer
-from llm_bench import local_job, run_trial
+from llm_bench import benchmark, local_job, run_trial
 
 
 class ReportTests(unittest.TestCase):
     """Check that missing data and short outputs cannot inflate rates."""
+
+    def test_compatible_thinking_and_length(self) -> None:
+        for owner in ("llamacpp", "basalt", "custom"):
+            inventory = {"data": [{"id": "test", "owned_by": owner}]}
+            stream = [b'data: {"choices":[{"delta":{"content":"Hi"},"finish_reason":"length"}]}',
+                      b'data: [DONE]']
+            replies = [[json.dumps(inventory).encode()], stream]
+            with patch("bench_compatible.request", side_effect=replies) as request:
+                result = bench_compatible.quick_text(8080, "test")
+            self.assertTrue(result["limited"])
+            body = request.call_args.args[2]
+            if owner == "llamacpp":
+                self.assertEqual(body["chat_template_kwargs"], {"enable_thinking": False})
+            else:
+                self.assertNotIn("chat_template_kwargs", body)
+
+    def test_reasoning_is_not_an_answer(self) -> None:
+        replies = [[b'{"data":[{"id":"test"}]}'],
+                   [b'data: {"choices":[{"delta":{"reasoning":"Hi"},"finish_reason":"length"}]}']]
+        with patch("bench_compatible.request", side_effect=replies):
+            with self.assertRaisesRegex(BenchError, "token limit"):
+                bench_compatible.quick_text(8080, "test")
+
+    def test_lm_reasoning_preference_reaches_stream(self) -> None:
+        frame = b'data: {"type":"chat.end","result":{"model_instance_id":"test"}}\n\n'
+        for supported in (True, False):
+            model = {"name": "test", "can_disable_reasoning": supported}
+            streams = [nullcontext(BytesIO(frame)) for _ in range(6)]
+            with (
+                TemporaryDirectory() as folder,
+                patch("llm_bench.read_hardware", return_value={}),
+                patch("bench_lm_studio.models", return_value={"test": model}),
+                patch("bench_lm_studio.request", side_effect=streams) as request,
+            ):
+                result = benchmark("test", 1234, Path(folder), preset_id=LM_STUDIO)
+                self.assertEqual(request.call_count, 6)
+                for call in request.call_args_list:
+                    self.assertEqual(call.args[1].get("reasoning"), "off" if supported else None)
+                report = (result / "summary.md").read_text(encoding="utf8")
+                self.assertIn("off requested" if supported else "model default", report)
+
+    def test_lm_reasoning_capabilities(self) -> None:
+        for options in (["off", "on"], ["on"], None):
+            entry = {"type": "llm", "format": "gguf", "key": "test"}
+            if options:
+                entry["capabilities"] = {"reasoning": {"allowed_options": options}}
+            inventory = BytesIO(json.dumps({"models": [entry]}).encode())
+            with patch("bench_lm_studio.request", return_value=nullcontext(inventory)):
+                model = bench_lm_studio.models()["test"]
+            self.assertEqual(model["can_disable_reasoning"], options == ["off", "on"])
+
+    def test_memory_reading_uses_measured_residency_only(self) -> None:
+        gib = 1024 ** 3
+        trial = {"phase": "measure", "status": "complete",
+                 "residency": {"size": 6 * gib, "size_vram": 4 * gib, "context_length": 2048}}
+        run = {"model": {"package_bytes": 4 * gib}, "preset": {"id": SHORT},
+               "trials": [dict(trial, phase="warmup", residency={}), trial]}
+        reading = memory_reading(run)
+        self.assertIn("6.00 GiB", reading)
+        self.assertIn("4.00 GiB", reading)
+        self.assertIn("2.00 GiB", reading)
+        self.assertIn("5.00 GiB", reading)
+        trial["residency"]["context_length"] = 4096
+        self.assertNotIn("5.00 GiB", memory_reading(run))
+        trial["residency"]["size_vram"] = 7 * gib
+        self.assertIsNone(memory_reading(run))
+        trial["residency"] = {}
+        self.assertIsNone(memory_reading(run))
+
+    def test_basalt_discovery_uses_selected_loopback_port(self) -> None:
+        with TemporaryDirectory() as directory, BenchServer(0, 0, Path(directory)) as server:
+            worker = Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                for key, port in (("basalt", 8080), ("basalt-alt", 18080)):
+                    with patch("bench_compatible.models", return_value=["model"]) as models:
+                        connection = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+                        connection.request("GET", f"/api/compatible/models/{key}", headers={
+                            "X-LLM-Bench-Session": server.credential,
+                        })
+                        response = connection.getresponse()
+                        self.assertEqual(response.status, 200)
+                        self.assertEqual(json.load(response)["port"], port)
+                        models.assert_called_once_with(port)
+                        connection.close()
+            finally:
+                server.shutdown()
+                worker.join(timeout=5)
 
     def test_dashboard_credentials_expire_with_server(self) -> None:
         with TemporaryDirectory() as directory:
@@ -406,6 +497,8 @@ class ReportTests(unittest.TestCase):
                 self.assertEqual([row["run_id"] for row in history], [folder.name])
                 self.assertNotIn("trials", history[0])
                 self.assertTrue(history[0]["markdown"])
+                self.assertEqual(state["memory"], history[0]["memory"])
+                self.assertIn("loaded model memory", state["memory"])
                 thread = Thread(target=dashboard.serve_forever, daemon=True)
                 thread.start()
                 try:

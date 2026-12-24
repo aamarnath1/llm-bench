@@ -47,7 +47,7 @@ Put **This computer** near the first model recommendation and make it available 
 
 On Mac, collect total memory with `sysctl` and evaluate structured `system_profiler` output for chip and graphics details. Run probes with a timeout and return only the hardware fields the app displays. Keep serial numbers and other device identifiers out of reports.
 
-Offer a short list organized by **Everyday writing**, **Coding**, and **Understand images**. Each row shows a practical use, the exact download size when known, a provider and model version, a memory-fit estimate, and any capability needed for that task. Sort by task and fit first. Popularity and model-card links live in the details. Keep the full installed-model list available for people who know what they want.
+Offer a short list organized by **Everyday writing**, **Coding**, and **Understand images**. Each row shows a practical use, the exact download size when known, a provider and model version, a memory-fit estimate, and any capability needed for that task. Sort by task and fit first. Package and model-card links live in the details. Keep the full installed-model list available for people who know what they want.
 
 | Fit label | Meaning and next action |
 | --- | --- |
@@ -74,7 +74,7 @@ Keep generation tokens per second, prompt processing, trial timing bars, placeme
 
 ### Cloud reference
 
-Add a small **How does this compare?** section with a few named frontier and budget cloud API results, plus a link to the source. Each reference needs an exact model and reasoning setting, provider or endpoint basis, observation window, retrieval date, metric definition, and workload. Display references side by side with local results using clearly named measurements. Avoid sharing an axis, taking ratios, or declaring a winner where workload, denominators, or token definitions differ. Use stale or unavailable states. Start with a public methodology link and a reviewed, dated snapshot only where the source allows redistribution. [Artificial Analysis methodology](https://artificialanalysis.ai/methodology)
+Add a small **How does this compare?** section with a few named frontier and budget cloud API results, plus a link to the source. Each reference needs an exact model and reasoning setting, provider or endpoint basis, observation window, retrieval date, metric definition, and workload. Display references side by side with local results using clearly named measurements. Avoid sharing an axis, taking ratios, or declaring a winner where workload, denominators, or token definitions differ. Use stale or unavailable states. Start with a public methodology link and a reviewed, dated snapshot only where the source allows redistribution. Use first-party documentation for each source.
 
 For a later matched comparison, use the same public test prompts, stated answer-length targets, fixed model settings, and repeated trials. Compare time to first visible answer and time to a completed answer before rates across different tokenizers. Show the outputs or a small explicit rubric so a task that finishes quickly with a wrong answer is visible. Publisher benchmarks can provide additional context with source, settings and task labels. A live API test, if added, would require an explicit action that states what prompt is sent and any cost.
 

@@ -97,6 +97,23 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("unified memory pool", starter["fit_reason"])
         self.assertEqual(model_fit(GIB, {"memory_kind": "unified"})[0], "Fit unknown")
 
+    def test_reserved_ram_is_not_a_hard_limit(self) -> None:
+        hardware = {"ram_total_bytes": 8 * GIB, "adapters": []}
+        self.assertEqual(model_fit(4 * GIB, hardware)[0], "Fit unknown")
+        self.assertEqual(model_fit(8 * GIB, hardware)[0], "Probably too large")
+
+    def test_catalog_sources_and_aliases(self) -> None:
+        with patch("bench_catalog.read_hardware", return_value={}):
+            rows = model_guide()["models"]
+        self.assertIn("deepseek-r1:8b", {row["tag"] for row in rows})
+        for row in rows:
+            with self.subTest(tag=row["tag"]):
+                self.assertEqual(row["source"], f"https://ollama.com/library/{row['tag']}")
+                self.assertTrue(row["publisher_card"].startswith("https://huggingface.co/"))
+                self.assertRegex(row["checked_digest"], r"^[0-9a-f]{12}$")
+                alias = {"name": "local", "digest": row["checked_digest"] + "0" * 52}
+                self.assertEqual(catalog_matches([alias]), {row["tag"]: "local"})
+
     def test_catalog_accepts_existing_alias_by_digest(self) -> None:
         alias = {"name": "my-starter:latest", "digest": "sha256:a8b0c5157701" + "0" * 52}
         self.assertEqual(catalog_matches([alias]), {STARTER: alias["name"]})

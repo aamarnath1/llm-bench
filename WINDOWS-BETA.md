@@ -1,6 +1,6 @@
 # Windows beta checklist
 
-This check takes one starter download of about 398 MB and one **Quick text** run. Each run
+This check takes one starter download of about 398 MB and one **Run my first test** run. Each run
 helps verify how LLM Bench reads a Windows PC, guides the download, and reports where the model
 ran. Keep the same starter and preset if you test more than one PC.
 
@@ -20,11 +20,15 @@ ran. Keep the same starter and preset if you test more than one PC.
    you have other models, find the starter card under **Models**. Catalog downloads
    require Ollama 0.35.0 or newer. Check that `qwen2.5:0.5b-instruct` appears in the model
    picker on **Speed test**. If it was already installed, record that you skipped the
-   download. Choose **Quick text**, close other inference jobs, then click **Run quick test**.
+   download. Close other inference jobs, return to **Overview** and select the starter.
+   Click **Run my first test**. Expect a warm-up followed by five timed replies using
+   **More time to answer**. If prompted to update Ollama, reopen it after updating and
+   click **Check connection** on Overview.
 5. Record how many trials completed and the placement the app shows. If placement is
    unavailable or the run fails, record the message exactly. When the result is complete,
-   download both reports, close the launcher, and reopen it. Check that the same result
-   appears in **Run history**.
+   download both reports. Run the five quality checks and compare the dashboard score
+   with the downloaded quality report. Close the launcher and reopen it. Check that
+   **History** shows the same speed result.
 6. Verify the numbers from the JSON. Open PowerShell in the extracted folder, replace the
    example path with your downloaded JSON path, and run:
 

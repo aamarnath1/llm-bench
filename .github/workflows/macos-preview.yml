@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -28,7 +28,7 @@ jobs:
           (cd dist && shasum -a 256 -c llm-bench-macos-arm64.zip.sha256)
           ditto -x -k dist/llm-bench-macos-arm64.zip "$RUNNER_TEMP/llm-bench"
           package="$RUNNER_TEMP/llm-bench/LLM Bench"
-          for guide in README.md BENCHMARK-GUIDE.md SECURITY.md; do
+          for guide in README.md BENCHMARK-GUIDE.md SECURITY.md docs/{overview,learn}.png; do
             cmp "$guide" "$package/$guide"
           done
           app="$package/LLM Bench.app"
@@ -81,7 +81,8 @@ jobs:
           grep -q 'Run quick test' "$RUNNER_TEMP/dashboard.html"
           grep -q 'Model starting points by memory' "$RUNNER_TEMP/dashboard.html"
           grep -q '<fieldset class="test-picker"' "$RUNNER_TEMP/dashboard.html"
-          grep -q '<section class="method trial-detail" id="trial-detail"' "$RUNNER_TEMP/dashboard.html"
+          grep -q 'id="trial-detail"' "$RUNNER_TEMP/dashboard.html"
+          grep -q 'Trial timings and test settings' "$RUNNER_TEMP/dashboard.html"
           grep -q 'id="result-takeaway"' "$RUNNER_TEMP/dashboard.html"
           grep -q 'id="open-handoff"' "$RUNNER_TEMP/dashboard.html"
           grep -q 'id="lm-studio"' "$RUNNER_TEMP/dashboard.html"

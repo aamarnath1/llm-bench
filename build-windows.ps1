@@ -51,6 +51,7 @@ try {
         (Join-Path $PSScriptRoot 'SECURITY.md'),
         (Join-Path $PSScriptRoot 'WINDOWS-BETA.md') -Destination $bundle
     New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'docs') -Destination $bundle -Recurse
     Compress-Archive -LiteralPath $bundle -DestinationPath $archive
     $hash = Get-FileHash -LiteralPath $archive -Algorithm SHA256
     $checksum = "$($hash.Hash.ToLowerInvariant())  $(Split-Path $archive -Leaf)"

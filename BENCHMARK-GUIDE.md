@@ -59,7 +59,7 @@ PyInstaller 6.22.3 in the build environment. From the source directory, run
 
 ### Run from source on macOS
 
-1. Download and extract the [beta.10 source ZIP](https://github.com/aamarnath1/llm-bench/archive/refs/tags/v0.1.0-beta.10.zip).
+1. Open a source checkout matching the build you are testing.
 2. Install and open [Ollama for macOS](https://docs.ollama.com/macos).
 3. Open Terminal in the extracted folder, run `python3 bench_web.py` with Python 3.10 or
    newer, and open the link printed by the launcher. Keep Terminal open during the test.
@@ -71,7 +71,7 @@ Reports from source are saved in `results/short-v1`. The packaged Mac app uses
 
 The dashboard automatically loads saved runs from its report directory. Select any two under
 **History** to see metrics side by side and download their original reports. On the
-**Benchmark** tab, **Trial timings and test settings** shows per-trial timings for the result.
+**Speed test** tab, **Trial timings and test settings** shows per-trial timings for the result.
 New JSON reports can include up to 480 characters of visible answer text from the first completed
 measured trial that produced an answer. The test uses a built-in prompt. This excerpt is for
 reviewing the answer and does not enter the timing calculations.
@@ -81,14 +81,16 @@ extracted program. To keep reports beside the executable instead, open PowerShel
 extracted folder and launch `& '.\LLM Bench.exe' --out '.\results'`.
 
 With Ollama connected and no models installed, **Download starter model** appears in
-**Model setup**. With models already installed, find the starter under **Models**.
+**Overview**. With models already installed, find the starter under **Models**.
 
 ### Use a tested model in Continue
 
-Run a successful Ollama speed or quality test. At the bottom of the page, choose
-**Have your agent set this up**, select **VS Code (Continue)**, and copy the prompt.
+Run a successful Ollama speed or quality test. Above the results, choose
+**Get agent setup prompt**, select **VS Code (Continue)**, and copy the prompt.
 You can paste it into GitHub Copilot, Claude, ChatGPT, or an agent you already use.
-Hermes Agent and Aider have their own setup prompts.
+Hermes Agent, Aider, Claude Code, GitHub Copilot in VS Code, Codex and OpenCode have setup
+prompts. The Cursor and Google Antigravity prompts ask for a compatibility check first.
+A short text test does not verify agent tool use or long context support.
 
 Keep Ollama running and preserve your existing agent configuration. In Continue,
 start with Chat mode, select the exact model tag, and send a short test message.
@@ -122,7 +124,9 @@ identifies the catalog revision as the basis for the estimate. Downloads use the
 Ollama installation and require an explicit click. The estimate uses the larger of 1 GiB or 25%
 overhead above the displayed download size at the short preset's context. On Apple Silicon,
 it reserves at least 2 GiB or 25% of total unified memory, whichever is larger. On Windows, it
-compares the footprint with one GPU's dedicated capacity or currently available system RAM.
+compares the estimate against one GPU's total dedicated capacity or installed RAM after
+reserving the larger of 4 GiB and 10%. Available RAM is a fallback when the total is unknown.
+A warning flags current RAM pressure. GPU capacity includes memory other apps may be using.
 Actual placement depends on Ollama. The guide keeps adapter capacities separate and counts
 shared memory as part of system RAM. Model sizes and memory use can
 change with model revisions, runtime options, and drivers. Consult the publisher's model card
@@ -132,12 +136,20 @@ Each card links to the exact Ollama package and the original publisher's model c
 publisher card describes the model family, and the package page identifies the downloadable
 variant. The guide sorts this curated catalog by estimated fit and download size. It keeps a small
 starter and includes larger options for text, images, code, and reasoning. Some models need
-a newer Ollama release, shown on the card when required. Cards include a dated snapshot of
-Ollama pulls for the full model family. [Hugging Face's 30-day
-downloads](https://huggingface.co/models?library=gguf&sort=downloads) measure activity on its Hub.
-The [Ollama catalog](https://ollama.com/search) is a separate discovery source. Popularity does
-not measure answer quality, hardware fit, or compatibility. Catalog browsing and inventory work
+a newer Ollama release, shown on the card when required. We include local packages with a
+registry manifest and a publisher card across tasks and sizes. Each suggested use is an
+example. Download counts and third-party rankings play no part in sorting. Catalog browsing and inventory work
 offline, and source links open only when selected.
+
+### Reading a measured result
+
+The speed report reads Ollama’s [loaded model data](https://docs.ollama.com/api/ps)
+after each completed measured request. It shows the median size, GPU portion and remainder.
+The remainder is calculated from each reading. It excludes other process memory and is
+not a measurement of total system RAM. A zero remainder can coexist with a runtime using
+RAM. These snapshots can miss startup peaks. For Quick Text at the requested context,
+the report also shows the screening estimate for the installed package. Compare like
+revisions and settings. Other connectors can omit these fields.
 
 ### Starting points by memory
 
@@ -149,8 +161,8 @@ starter needs headroom. An M1 Mac uses one pool of unified memory.
 | --- | --- | --- |
 | 2 GiB of dedicated VRAM or available system RAM | Qwen2.5 0.5B Instruct for a first reply | 1.37 GiB |
 | 4 GiB of dedicated VRAM or available system RAM | Qwen3.5 0.8B for images, or Llama 3.2 3B Instruct for text | 2.23 or 2.88 GiB |
-| M1 with 8 GiB of unified memory | Qwen3.5 4B Q4 for text | 4.10 GiB |
-| 8 GiB of dedicated VRAM | Qwen2.5 Coder 7B Q4 for code | 5.45 GiB |
+| M1 with 8 GiB of unified memory | Granite 4.0 Micro or Phi-4 Mini for text | 2.96 or 3.32 GiB |
+| 8 GiB of dedicated VRAM | Qwen2.5 Coder 7B Q4 for code or DeepSeek R1 8B for reasoning | 5.45 or 6.08 GiB |
 | 12 to 16 GiB of dedicated VRAM | Qwen3.5 9B Q4 for general use, or Gemma 4 12B Q4 for images | 7.63 or 9.34 GiB |
 | 24 to 32 GiB of dedicated VRAM | Qwen3 Coder 30B A3B Q4 for code | 21.60 GiB |
 | 64 GiB or more of installed system RAM, with room for offloading | Try Qwen3 Coder 30B A3B Q4 first, then Qwen 4 35B A3B Q4 if enough system RAM is available | 21.60 or 43.05 GiB |
@@ -158,7 +170,7 @@ starter needs headroom. An M1 Mac uses one pool of unified memory.
 
 On a PC with discrete graphics, Ollama can place part of a model on the GPU and keep other
 layers in system RAM. Expect slower generation when the CPU handles part of the work. The
-catalog checks available system RAM separately and labels this path **May run slowly**.
+catalog checks the RAM budget separately and labels this path **May need the CPU**.
 A mixture-of-experts (MoE) model uses fewer parameters per token and still needs memory for
 its stored weights. Check the benchmark's observed placement or the **Processor** column in
 `ollama ps` while the model is loaded.
@@ -186,8 +198,8 @@ checks how the app reports CPU inference. Use a PC without a discrete GPU to val
 
 ### Runtime support
 
-Ollama runs the five tests on the **Benchmark** tab. To use LM Studio, start its local
-server on port 1234, expand **Test with LM Studio (preview)**, and select
+Ollama runs the five tests on the **Speed test** tab. To use LM Studio, start its local
+server on port 1234, choose **LM Studio (1234)** under **Local server**, and select
 **Find LM Studio models**. Choose an installed text model and run the quick test. This
 preview supports local servers without API-token authentication.
 
@@ -197,6 +209,23 @@ count, model artifact digest, and CPU/GPU residency are unavailable for LM Studi
 [LM Studio chat metrics](https://lmstudio.ai/docs/developer/rest/chat) ·
 [Streaming events](https://lmstudio.ai/docs/developer/rest/streaming-events) ·
 [Model inventory](https://lmstudio.ai/docs/developer/rest/list)
+
+### Local server checks
+
+In **Speed test**, choose your **Local server**, match the server port and
+select **Find local models**. The single reply is temporary. **Run five trials and save
+report** excludes a 32-token warm-up and times five different prompts, each capped at
+256 tokens. Read the number of completed trials before comparing results. A cutoff means
+the answer may end mid-sentence. Server-reported generation speed requires at least 128
+output tokens and a valid rate. A server that sends no counters still supports client timing.
+
+In **Model quality**, choose the same local server. Start with five tasks. Task scores use
+the same checks across servers. Requests for tools receive only predefined test data.
+The chat API must support non-streaming responses and tool call IDs for multi-step tasks.
+LLM Bench requests thinking off for recognized llama.cpp, Basalt and LM Studio quality
+requests. A server may ignore or reject that request. Check the error count and settings.
+These checks leave timing, memory and context management to the server. For consistent
+comparisons keep the model file, server settings, prompt set and hardware load fixed.
 
 ### Command line
 
@@ -330,7 +359,7 @@ templates, sampling, and output limits. For source runs, install
 `requirements-ifeval.txt` and run `python task_eval.py run --ifeval pilot --model MODEL`.
 
 Run the official `llama-bench` with a GGUF model and import the native JSON in
-**Benchmark → Machine benchmark** to read throughput, variation, and hardware
+**Speed test → Advanced · Import a llama-bench hardware test** to read throughput, variation, and hardware
 settings:
 
 ```text

@@ -5,10 +5,16 @@ ANSWER = "answer-v1"
 COLD = "cold-v1"
 DEEP = "deep-v1"
 VISION = "vision-v1"
+COMPATIBLE = "compatible-short-v1"
 LM_STUDIO = "lm-studio-short-v1"
 TOPICS = ("Willow Marsh", "Granite Ridge", "Cedar Cove", "Silver Dunes", "Fern Hollow",
           "Juniper Basin", "Maple Reach", "Pine Bluff", "Lark Meadow")
 PRESETS = {
+    COMPATIBLE: {
+        "id": COMPATIBLE, "repetitions": 5, "minimum_decode_tokens": 128,
+        "warmup_num_predict": 32, "thinking": "model-default",
+        "options": {"num_predict": 256, "temperature": 0},
+    },
     LM_STUDIO: {
         "id": LM_STUDIO, "repetitions": 5, "minimum_decode_tokens": 128,
         "warmup_num_predict": 32, "thinking": "model-default",

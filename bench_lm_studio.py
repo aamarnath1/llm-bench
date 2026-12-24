@@ -55,7 +55,11 @@ def models() -> dict[str, dict]:
         if not isinstance(key, str) or not key or entry.get("format") not in ("gguf", "mlx"):
             continue
         quantization = entry.get("quantization")
+        caps = entry.get("capabilities")
+        reasoning = caps.get("reasoning") if isinstance(caps, dict) else None
+        options = reasoning.get("allowed_options") if isinstance(reasoning, dict) else None
         result[key] = {
+            "can_disable_reasoning": isinstance(options, list) and "off" in options,
             "name": key,
             "quantization": quantization.get("name") if isinstance(quantization, dict) else None,
         }
@@ -98,6 +102,8 @@ def run_trial(
         "context_length": options["num_ctx"], "temperature": options["temperature"],
         "max_output_tokens": options["num_predict"] if index else preset["warmup_num_predict"],
     }
+    if preset.get("think_requested") is False:
+        body["reasoning"] = "off"
     client = {"first_text_ns": None, "first_thinking_ns": None, "elapsed_ns": None}
     trial = {
         "index": index, "phase": "measure" if index else "warmup", "status": "error",
