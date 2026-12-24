@@ -35,5 +35,6 @@ package="$scratch/LLM Bench"
 mkdir "$package"
 mv "$app" "$package/"
 cp "$project/README.md" "$project/BENCHMARK-GUIDE.md" "$project/SECURITY.md" "$package/"
+cp -R "$project/docs" "$package/"
 ditto -c -k --sequesterRsrc --keepParent "$package" "$archive"
 (cd "$destination" && shasum -a 256 "$(basename "$archive")" > "$(basename "$archive").sha256")

@@ -477,7 +477,9 @@ h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus { outline: none; }
 #single-run p + p { margin-top: 8px; }
 .memory-split { margin: 16px 0; font-size: .86rem; font-weight: 600; }
 .memory-split div { display: grid; grid-template-columns: 2fr 1fr; margin-top: 6px; }
-.memory-split span { padding: 9px; background: var(--accent); color: var(--on-accent);
+#learn input[type="range"] { width: 100%; accent-color: var(--accent); }
+#learn output:not(#rate-label) { display: block; margin-block: 8px; font-weight: 650; }
+.memory-split span { height: 14px; background: var(--accent); color: var(--on-accent);
   border-radius: 8px 0 0 8px; }
 .memory-split span + span { background: oklch(89% .05 255); color: var(--ink);
   border-radius: 0 8px 8px 0; }

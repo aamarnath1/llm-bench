@@ -88,7 +88,7 @@
               <li><strong>LLM Bench</strong> times the reply or checks it against the task.</li>
             </ol>
           </details>
-          <a class="learn-link" href="#learn">New to local AI? Take the guided tour →</a>
+          <a class="learn-link" href="#learn">New to local AI? Learn the basics →</a>
         </div>
       <section id="first-run" class="first-run" aria-labelledby="first-run-title">
         <h2 id="first-run-title">Run your first check</h2>
@@ -104,7 +104,7 @@
         </div>
         <progress id="first-run-progress" max="100" aria-label="Current model file" hidden></progress>
         <textarea id="first-run-prompt" class="continue-config" aria-label="Agent setup prompt" rows="4" readonly hidden></textarea>
-        <p id="first-run-note" class="hint" role="status" role="status"></p>
+        <p id="first-run-note" class="hint" role="status"></p>
         <p class="hint other-engines">Already using <a href="#lm-studio">LM Studio</a>,
           <a href="#basalt">Basalt</a> or <a href="#compatible">another local server</a>?</p>
       </section>
@@ -177,8 +177,10 @@
           <details><summary>How much can a model remember?</summary>
             <p>Context is the space for instructions, conversation and output. Longer
               conversations can need more memory to store earlier work in a cache.
-              If 3,000 of 4,000 tokens are already in use, at most 1,000 remain for
-              the reply and any extra instructions.</p>
+              The same space holds both your question and the answer.</p>
+            <label for="context-used">Tokens already used out of 4,000</label>
+            <input id="context-used" type="range" min="0" max="4000" step="100" value="3000">
+            <output for="context-used" id="context-left"></output>
           </details>
           <a href="#speed-test">Try a speed test →</a>
         </section>
@@ -194,9 +196,17 @@
             <figcaption>Space for one number</figcaption>
             <div><span>4 bits</span><code>0101</code></div>
             <div><span>8 bits</span><code>01011001</code></div>
-            <p class="hint">Q4 uses roughly four bits for many parameters. A 7B model
-              at exactly four bits per number would need 3.5 GB for those numbers alone.
-              File overhead and working memory add to that.</p>
+            <p>Q4 uses roughly four bits for many parameters. Try changing the size
+              and precision of an example model.</p>
+            <div>
+              <label for="parameter-count">Billions of parameters</label>
+              <input type="range" id="parameter-count" min="1" max="14" value="7">
+              <label for="precision">Bits per parameter</label>
+              <select id="precision"><option>4</option><option>8</option><option>16</option></select>
+            </div>
+            <output for="parameter-count precision" id="weight-size"></output>
+            <p class="hint">This counts only the numbers. File overhead and working memory
+              add to the total. Use Models for a download estimate.</p>
           </figure>
           <details open><summary>How much memory do I need?</summary>
             <p>Download size is disk space. RAM is working memory. VRAM is memory on a
@@ -209,7 +219,10 @@
               A GiB is a unit of memory, about 1.07 GB.</p>
             <figure class="memory-split">
               <figcaption>Example · 3 GiB loaded</figcaption>
-              <div><span>2 GiB on GPU</span><span>1 GiB outside</span></div>
+              <label for="gpu-share">Change how much is on the graphics card</label>
+              <input id="gpu-share" type="range" min="0" max="3" step="0.5" value="2">
+              <div aria-hidden="true"><span></span><span></span></div>
+              <output for="gpu-share" id="memory-placement"></output>
             </figure>
             <p>After a test, compare the estimate with Ollama’s loaded model reading.
               Other apps and the runtime need space too. Leave room for them.</p>
@@ -240,8 +253,8 @@
     <div data-view="benchmark" hidden>
     <section class="intro banner" id="speed-test">
       <h1 id="speed-title" tabindex="-1">Speed test</h1>
-      <p>Choose the app that runs your model. Try Quick text in Ollama first
-        to time a short writing task.</p>
+      <p>Choose the app that runs your model. Measure how long you wait for the
+        first words and how long the whole reply takes.</p>
         <svg viewBox="0 0 120 84" aria-hidden="true"><path d="M12 65A48 48 0 0 1 108 65"/><path d="M60 65 87 30"/><circle cx="60" cy="65" r="6"/><path d="M25 54h4m5-19 4 4m22-13v5m31 23h4"/></svg>
     </section>
     <div class="speed-options">
@@ -378,7 +391,7 @@
           <p class="hint notes"><a href="#learn">How do I read these numbers?</a></p>
           <div id="next-quality" class="result-actions" hidden>
             <div><strong>Check what it gets right</strong><p class="hint">Run five built-in tasks with this model. See which checks it passes and misses.</p></div>
-            <button type="button" id="run-tested-quality" class="secondary">Run five quality checks</button>
+            <button type="button" id="run-tested-quality" class="secondary">Run five quality checks with Ollama</button>
           </div>
           <section id="result-takeaway" class="takeaway" aria-labelledby="takeaway-title" hidden>
             <h3 id="takeaway-title">What to try with this model</h3>
@@ -485,7 +498,9 @@
           </form>
           <button type="button" class="secondary stop" id="eval-stop" hidden>Stop after current task</button>
           <p class="hint action-status" id="eval-action" role="status"></p>
-          <p class="hint"><a href="#setup-title">Set up Ollama or get a model</a></p>
+          <p class="hint" id="eval-setup" hidden>
+            <a href="#start">Open Overview to connect Ollama or download a starter model</a>
+          </p>
         </section>
         <section class="results" aria-labelledby="eval-results-title">
           <div class="result-header">
@@ -531,7 +546,8 @@
         </div>
         <dl id="hardware-facts" class="hardware-facts"></dl>
       </section>
-      <p class="hint" id="guide-connection" hidden>Open Ollama on the <a href="#setup-title">Speed test</a> tab to download or use a model.</p>
+      <p class="hint" id="guide-connection" hidden>Browse freely. To download a model,
+        <a href="#start">connect Ollama in Overview</a>, then return to Models.</p>
       <details class="method">
         <summary>How memory estimates work</summary>
         <p class="hint" id="guide-method"></p>

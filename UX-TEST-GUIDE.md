@@ -43,7 +43,16 @@ Write down whether each task was completed **without help**, **with help**, or *
 Any confusion between “estimated to fit,” “ran on my machine,” and “gave a good answer” is a
 priority finding. So is any point where the person believes the benchmark typed or checked their own work.
 
-## Check two ways to recover from a wrong choice
+## Check setup and recovery
+
+- With Ollama offline, open Models and Model quality. Follow each setup link back to
+  Overview. Confirm that you can tell whether to install Ollama, open it or get a model.
+- Complete a speed test with Ollama. In Model quality, select LM Studio. Return to Speed
+  test and use the Ollama result's five-check button. Verify that the quality report
+  names Ollama and the same model you timed.
+- In Learn, set context usage to 4,000 and check that no tokens remain. Try 7 billion
+  parameters at four and eight bits. Expect 3.5 and 7 GB for the numbers alone.
+  Move the GPU slider between its endpoints. Both parts should always total 3 GiB.
 
 - From Overview, choose Basalt. Return to Overview and choose another local server.
   Check that the server selector now shows “llama.cpp or custom” and any Basalt answers

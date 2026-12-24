@@ -141,6 +141,18 @@ function updateControls() {
   const busy = running || starting || downloading || startingDownload || auxiliaryBusy
     || evalActive || evalStarting || compatibleStarting;
   byId("guide-connection").hidden = ollamaOnline;
+  const external = evalProvider.value !== "ollama";
+  const needsSetup = !external && model.options.length < 2;
+  byId("eval-setup").hidden = !needsSetup;
+  byId("connection").hidden = currentView === "eval" ? external
+    : currentView === "benchmark" && compatibleProvider.value !== "ollama";
+  if (!external) {
+    const status = byId("eval-connection");
+    const message = checkingFirstRun ? "Checking Ollama…"
+      : !ollamaOnline ? "Connect Ollama first, or choose another local server above."
+      : needsSetup ? "Ollama is connected. Download a model before running a check." : "";
+    if (status.textContent !== message) status.textContent = message;
+  }
   byId("test-controls").hidden = !running && model.options.length < 2;
   model.disabled = busy || model.options.length < 2;
   presetPicker.closest("fieldset").disabled = busy;
@@ -157,7 +169,6 @@ function updateControls() {
   for (const id of ["eval-model", "eval-compare", "eval-profile", "eval-reps", "eval-think"]) {
     byId(id).disabled = busy || id === "eval-reps" && byId("eval-profile").value.startsWith("ifeval-");
   }
-  const external = evalProvider.value !== "ollama";
   byId("eval-think").hidden = external;
   document.querySelector('label[for="eval-think"]').hidden = external;
   byId("compatible-run").disabled = busy || !compatibleModel.value;
@@ -220,7 +231,9 @@ function updateControls() {
       ? `The installed version differs from the catalog package. Its estimate is hidden. (${digest.slice(0, 12)} vs. ${checked})`
       : "";
     button.disabled = busy || !ollamaOnline || (!present && !downloadsSupported);
-    button.textContent = present ? "Use installed model" : "Download model";
+    button.textContent = present ? "Use installed model"
+      : !ollamaOnline ? "Connect Ollama to download"
+      : !downloadsSupported ? "Update Ollama to download" : "Download model";
   }
   byId("run-label").textContent = running ? (stopping ? "Stopping…" : "Benchmark running…")
     : starting ? "Starting…" : testChoices[chosenPreset][1];
@@ -271,11 +284,11 @@ function updateFirstRun(busy) {
   const firstMessage = checkingFirstRun ? "Looking for Ollama on this computer."
     : !runtimeStatusKnown ? "The dashboard could not check Ollama. Reopen LLM Bench or check the connection again."
     : !ollamaOnline ? ollamaInstalled ? "Open Ollama, then check the connection."
-      : "Install and open Ollama. It runs AI models on this computer."
+      : "Install Ollama to run models on this computer. Open it, then return here and check the connection."
     : needsUpdate ? "Update and reopen Ollama, then select Check connection."
     : gettingStarter ? "Ollama is downloading and checking the model. Keep the launcher open."
     : !names.length ? "Download a small model to try your first test. It takes about 398 MB."
-    : "We’ll send one practice prompt, then time five replies. You can read a sample afterward.";
+    : "We’ll send one practice prompt, then time five replies using built-in examples. Read a sample afterward.";
   const messageField = byId("first-run-message");
   if (messageField.textContent !== firstMessage) messageField.textContent = firstMessage;
   const note = byId("first-run-note");
@@ -1666,7 +1679,7 @@ byId("eval-form").addEventListener("submit", (event) => {
 });
 byId("run-tested-quality").addEventListener("click", () => {
   chooseServer("ollama");
-  byId("eval-connection").textContent = "";
+  evalProvider.value = "ollama";
   syncEvalModels([...model.options].map(option => option.value).filter(Boolean));
   evalModel.value = speedOutcome.model.name;
   evalCompare.value = "";
@@ -1824,6 +1837,26 @@ function illustrateSpeed() {
 }
 rate.addEventListener("input", illustrateSpeed);
 illustrateSpeed();
+
+function illustrateMemory() {
+  const used = byId("context-used").valueAsNumber;
+  byId("context-left").value =
+    `${used} used · ${4000 - used} left for instructions and reply`;
+
+  const billions = byId("parameter-count").valueAsNumber;
+  const bits = Number(byId("precision").value);
+  byId("weight-size").value =
+    `${billions}B × ${bits} bits ÷ 8 bits per byte = ${billions * bits / 8} GB`;
+
+  const gpu = byId("gpu-share").valueAsNumber;
+  document.querySelector(".memory-split div").style.gridTemplateColumns =
+    `${gpu}fr ${3 - gpu}fr`;
+  byId("memory-placement").value = `${gpu} GiB on GPU · ${3 - gpu} GiB outside GPU`;
+}
+for (const id of ["context-used", "parameter-count", "precision", "gpu-share"]) {
+  byId(id).addEventListener("input", illustrateMemory);
+}
+illustrateMemory();
 
 showView();
 refreshModels();

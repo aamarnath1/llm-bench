@@ -4,12 +4,16 @@
 helps you choose a model for your hardware, understand how it responds on your device, and take
 the tested setup into your coding tool.
 
-**[Download for Windows x64](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.11/llm-bench-windows-x64.zip)** � **[Download for Apple Silicon](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.11/llm-bench-macos-arm64.zip)** � [Beta.11 release notes](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.11)
+**[Download for Windows x64](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.11/llm-bench-windows-x64.zip)** · **[Download for Apple Silicon](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.11/llm-bench-macos-arm64.zip)** · [Beta.11 release notes](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.11)
 
 ## Try it in three steps
 
+The screenshots show the Beta 12 candidate. The download links above are for Beta 11.
+
+![Overview with a starter model ready to test](docs/overview.png)
+
 1. **Open LLM Bench.** Unzip the download and double-click **LLM Bench** (`.exe` on Windows, `.app` on Mac). The dashboard opens in your browser. Windows may warn about the unsigned launcher. On Mac, the beta requires an Apple M-series chip and may prompt you to approve it in [Privacy & Security](https://support.apple.com/en-us/102445).
-2. **Open Ollama.** If Ollama isn't ready, go to **Overview**, then choose **Check connection**.
+2. **Open Ollama.** If you need it, choose **Get Ollama** in **Overview**. Install and open it, then return to LLM Bench and choose **Check connection**.
 3. **Run a test.** Pick an installed model or click **Download starter model** (about 398 MB). Then click **Run my first test**. After the speed result, run five quality checks with the same model.
 
 Start with **Learn** for a worked example of speed, memory and quality. **Agent prompts**
@@ -20,6 +24,20 @@ Copy guidance for Continue, Hermes, Aider, Claude Code, GitHub Copilot in VS Cod
 or OpenCode. Cursor and Google Antigravity have compatibility checks only. These are
 instructions for your assistant. LLM Bench does not configure or launch agents.
 [Follow the Windows walkthrough](https://github.com/aamarnath1/llm-bench/blob/main/BENCHMARK-GUIDE.md#use-a-tested-model-in-continue).
+
+## If you get stuck
+
+- **The browser tab stopped working.** Keep the launcher open. If you closed it, start
+  LLM Bench again and use the new tab. Check History before repeating a speed test.
+- **The model list is empty.** Ollama runs models. Installing it and downloading a model
+  are separate steps. Return to Overview for the starter. For another server, load a
+  chat model in that app and choose the same server in LLM Bench.
+- **The download failed.** Check disk space and internet access. If prompted, update
+  Ollama, reopen it and check the connection before retrying.
+- **The score is low.** Check for runtime errors first. If all five tasks ran, open a
+  missed answer. A small model can reply quickly and still skip an instruction.
+- **The model ran out of memory.** Close other heavy apps or try a smaller model.
+  The download size tells you about disk space. A model also needs working memory.
 
 ## Update on Windows
 
@@ -67,15 +85,24 @@ before comparing results. Use a local model. A server can forward requests elsew
 - **Where it ran** shows whether Ollama reported using your CPU, graphics card, or both.
 
 ```mermaid
-flowchart TD
-    A["Find a model for your computer"] --> B["Run a quick test with Ollama"]
-    B --> C["See the answer and timings"]
-    C --> D["Try a real task in Continue or Aider"]
+flowchart LR
+    A["Dashboard in your browser"] --> B["LLM Bench on this computer"]
+    B -->|Test prompts| C["Local server such as Ollama"]
+    C --> D["Selected model"]
+    D -->|Replies through the server| B
+    B --> E["Reports saved on this computer"]
 ```
 
 Open **History** to compare results or download a report to share. **Models** lets you browse by task and see estimated memory fit on Windows and Apple Silicon.
 
 The result shows a task to try and the individual trial timings and test settings.
+
+<details>
+<summary>Explore Learn without installing a model</summary>
+
+![A prompt, a writing speed slider and a model memory example](docs/learn.png)
+
+</details>
 
 ## What's next
 
@@ -91,4 +118,4 @@ The result shows a task to try and the individual trial timings and test setting
 
 [Trying it with someone new to local AI? Use the six-person test guide.](https://github.com/aamarnath1/llm-bench/blob/main/UX-TEST-GUIDE.md)
 
-[Benchmark guide](https://github.com/aamarnath1/llm-bench/blob/main/BENCHMARK-GUIDE.md) � [Roadmap](https://github.com/aamarnath1/llm-bench/blob/main/ROADMAP.md) � [Security](https://github.com/aamarnath1/llm-bench/blob/main/SECURITY.md)
+[Benchmark guide](https://github.com/aamarnath1/llm-bench/blob/main/BENCHMARK-GUIDE.md) · [Roadmap](https://github.com/aamarnath1/llm-bench/blob/main/ROADMAP.md) · [Security](https://github.com/aamarnath1/llm-bench/blob/main/SECURITY.md)
