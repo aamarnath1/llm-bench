@@ -7,7 +7,7 @@ about, and take the tested model into their editor or coding tool.
 
 ## Where we are
 
-Beta 12 is in local testing.
+Beta 12 is in local testing. See the [comparison, limitations and catalog checks](docs/beta-12.md).
 
 [Beta.11](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.11) is public for Windows
 x64 and Apple Silicon. It guides Ollama setup, recommends a starter model, shows estimated memory
