@@ -744,11 +744,15 @@ function showRun({running: active, stopping: stopPending, result, memory, error,
       cancelled: "Cancelled", running: "Interrupted"}[result.status];
     if (noAnswer) status.dataset.state = "partial";
     const failure = result.trials.find((trial) => trial.error)?.error;
-    const retry = result.status === "failed" && failure?.includes("/api/generate returned HTTP 500")
+    const connectionFailed = !runtime && [result.error, failure].some(message =>
+      message?.includes("Ollama ") && message.includes("connection or response failed"));
+    const retry = connectionFailed
+      ? "Ollama didn’t respond. Open Ollama, check the connection in Overview and retry."
+      : result.status === "failed" && failure?.includes("/api/generate returned HTTP 500")
       ? "Ollama couldn’t run this model with its current settings. Try the starter model or another installed model."
       : result.error;
     status.textContent = [label, `${summary.completed} of ${planned} trials completed`,
-      retry, failure === result.error ? null : failure,
+      retry, connectionFailed || failure === result.error ? null : failure,
       failure && runtime ? "Check your server, refresh models and retry." : null].filter(Boolean).join(" · ");
   } else {
     status.textContent = "Run a timed test to see how long your model takes to answer.";
@@ -760,6 +764,9 @@ function showRun({running: active, stopping: stopPending, result, memory, error,
   if (!result) return;
   if (!active && result.run_id !== lastSavedRun) {
     lastSavedRun = result.run_id;
+    if (!runtime && ["failed", "partial"].includes(result.status) && ollamaOnline) {
+      refreshModels();
+    }
     refreshHistory();
   }
 

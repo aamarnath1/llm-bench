@@ -45,6 +45,11 @@ priority finding. So is any point where the person believes the benchmark typed 
 
 ## Check setup and recovery
 
+- With an isolated Ollama server connected, stop it before clicking Run my first test.
+  Check that the failed result explains how to reconnect and the header changes to
+  Ollama not connected. Reopen the server, wait for the model to return in Overview
+  and run the test again without restarting the dashboard.
+
 - With Ollama offline, open Models and Model quality. Follow each setup link back to
   Overview. Confirm that you can tell whether to install Ollama, open it or get a model.
 - Complete a speed test with Ollama. In Model quality, select LM Studio. Return to Speed
