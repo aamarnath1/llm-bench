@@ -10,7 +10,7 @@
 <body>
   <header class="topbar">
     <div class="shell topbar-inner">
-      <div class="wordmark"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>LLM Bench</div>
+      <div class="wordmark"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>LLM Bench <small class="version">Beta 12</small></div>
       <div class="topbar-actions">
         <span class="connection" id="connection" data-state="checking"><i aria-hidden="true"></i><span>Checking Ollama</span></span>
         <button type="button" class="header-help" id="open-start-guide">How to start</button>
@@ -30,6 +30,7 @@
     <dialog id="prompts" aria-labelledby="prompts-title">
       <form method="dialog"><button class="quiet">Close</button></form>
       <h2 id="prompts-title">Agent prompts</h2>
+      <p class="hint">Copy a question for an AI chat you already use. Nothing is sent automatically.</p>
       <label for="lesson">What would you like to learn?</label>
       <select id="lesson">
         <option value="setup">Run my first local model</option>
@@ -42,17 +43,22 @@
         aria-label="Prompt to paste into your AI chat"></textarea>
       <button class="primary" type="button" id="copy-lesson">Copy prompt</button>
       <p class="hint" role="status" id="lesson-status"></p>
-      <p class="hint">Only the prompt is copied. Review reports for private details before
-        sharing. Use a local chat to keep your data on this computer.</p>
+      <p class="hint">Review reports before sharing. Sending a report to an online chat
+        shares its contents with that service.</p>
     </dialog>
     <dialog id="start-guide" aria-labelledby="start-guide-title">
       <form method="dialog"><button class="quiet" aria-label="Close setup guide">Close</button></form>
       <h2 id="start-guide-title">Your first local AI test</h2>
       <ol>
-        <li><strong>Start a model server.</strong> <a href="#setup-title">Ollama</a> is the guided setup. Already use <a href="#lm-studio">LM Studio</a> or <a href="#compatible">llama.cpp</a>? Start its local server and connect there.</li>
-        <li><strong>Pick a model.</strong> Use one you already have or <a href="#model-guide">browse by model family and memory fit</a>.</li>
-        <li><strong>Pick what to measure.</strong> Open <a href="#speed-test">Speed test</a> for Quick Text, or <a href="#task-evals">Model quality</a> to check how a model follows instructions and uses tools.</li>
+        <li><strong>Open Ollama.</strong> This app runs models on your computer.
+          <a href="#start">Overview</a> shows you where to get it.</li>
+        <li><strong>Choose a model.</strong> A model stores patterns learned from examples.
+          The small starter download lets you check your setup.</li>
+        <li><strong>Run my first test.</strong> After one practice reply, compare the wait
+          for the first words with the time to finish. Then try five quality checks.</li>
       </ol>
+      <p class="hint">Already use another app? Choose it in
+        <a href="#speed-test">Speed test</a> or <a href="#task-evals">Model quality</a>.</p>
     </dialog>
     <aside id="active-test" class="active-test" aria-label="Active local job" hidden>
       <strong id="active-test-message" role="status"></strong>
@@ -70,9 +76,9 @@
     <section class="overview" id="start" data-view="home" aria-labelledby="welcome-title">
       <div class="overview-hero">
         <div class="overview-intro">
-          <h1 id="welcome-title">Try local AI on this computer</h1>
-          <p>Time your first replies, see where the model runs, then check how well
-            it follows instructions.</p>
+          <h1 id="welcome-title" tabindex="-1">Try local AI on this computer</h1>
+          <p>Run a language model on your computer. See how quickly it replies and
+            whether it follows your instructions.</p>
           <details class="local-path">
             <summary>How does a local test work?</summary>
             <ol>
@@ -107,14 +113,15 @@
         <h2 id="destinations-title">What would you like to do?</h2>
         <div class="start-cards">
           <a href="#speed-test"><strong>Speed test</strong><span>Time a reply. See how long you wait for the first words and how fast the model writes.</span><span class="card-arrow" aria-hidden="true">&rarr;</span></a>
-          <a href="#task-evals"><strong>Model quality</strong><span>Run five sample tasks or a full benchmark. See which instructions and tool calls the model gets right.</span><span class="card-arrow" aria-hidden="true">&rarr;</span></a>
+          <a href="#task-evals"><strong>Model quality</strong><span>Check five answers and see which instructions the model followed or missed.</span><span class="card-arrow" aria-hidden="true">&rarr;</span></a>
           <a href="#model-guide"><strong>Models</strong><span>Find a model for what you want to do and check its estimated memory fit on this computer.</span><span class="card-arrow" aria-hidden="true">&rarr;</span></a>
           <a href="#history-title"><strong>History</strong><span>Reopen saved speed tests, compare two runs, and download your results.</span><span class="card-arrow" aria-hidden="true">&rarr;</span></a>
         </div>
       </section>
     </section>
     <section id="learn" data-view="learn" aria-labelledby="learn-title" hidden>
-      <div class="intro">
+      <div class="intro banner">
+        <svg viewBox="0 0 120 84" aria-hidden="true"><path d="M60 73Q38 60 12 66V13Q38 7 60 20Q82 7 108 13V66Q82 60 60 73V20M25 29l20 3M25 43l20 3M95 29l-20 3M95 43l-20 3"/></svg>
         <h1 id="learn-title" tabindex="-1">How local AI works</h1>
         <p>Start with a sentence. Follow it through a model, then try changing how fast
           the answer arrives. You can explore this page without installing anything.</p>
@@ -163,13 +170,15 @@
           <details open><summary>What should I compare?</summary>
             <p>For chat, look at the wait for the first visible words. For a long draft,
               compare time to finish with similar answer lengths. For a long document,
-              check how quickly the model reads uncached input.</p>
+              check how quickly the model reads text it hasn’t processed before.</p>
             <p>Run the same test on both models. The median is the middle result when you
               sort the trials. A missing value means there wasn’t enough evidence.</p>
           </details>
           <details><summary>How much can a model remember?</summary>
             <p>Context is the space for instructions, conversation and output. Longer
-              conversations can need more memory to store earlier work in a cache.</p>
+              conversations can need more memory to store earlier work in a cache.
+              If 3,000 of 4,000 tokens are already in use, at most 1,000 remain for
+              the reply and any extra instructions.</p>
           </details>
           <a href="#speed-test">Try a speed test →</a>
         </section>
@@ -193,10 +202,15 @@
             <p>Download size is disk space. RAM is working memory. VRAM is memory on a
               graphics card. Apple silicon shares one pool. A CPU is the main processor. A GPU is a processor
               built for many calculations at once. When a model splits work between
-              them, some layers stay in RAM and others use VRAM.</p>
+              them, some layers stay in RAM and others use VRAM. Moving part of the
+              work to the graphics card is called GPU offloading.</p>
             <p>For example, if Ollama reports 3 GiB loaded and 2 GiB on the GPU,
               the remaining 1 GiB is outside the GPU. Your system can use more than this.
               A GiB is a unit of memory, about 1.07 GB.</p>
+            <figure class="memory-split">
+              <figcaption>Example · 3 GiB loaded</figcaption>
+              <div><span>2 GiB on GPU</span><span>1 GiB outside</span></div>
+            </figure>
             <p>After a test, compare the estimate with Ollama’s loaded model reading.
               Other apps and the runtime need space too. Leave room for them.</p>
           </details>
@@ -206,11 +220,18 @@
               when the answer is wrong. <a href="#task-evals">Try five checks</a>.</p>
           </details>
           <details><summary>Which tools do I need?</summary>
-            <p>Choose one runtime. Ollama runs the full tests here. LM Studio has a
+            <p>A runtime is the app that runs a model. You only need one. Ollama includes guided downloads here. LM Studio has a
               desktop model browser. Basalt, llama.cpp, Jan and vLLM can serve a local
               chat API, a way for apps to talk to a model.</p>
             <p>An agent like Aider can use a model to help edit files. Start in a
               read-only mode and check one suggestion before allowing changes.</p>
+          </details>
+          <details><summary>What do the report numbers mean?</summary>
+            <p>1,000 milliseconds (ms) equal one second. A 250 ms wait means the first
+              words appeared in a quarter of a second. Writing speed uses tokens per
+              second (tok/s). Higher rates mean more text pieces in the same time.</p>
+            <p>One timed request is a trial. A warm-up gives the model a practice run.
+              If five replies take 2, 3, 3, 4 and 9 seconds, the median is 3 seconds.</p>
           </details>
           <a href="#model-guide">Find a model →</a>
         </section>
@@ -219,14 +240,30 @@
     <div data-view="benchmark" hidden>
     <section class="intro banner" id="speed-test">
       <h1 id="speed-title" tabindex="-1">Speed test</h1>
-      <p>Time the wait for the first words and see how quickly the rest of the answer arrives.</p>
+      <p>Choose the app that runs your model. Try Quick text in Ollama first
+        to time a short writing task.</p>
         <svg viewBox="0 0 120 84" aria-hidden="true"><path d="M12 65A48 48 0 0 1 108 65"/><path d="M60 65 87 30"/><circle cx="60" cy="65" r="6"/><path d="M25 54h4m5-19 4 4m22-13v5m31 23h4"/></svg>
     </section>
+    <div class="speed-options">
+      <div class="server-choice">
+        <label for="compatible-provider">Local server</label>
+          <select id="compatible-provider">
+            <option value="ollama">Ollama</option>
+            <option value="lm-studio">LM Studio (1234)</option>
+            <option value="compatible">llama.cpp or custom</option>
+            <option value="basalt">Basalt (port 8080)</option>
+            <option value="basalt-alt">Basalt (port 18080)</option>
+            <option value="jan">Jan (port 1337)</option>
+            <option value="vllm">vLLM (port 8000)</option>
+          </select>
+      </div>
+      <p class="hint" id="server-help" hidden></p>
     <fieldset class="test-picker" aria-describedby="preset-description">
-      <legend>Choose a speed test for Ollama</legend>
+      <legend>Choose a test</legend>
       <div id="preset" class="test-choices"></div>
       <p id="preset-description" class="hint" aria-live="polite">Loading test options…</p>
     </fieldset>
+    </div>
     <div class="workspace">
       <section class="setup" aria-labelledby="setup-title">
         <h2 id="setup-title" tabindex="-1">Choose a model</h2>
@@ -262,61 +299,51 @@
           </div>
           <p class="hint browse-models"><a href="#model-guide">Browse models by task</a></p>
         </form>
-        <details class="method" id="lm-studio">
-          <summary>Test with LM Studio (preview)</summary>
+        <div id="lm-studio" hidden>
           <p class="hint">In LM Studio, download a model and start its local server from the
-            Developer tab. The preview supports the default port (1234) and servers without an
-            API token. This runs its own quick text test.</p>
+            Developer tab. Use port 1234 on this computer without an API token.</p>
           <button type="button" class="secondary" id="lm-refresh">Find LM Studio models</button>
           <p class="hint" id="lm-status" role="status"></p>
           <label for="lm-model" id="lm-model-label" hidden>LM Studio model to test</label>
           <select id="lm-model" hidden></select>
           <button type="button" class="primary" id="lm-run" hidden>Run LM Studio quick test</button>
           <p class="hint"><a href="https://lmstudio.ai/docs/developer/rest/quickstart" rel="noreferrer">LM Studio setup guide</a></p>
-        </details>
-        <details class="method" id="compatible">
-          <summary>Basalt and other local servers</summary>
-          <p class="hint">Start a local OpenAI-compatible server with a model loaded. Try one
-            reply or run five measured trials for History and downloadable reports.
-            Memory readings require Ollama.</p>
-          <label for="compatible-provider">Local server</label>
-          <select id="compatible-provider">
-            <option value="compatible">llama.cpp or custom</option>
-            <option value="basalt">Basalt (port 8080)</option>
-            <option value="basalt-alt">Basalt (port 18080)</option>
-            <option value="jan">Jan (port 1337)</option>
-            <option value="vllm">vLLM (port 8000)</option>
-          </select>
-          <p class="hint">Use a server on this computer without API authentication.
-            Check the port shown by your server. For a different port, launch LLM Bench with <code>--compatible-port 9000</code>
-            (replace 9000 with your port) and choose custom.</p>
+        </div>
+        <div id="compatible" hidden>
+          <p class="hint">Start your server on this computer with a chat model loaded.
+            Use the port shown by the server.</p>
+          <details class="method"><summary>Connection settings</summary>
+            <p>Use a local OpenAI-compatible server without API authentication.
+              A port is the number after the colon in the server address.
+              The default for llama.cpp is 8080. To use another port, launch LLM Bench with
+              <code>--compatible-port 9000</code> using your port number and choose custom.</p>
+          </details>
           <button type="button" class="secondary" id="compatible-refresh">Find local models</button>
           <label for="compatible-model" id="compatible-model-label" hidden>Model to test</label>
           <select id="compatible-model" hidden></select>
-          <button type="button" class="primary" id="compatible-run" disabled hidden>Run quick text</button>
+          <button type="button" class="primary" id="compatible-run" disabled hidden>Try one reply</button>
           <button type="button" class="secondary" id="compatible-full" hidden>
             Run five trials and save report
           </button>
           <p id="compatible-status" class="hint" role="status"></p>
           <blockquote class="eval-answer" id="compatible-answer" hidden></blockquote>
-        </details>
+        </div>
         <button type="button" class="secondary stop" id="stop" hidden>Stop after current trial</button>
         <p id="action-status" class="hint action-status" role="status"></p>
       </section>
       <section class="results" aria-labelledby="results-title">
         <div class="result-header">
-          <div><h2 id="results-title">Your test result</h2><p id="run-status" class="hint" role="status">Loading results…</p></div>
+          <div><h2 id="results-title">Speed results</h2><p id="run-status" class="hint" role="status">Loading results…</p></div>
           <div class="exports" id="exports" hidden>
-            <a class="secondary" id="markdown" aria-label="Download Markdown" hidden><span aria-hidden="true">↓</span> Markdown report</a>
-            <a class="secondary" id="json" aria-label="Download JSON" hidden><span aria-hidden="true">↓</span> JSON</a>
+            <a class="secondary" id="markdown" aria-label="Download readable Markdown report" hidden><span aria-hidden="true">↓</span> Readable report (.md)</a>
+            <a class="secondary" id="json" aria-label="Download raw data as JSON" hidden><span aria-hidden="true">↓</span> Raw data (.json)</a>
           </div>
         </div>
         <aside class="first-example" id="speed-example" hidden>
           <h3>What will I see?</h3>
-          <p>Each attempt is called a trial. Quick text starts with a warm-up, then
-            times five trials asking the model to write a travel guide.</p>
-          <p>Look for the wait before the first words and how quickly the model writes.
-            <a href="#learn">Try a timing example</a>.</p>
+          <p>A trial is one timed request. A reply might start after half a second
+            and take six seconds to finish. A fast start helps in a chat. Total time
+            matters more for a long draft. <a href="#learn">Try a timing example</a>.</p>
         </aside>
         <div id="answer-recovery" class="result-actions" hidden>
           <p>Try the same model with more room to answer.</p>
@@ -345,7 +372,7 @@
             <p class="hint">An excerpt from the test. Judge the answer separately from its speed.</p>
           </details>
           <div id="speed-lesson" class="lesson" hidden>
-            <p>Download the Markdown report above and ask your AI chat to explain it.</p>
+            <p>Download the readable report, then copy a teaching prompt to explore the numbers with your AI chat.</p>
             <button type="button" class="secondary" data-lesson="speed">Get teaching prompt</button>
           </div>
           <p class="hint notes"><a href="#learn">How do I read these numbers?</a></p>
@@ -414,8 +441,8 @@
     <section id="task-evals" data-view="eval" aria-labelledby="eval-title" hidden>
       <div class="intro banner">
         <h1 id="eval-title" tabindex="-1">Model quality</h1>
-        <p>Start with five tasks. Open any answer to see what the model got right and
-          which instructions it missed.</p>
+        <p>Start with five practice tasks. Open an answer to see what the model
+          got right and which instructions it missed.</p>
         <svg viewBox="0 0 120 84" aria-hidden="true"><rect x="24" y="9" width="72" height="64" rx="12"/><path d="m37 29 5 5 9-11m-14 30 5 5 9-11M62 29h20M62 53h14"/></svg>
       </div>
       <div class="workspace">
@@ -423,20 +450,14 @@
           <h2 id="eval-setup-title">Choose what to test</h2>
           <form id="eval-form">
             <label for="eval-provider">Local server</label>
-            <select id="eval-provider">
-              <option value="ollama">Ollama</option>
-              <option value="lm-studio">LM Studio (1234)</option>
-              <option value="compatible">llama.cpp or custom</option>
-              <option value="basalt">Basalt (8080)</option>
-              <option value="basalt-alt">Basalt (18080)</option>
-            </select>
+            <select id="eval-provider"></select>
             <button type="button" class="secondary" id="eval-refresh">Refresh models</button>
             <p class="hint" role="status" id="eval-connection"></p>
             <label for="eval-model">Model</label>
             <select id="eval-model" required></select>
             <label for="eval-profile">Task set</label>
             <select id="eval-profile">
-              <optgroup label="Synthetic workload checks">
+              <optgroup label="Built-in practice tasks">
                 <option value="quick">Quick check · 5 tasks</option>
                 <option value="standard">Standard · 14 tasks</option>
                 <option value="full">Full pack · 17 tasks</option>
@@ -468,7 +489,7 @@
         </section>
         <section class="results" aria-labelledby="eval-results-title">
           <div class="result-header">
-            <div><h2 id="eval-results-title">Quality and speed</h2><p class="hint" id="eval-status" role="status">Choose a model and run the quick check to start.</p></div>
+            <div><h2 id="eval-results-title">Quality results</h2><p class="hint" id="eval-status" role="status">Pick your server and model, then run Quick check.</p></div>
             <a class="secondary" id="eval-report" hidden>Download report</a>
           </div>
           <progress id="eval-progress" aria-label="Evaluation tasks attempted" hidden></progress>
@@ -485,8 +506,12 @@
           </div>
           <details class="method">
             <summary>How scoring works</summary>
-            <p><strong>IFEval</strong> uses the published prompts and grader with a documented fix for punctuation counts and repeatable language checks. Prompt accuracy requires every instruction in an answer to pass. Instruction accuracy gives each instruction equal weight. Loose scoring allows specific formatting variations. Pilot accuracy describes the 20 selected prompts.</p>
-            <p><strong>Synthetic workload checks</strong> score specific cases like classifying alerts and chaining simulated tools. Their overall score averages each task group equally. A failed required check or a runtime error scores zero.</p>
+            <p>For the built-in tasks, each group counts equally. If one group earns
+              100% and another earns 50%, the overall result is 75/100. A runtime error
+              scores zero. Retry it before judging the model.</p>
+            <p><strong>IFEval</strong> checks how well a model follows written instructions. It uses the published prompts and grader with a documented fix for punctuation counts and repeatable language checks. Prompt accuracy requires every instruction in an answer to pass. Instruction accuracy gives each instruction equal weight. Loose scoring allows specific formatting variations. Pilot accuracy describes the 20 selected prompts.</p>
+            <p>Tool tasks use simulated responses. A model can ask for a device record
+              during a test without accessing any of your devices.</p>
             <p>Compare models on the same task set and settings. Generation speed can include thinking. First output can be text, a tool call, or thinking. <a href="https://arxiv.org/abs/2311.07911" rel="noreferrer">IFEval methodology</a></p>
           </details>
         </section>
@@ -495,8 +520,8 @@
     <section class="results model-section" id="model-guide" data-view="models" aria-labelledby="guide-title" hidden>
       <div class="intro banner">
         <h1 id="guide-title" tabindex="-1">Find a model for this computer</h1>
-        <p>Pick what you want to do. We show models by estimated memory fit, then
-          download size. Try a small one first.</p>
+        <p>Choose a task first. Models are sorted by estimated memory fit, then
+          download size. This order doesn’t rank answer quality.</p>
         <svg viewBox="0 0 120 84" aria-hidden="true"><path d="m14 26 46-19 46 19-46 19zM14 42l46 19 46-19M14 58l46 19 46-19"/></svg>
       </div>
       <section class="hardware device-overview" aria-labelledby="hardware-title">
@@ -518,8 +543,8 @@
         <p class="hint"><a href="https://modelfit.io/llm-memory-calculator/" rel="noreferrer">Explore memory sizes on ModelFit</a> · <a href="https://ollama.com/search" rel="noreferrer">Browse the Ollama catalog</a></p>
       </details>
       <div class="catalog-controls">
+        <label class="catalog-filter">What do you want to do?<select id="catalog-task"><option value="">All uses</option></select></label>
         <label class="catalog-filter">Model family<select id="catalog-family"><option value="">All families</option></select></label>
-        <label class="catalog-filter">Suggested use<select id="catalog-task"><option value="">All uses</option></select></label>
         <label class="catalog-filter">Estimated fit<select id="catalog-fit"><option value="">All estimates</option>
           <option value="Good starting point">Within GPU or unified budget</option>
           <option value="May run slowly">May need CPU or extra memory</option>
@@ -527,31 +552,46 @@
           <option value="Probably too large">Over memory budget</option>
         </select></label>
       </div>
-      <p id="model-count" class="hint" role="status"></p>
-      <div class="catalog" id="catalog"></div>
-      <p class="hint catalog-browse">Looking for other models? Browse Hugging Face for <a href="https://huggingface.co/models?pipeline_tag=text-generation" rel="noreferrer">text generation</a>, <a href="https://huggingface.co/models?pipeline_tag=image-text-to-text" rel="noreferrer">image understanding</a>, <a href="https://huggingface.co/models?pipeline_tag=text-to-image" rel="noreferrer">image generation</a>, or <a href="https://huggingface.co/models?search=abliterated" rel="noreferrer">abliterated variants</a>. Image generation requires its own pipeline.</p>
-      <p id="catalog-status" class="hint notes" role="status">Reading model estimates…</p>
+      <div class="catalog-summary">
+        <p id="model-count" class="hint" role="status"></p>
+        <button id="clear-filters" class="quiet" type="button" hidden>Clear filters</button>
+      </div>
       <p id="catalog-empty" class="hint notes" hidden>No models match those filters.</p>
       <p id="guide-download-status" class="hint" role="status" hidden></p>
       <button type="button" class="secondary" id="test-downloaded-model" hidden>Test this model</button>
+      <div class="catalog" id="catalog"></div>
+      <p class="hint catalog-browse">Looking for other models? Browse Hugging Face for <a href="https://huggingface.co/models?pipeline_tag=text-generation" rel="noreferrer">text generation</a>, <a href="https://huggingface.co/models?pipeline_tag=image-text-to-text" rel="noreferrer">image understanding</a>, <a href="https://huggingface.co/models?pipeline_tag=text-to-image" rel="noreferrer">image generation</a>, or <a href="https://huggingface.co/models?search=abliterated" rel="noreferrer">models with modified refusal behavior</a>. Image generation requires separate software.</p>
+      <p id="catalog-status" class="hint notes" role="status">Reading model estimates…</p>
+
 
     </section>
     <div data-view="history" hidden>
-    <section class="results" aria-labelledby="history-title">
+    <div class="intro banner">
+      <h1 id="history-title" tabindex="-1">Run history</h1>
+      <p>Compare saved speed tests on this computer. For your latest task scores,
+        open <a href="#task-evals">Model quality</a>.</p>
+      <svg viewBox="0 0 120 84" aria-hidden="true"><path d="M24 42a34 34 0 1 1 9 24M10 29l14 14 14-14M59 20v23l17 10"/></svg>
+    </div>
+    <section class="results" aria-labelledby="saved-title">
       <div class="result-header">
-        <div><h1 id="history-title" tabindex="-1">Run history</h1><p class="hint">Reports are saved automatically on this machine.</p></div>
+        <h2 id="saved-title">Saved speed tests</h2>
         <button type="button" class="quiet" id="refresh-history">Refresh history</button>
       </div>
       <p id="history-status" class="hint notes" role="status">Loading saved runs…</p>
+      <a href="#speed-test" id="history-start" hidden>Run a speed test →</a>
       <div id="single-run" class="hint notes" hidden></div>
       <div id="comparison" hidden>
-        <p class="hint notes">Pick an earlier result as Run A and what you want to check against it as Run B. Compare the same test to see what changed.</p>
+        <p class="hint notes">Choose two runs of the same test. Change one thing at a time, such as the model, so you can tell what made a difference.</p>
         <div class="run-pickers">
           <label>Run A<select id="run-a"></select></label>
           <label>Run B<select id="run-b"></select></label>
         </div>
         <p id="compare-summary" class="compare-summary" hidden></p>
-        <p id="compare-note" class="hint notes" hidden></p>
+        <details id="compare-details" class="method" hidden>
+          <summary>What changed between these runs?</summary>
+          <ul id="compare-note" class="hint"></ul>
+        </details>
+        <p class="hint">Numbers in parentheses show how many trials supplied each measurement.</p>
         <div class="table-scroll" tabindex="0" role="region" aria-label="Run comparison table">
           <table>
             <thead><tr><th scope="col">Measurement</th><th scope="col">Run A</th><th scope="col">Run B</th></tr></thead>

@@ -59,7 +59,7 @@ PyInstaller 6.22.3 in the build environment. From the source directory, run
 
 ### Run from source on macOS
 
-1. Download and extract the [beta.10 source ZIP](https://github.com/aamarnath1/llm-bench/archive/refs/tags/v0.1.0-beta.10.zip).
+1. Open a source checkout matching the build you are testing.
 2. Install and open [Ollama for macOS](https://docs.ollama.com/macos).
 3. Open Terminal in the extracted folder, run `python3 bench_web.py` with Python 3.10 or
    newer, and open the link printed by the launcher. Keep Terminal open during the test.
@@ -71,7 +71,7 @@ Reports from source are saved in `results/short-v1`. The packaged Mac app uses
 
 The dashboard automatically loads saved runs from its report directory. Select any two under
 **History** to see metrics side by side and download their original reports. On the
-**Benchmark** tab, **Trial timings and test settings** shows per-trial timings for the result.
+**Speed test** tab, **Trial timings and test settings** shows per-trial timings for the result.
 New JSON reports can include up to 480 characters of visible answer text from the first completed
 measured trial that produced an answer. The test uses a built-in prompt. This excerpt is for
 reviewing the answer and does not enter the timing calculations.
@@ -81,7 +81,7 @@ extracted program. To keep reports beside the executable instead, open PowerShel
 extracted folder and launch `& '.\LLM Bench.exe' --out '.\results'`.
 
 With Ollama connected and no models installed, **Download starter model** appears in
-**Model setup**. With models already installed, find the starter under **Models**.
+**Overview**. With models already installed, find the starter under **Models**.
 
 ### Use a tested model in Continue
 
@@ -198,8 +198,8 @@ checks how the app reports CPU inference. Use a PC without a discrete GPU to val
 
 ### Runtime support
 
-Ollama runs the five tests on the **Benchmark** tab. To use LM Studio, start its local
-server on port 1234, expand **Test with LM Studio (preview)**, and select
+Ollama runs the five tests on the **Speed test** tab. To use LM Studio, start its local
+server on port 1234, choose **LM Studio (1234)** under **Local server**, and select
 **Find LM Studio models**. Choose an installed text model and run the quick test. This
 preview supports local servers without API-token authentication.
 
@@ -212,7 +212,7 @@ count, model artifact digest, and CPU/GPU residency are unavailable for LM Studi
 
 ### Local server checks
 
-In **Speed test**, open **Basalt and other local servers**, match the server port and
+In **Speed test**, choose your **Local server**, match the server port and
 select **Find local models**. The single reply is temporary. **Run five trials and save
 report** excludes a 32-token warm-up and times five different prompts, each capped at
 256 tokens. Read the number of completed trials before comparing results. A cutoff means
@@ -359,7 +359,7 @@ templates, sampling, and output limits. For source runs, install
 `requirements-ifeval.txt` and run `python task_eval.py run --ifeval pilot --model MODEL`.
 
 Run the official `llama-bench` with a GGUF model and import the native JSON in
-**Benchmark → Machine benchmark** to read throughput, variation, and hardware
+**Speed test → Advanced · Import a llama-bench hardware test** to read throughput, variation, and hardware
 settings:
 
 ```text

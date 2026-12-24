@@ -9,7 +9,7 @@ the tested setup into your coding tool.
 ## Try it in three steps
 
 1. **Open LLM Bench.** Unzip the download and double-click **LLM Bench** (`.exe` on Windows, `.app` on Mac). The dashboard opens in your browser. Windows may warn about the unsigned launcher. On Mac, the beta requires an Apple M-series chip and may prompt you to approve it in [Privacy & Security](https://support.apple.com/en-us/102445).
-2. **Open Ollama.** If Ollama isn't ready, follow **Model setup**, then choose **Check connection**.
+2. **Open Ollama.** If Ollama isn't ready, go to **Overview**, then choose **Check connection**.
 3. **Run a test.** Pick an installed model or click **Download starter model** (about 398 MB). Then click **Run my first test**. After the speed result, run five quality checks with the same model.
 
 Start with **Learn** for a worked example of speed, memory and quality. **Agent prompts**
@@ -34,11 +34,10 @@ the old one. A browser tab from a previous launch needs a new launcher session.
 
 ## Runtime support in this checkout
 
-The download links above point to beta.11. The additional connector tests below require
-a build from this branch.
+The links above download Beta 11. This branch contains the Beta 12 release candidate.
 
-Already use LM Studio? Start its local server, then open **Test with LM Studio (preview)** in LLM Bench to
-run the short text preview. It uses the local server on port 1234. [Start the LM Studio server](https://lmstudio.ai/docs/developer/rest/quickstart).
+Already use LM Studio? Start its local server, open **Speed test** and choose
+**LM Studio (1234)** under **Local server**. Select **Find LM Studio models**. [Start the LM Studio server](https://lmstudio.ai/docs/developer/rest/quickstart).
 
 Open **Model quality**, choose Ollama, LM Studio, Basalt or llama.cpp, then pick
 one or two models from that server. For LM Studio, use a chat model available on both
@@ -46,10 +45,10 @@ the native model list and the local OpenAI-compatible chat endpoint. Tool tasks 
 canned data only. Models need tool calling support to pass them. Non-Ollama quality
 checks score answers only. Use Speed test for response times. Start with the
 five-task quick check from the bundled synthetic pack, or choose **IFEval** for the
-published instruction-following benchmark. **Machine benchmark** reads native
+published instruction-following benchmark. **Import a llama-bench hardware test** reads native
 llama-bench JSON reports for hardware throughput comparisons.
 
-Under **Speed test**, use **Basalt and other local servers** for one timed reply
+Under **Speed test**, choose Basalt under **Local server** for one timed reply
 or **Run five trials and save report**. The latter excludes one warm-up and records
 first visible text and elapsed time for five prompts. Writing speed requires server
 timing counters. Unavailable values are left blank or marked unavailable. Use History
