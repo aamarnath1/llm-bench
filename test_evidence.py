@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from io import BytesIO
 from pathlib import Path
 from subprocess import TimeoutExpired
 import unittest
@@ -11,7 +12,7 @@ from unittest.mock import Mock, patch
 from bench_runtime import BenchError
 from program_grader import grade_program
 from task_audit import verify_run, wilson95
-from task_eval import attempt_index, calibrate, mock_result, reliability, run_task
+from task_eval import Ollama, attempt_index, calibrate, mock_result, reliability, run_task
 from task_pack import load_pack
 from task_scorers import score_checks, task_score
 
@@ -133,6 +134,13 @@ class EvidenceTests(unittest.TestCase):
         info = reliability(self.run_data)
         self.assertEqual((info["completed"], info["attempted"]), (2, 6))
         self.assertEqual((info["completed_passed"], info["completed_graded"]), (1, 2))
+
+    def test_ollama_repeat_abort_is_an_error(self) -> None:
+        client = Ollama("http://localhost", 1)
+        line = b'{"error":"prediction aborted, token repeat limit reached"}'
+        with (patch.object(client, "open", return_value=BytesIO(line)),
+              self.assertRaisesRegex(BenchError, "token repeat limit")):
+            list(client.stream("/api/chat", {}))
 
     def test_audit_detects_changes(self) -> None:
         result = verify_run(self.pack, self.run_data)

@@ -74,6 +74,9 @@ class Ollama:
             for line in response:
                 if line.strip():
                     frame = json.loads(line)
+                    if (isinstance(frame, dict) and frame.get("error") ==
+                            "prediction aborted, token repeat limit reached"):
+                        raise BenchError("Ollama stopped generation at its token repeat limit.")
                     if not isinstance(frame, dict) or frame.get("error"):
                         raise BenchError(f"Ollama {path} could not complete the request")
                     yield frame
