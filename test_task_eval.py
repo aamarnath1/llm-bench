@@ -10,7 +10,7 @@ from threading import Thread
 import unittest
 from unittest.mock import patch
 
-from task_eval import main, render, summarize_run
+from task_eval import main, mock_result, render, summarize_run
 from task_pack import PackError, filler, load_pack, syslog
 from task_scorers import model_family, parse_judge, score_checks, task_score
 
@@ -193,6 +193,46 @@ class ScorerTests(unittest.TestCase):
         self.assertNotEqual(model_family("gemma4:12b"), model_family("qwen4:35b-a3b"))
 
 
+class ReasoningTests(unittest.TestCase):
+    def test_pilot_answers_and_distractors(self) -> None:
+        cases = {
+            "page-overlap": ("6", "5"),
+            "worker-pool": ("35", "30"),
+            "shared-list": ("6", "3"),
+            "finally-order": ("1324", "1234"),
+            "parcel-belief": ("B", "C"),
+            "shift-cover": ("C", "A"),
+            "depot-stock": ("17", "9"),
+            "station-gap": ("12", "42"),
+        }
+        tasks = load_pack(SYNTHETIC.parent / "reasoning")["tasks"]
+        self.assertCountEqual([t["id"] for t in tasks], cases)
+        for task in tasks:
+            with self.subTest(task=task["id"]):
+                good, bad = cases[task["id"]]
+                checks = task["checks"]
+                lookups = {"depot-stock": ("stock", ["Birch", "Pine"]),
+                           "station-gap": ("departure", ["Yew", "Ash", "Elm"])}
+                name, places = lookups.get(task["id"], ("", []))
+                calls = [{"name": name, "arguments": {"location": place}} for place in places]
+                self.assertEqual(task_score(score_checks(checks, answer(good, calls))), 1)
+                self.assertEqual(task_score(score_checks(checks, answer(bad, calls))), 0)
+                if calls:
+                    values = [mock_result(task, name, c["arguments"])["value"] for c in calls]
+                    total = sum(values) if name == "stock" else max(values) - min(values)
+                    self.assertEqual(str(total), good)
+                    self.assertEqual(task_score(score_checks(checks, answer(good))), 0)
+
+    def test_unordered_requires_exact_multiset(self) -> None:
+        steps = [{"name": "read", "args": {"id": n}} for n in (1, 2)]
+        check = {"type": "tool_calls", "match": "unordered", "sequence": steps}
+        a, b = [{"name": "read", "arguments": step["args"]} for step in steps]
+        for calls in ([a, a], [a], [a, b, a], [b, dict(a, arguments={"id": True})],
+                      [a, dict(b, arguments={"id": 2, "extra": 1})], [a, dict(b, name="write")]):
+            self.assertEqual(task_score(score_checks([check], answer(calls=calls))), 0)
+        self.assertEqual(task_score(score_checks([check], answer(calls=[b, a]))), 1)
+
+
 class ComparisonTests(unittest.TestCase):
     def setUp(self) -> None:
         folder = TemporaryDirectory()
@@ -224,6 +264,15 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(second["candidate"]["failed"], ["route"])
         self.assertEqual(first["baseline"]["decode_tokens"], 7)
         self.assertIsNone(first["candidate"]["wall_s"])
+
+    def test_stop_evidence_preserves_scores(self) -> None:
+        self.runs[0]["results"] = [dict(self.attempt(1, 0), stop="repeated_call")]
+        self.runs[1]["results"] = [dict(self.attempt(1, 0), output_limit=True)]
+        row = self.compare()["attempts"][0]
+        self.assertEqual(row["baseline"]["stop"], "repeated_call")
+        self.assertIsNone(row["baseline"]["output_limit"])
+        self.assertTrue(row["candidate"]["output_limit"])
+        self.assertEqual(row["outcome"], "tied")
 
     def test_partial_runs_and_pending_checks(self) -> None:
         self.runs[0]["results"] = [self.attempt(i, 1) for i in range(1, 6)]

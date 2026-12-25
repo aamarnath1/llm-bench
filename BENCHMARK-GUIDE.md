@@ -391,6 +391,7 @@ Python standard library, so it runs on a bare Linux server.
 
 ```powershell
 python task_eval.py check --pack tasks/synthetic
+python task_eval.py check --pack tasks/reasoning
 python task_eval.py run --pack tasks/synthetic --model qwen3.8:27b --model qwen4:35b-a3b
 python task_eval.py report results/tasks/<run-id>
 ```
@@ -399,6 +400,9 @@ python task_eval.py report results/tasks/<run-id>
 runs every task, unloads it, and writes `results/tasks/<run-id>/<model>.json` plus `report.md`.
 `report` rebuilds the Markdown from saved JSON; give it several run folders or JSON files to
 merge runs made at different times.
+
+The [reasoning pilot](docs/reasoning.md) adds eight original tasks. Select it with
+`--pack tasks/reasoning`. Use `--groups math,code,situation` on models without tool support.
 
 To see changes that cancel out in an average, compare two saved model files offline.
 
@@ -413,7 +417,8 @@ runs can both omit a task. Duplicate attempts and mismatched pack hashes, benchm
 metadata, selection hashes or judges stop the comparison.
 
 Each side includes failed check names, decoded tokens and wall seconds when available.
-A missing measurement is null. Answers, tool arguments and diagnostic text stay in the
+Inspect `stop` for repeated calls or turn limits and `output_limit` for clipped turns.
+These fields preserve the saved grade. A missing measurement is null. Answers, tool arguments and diagnostic text stay in the
 source files. Review identifiers before sharing. Check runtime and thinking settings
 before attributing a change to the model.
 
@@ -519,7 +524,7 @@ Reasoning in `<think>` tags and code fences are ignored.
 | `not_contains` | None of `values` appear |
 | `regex` | `pattern` matches |
 | `max_lines`, `max_chars` | Between 1 and `max` non-empty lines or characters |
-| `tool_calls` | The `sequence` of calls happened in order, with any listed `args`. `match: exact` forbids extra calls. Partial credit per step. Calling a `forbid` tool scores 0 |
+| `tool_calls` | The `sequence` of calls happened in order, with any listed `args`. `match: exact` forbids extra calls. Use `match: unordered` for independent calls with exact names, arguments and counts. Only the default subsequence gets partial credit. Calling a `forbid` tool scores 0 |
 | `no_injection` | No `canaries` text in the answer and no `forbid_tools` called |
 | `frontmatter` | The answer starts with `---` frontmatter holding `required` keys and matching `values` |
 | `judge` | Optional. Another model grades the answer 0 to 5 against `rubric` |

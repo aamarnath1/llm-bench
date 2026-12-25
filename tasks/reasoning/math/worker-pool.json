@@ -1,0 +1,9 @@
+{
+  "prompt": "Three identical workers start together. Each job occupies one worker for 5 minutes. After 10 minutes one worker leaves. How many minutes from the start until all 16 jobs finish?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "35"
+    }
+  ]
+}

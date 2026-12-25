@@ -545,6 +545,7 @@ def attempt_index(run: dict) -> dict[tuple[str, str, int], dict]:
         index[key] = {
             "status": status, "score": score if status == "ok" else None,
             "failed": [c["name"] for c in checks if c["score"] is not None and c["score"] < 1],
+            "stop": row.get("stop"), "output_limit": row.get("output_limit"),
             "decode_tokens": metrics.get("decode_tokens"), "wall_s": metrics.get("wall_s"),
         }
     return index

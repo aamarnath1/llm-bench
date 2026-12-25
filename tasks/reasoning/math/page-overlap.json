@@ -1,0 +1,9 @@
+{
+  "prompt": "An export contains 101 distinct rows. The first page holds 21 rows. Each subsequent page has room for 21 rows including the last 5 rows of the preceding page. How many pages are needed?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "6"
+    }
+  ]
+}

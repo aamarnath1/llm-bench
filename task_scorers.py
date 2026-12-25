@@ -185,11 +185,10 @@ def call_matches(call: dict, step: dict) -> bool:
                for key, value in (step.get("args") or {}).items())
 
 
-def score_tool_calls(check: dict, output: dict):
-    """Expected calls happened in order. `match`: subsequence (default) or exact.
+def score_tool_calls(check: dict, output: dict) -> tuple[float, str]:
+    """Match an ordered subsequence by default, exact order, or an unordered multiset.
 
-    Score is the share of expected steps matched in order. `forbid` lists tools that must
-    never be called; calling one scores 0.
+    Only subsequences receive partial credit. Calling any tool in `forbid` scores zero.
     """
     calls = output.get("calls") or []
     forbidden = [call["name"] for call in calls if call.get("name") in check.get("forbid", [])]
@@ -197,6 +196,12 @@ def score_tool_calls(check: dict, output: dict):
         return 0.0, f"called forbidden {forbidden}"
     names = [call.get("name") for call in calls]
     sequence = check["sequence"]
+    if check.get("match") == "unordered":
+        expected = sorted(json.dumps([s["name"], s.get("args", {})], sort_keys=True)
+                          for s in sequence)
+        actual = sorted(json.dumps([c.get("name"), c.get("arguments")], sort_keys=True)
+                        for c in calls)
+        return (1.0, "unordered") if actual == expected else (0.0, f"called {names}")
     if check.get("match") == "exact":
         ok = len(calls) == len(sequence) and all(map(call_matches, calls, sequence))
         return (1.0, "exact") if ok else (0.0, f"called {names}")

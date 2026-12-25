@@ -1,0 +1,89 @@
+{
+  "prompt": "How many minutes apart are the earliest and latest departures across Elm, Ash and Yew?",
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "departure",
+        "description": "Minutes after noon for the only departure today at a station.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "location": {
+              "type": "string",
+              "enum": [
+                "Elm",
+                "Ash",
+                "Yew"
+              ]
+            }
+          },
+          "required": [
+            "location"
+          ]
+        }
+      }
+    }
+  ],
+  "mock": {
+    "departure": [
+      {
+        "when": {
+          "location": "Elm"
+        },
+        "result": {
+          "value": 42
+        }
+      },
+      {
+        "when": {
+          "location": "Ash"
+        },
+        "result": {
+          "value": 30
+        }
+      },
+      {
+        "when": {
+          "location": "Yew"
+        },
+        "result": {
+          "value": 36
+        }
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "tool_calls",
+      "name": "independent lookups",
+      "match": "unordered",
+      "gate": true,
+      "sequence": [
+        {
+          "name": "departure",
+          "args": {
+            "location": "Elm"
+          }
+        },
+        {
+          "name": "departure",
+          "args": {
+            "location": "Ash"
+          }
+        },
+        {
+          "name": "departure",
+          "args": {
+            "location": "Yew"
+          }
+        }
+      ]
+    },
+    {
+      "type": "exact",
+      "gate": true,
+      "expected": "12"
+    }
+  ]
+}
