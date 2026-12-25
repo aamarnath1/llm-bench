@@ -1,0 +1,9 @@
+{
+  "prompt": "Distribute 13 identical marbles among four labeled jars, at least two and at most five per jar. How many distributions?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "40"
+    }
+  ]
+}

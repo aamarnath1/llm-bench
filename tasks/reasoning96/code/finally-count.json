@@ -1,0 +1,9 @@
+{
+  "prompt": "a = []\nfor i in range(6):\n    try:\n        if i%2:\n            continue\n        a.append(i)\n    finally:\n        a.append(len(a))\nprint(sum(a))",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "33"
+    }
+  ]
+}

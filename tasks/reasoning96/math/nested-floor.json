@@ -1,0 +1,9 @@
+{
+  "prompt": "Find the sum of floor((3k+2)/7) for integers k from 1 to 25 inclusive.",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "136"
+    }
+  ]
+}

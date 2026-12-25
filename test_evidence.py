@@ -122,6 +122,18 @@ class EvidenceTests(unittest.TestCase):
                          "pack": {"sha256": self.pack["sha256"], "tasks": 1},
                          "results": [self.row]}
 
+    def test_conditional_accuracy_excludes_noncompletion(self) -> None:
+        self.run_data["results"].extend([
+            dict(self.row, id="cut", output_limit=True),
+            dict(self.row, id="empty", text=" "),
+            dict(self.row, id="loop", stop="turn_limit"),
+            dict(self.row, id="error", status="error"),
+            dict(self.row, id="wrong", score=0),
+        ])
+        info = reliability(self.run_data)
+        self.assertEqual((info["completed"], info["attempted"]), (2, 6))
+        self.assertEqual((info["completed_passed"], info["completed_graded"]), (1, 2))
+
     def test_audit_detects_changes(self) -> None:
         result = verify_run(self.pack, self.run_data)
         self.assertEqual(result["passed"], 1)

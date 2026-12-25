@@ -1,0 +1,9 @@
+{
+  "prompt": "How many unordered combinations of coins valued 2, 3 and 7 sum to 40 with at least one of each?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "14"
+    }
+  ]
+}

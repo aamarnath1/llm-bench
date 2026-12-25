@@ -476,6 +476,7 @@
                 <option value="full">Full pack · 17 tasks</option>
               </optgroup>
               <optgroup label="Reasoning">
+                <option value="reasoning96">Extended reasoning · 96 tasks</option>
                 <option value="reasoning">Reasoning + tools · 48 tasks</option>
                 <option value="reasoning-text">Reasoning only · 36 tasks</option>
               </optgroup>
@@ -494,12 +495,15 @@
               <label for="eval-compare">Second model</label>
               <select id="eval-compare"></select>
               <label for="eval-reps">Repeats per task</label>
-              <select id="eval-reps"><option>1</option><option>3</option></select>
+              <select id="eval-reps"><option>1</option><option>2</option><option>3</option></select>
               <label for="eval-think">Thinking (Ollama)</label>
               <select id="eval-think">
                 <option value="off">Off where supported</option>
                 <option value="default">Model default</option>
                 <option value="on">On</option>
+                <option value="on-4k" hidden>On · 4,096 tokens</option>
+                <option value="on-8k" hidden>On · 8,192 tokens</option>
+                <option value="on-16k" hidden>On · 16,384 tokens</option>
                 <option value="off-matched" hidden>Off with the same limits as On</option>
               </select>
             </details>
@@ -518,6 +522,8 @@
         <section class="results" aria-labelledby="eval-results-title">
           <div class="result-header">
             <div><h2 id="eval-results-title">Quality results</h2><p class="hint" id="eval-status" role="status">Pick your server and model, then run Quick check.</p></div>
+            <a class="secondary" href="/methodology.md" target="_blank"
+               rel="noopener">Read methodology</a>
             <a class="secondary" id="eval-report" hidden>Download report</a>
           </div>
           <button id="eval-resume" class="secondary" hidden>Resume saved check</button>

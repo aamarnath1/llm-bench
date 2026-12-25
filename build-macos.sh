@@ -23,6 +23,7 @@ python3 -m PyInstaller --noconfirm --onedir --windowed --target-arch arm64 \
   --distpath "$scratch/dist" --workpath "$scratch/work" --specpath "$scratch" \
   --add-data "$project/web:web" --add-data "$project/tasks/synthetic:tasks/synthetic" \
   --add-data "$project/tasks/reasoning:tasks/reasoning" \
+  --add-data "$project/tasks/reasoning96:tasks/reasoning96" \
   --add-data "$project/tasks/applied:tasks/applied" \
   --add-data "$project/instruction_following_eval/data:instruction_following_eval/data" \
   --add-data "$project/instruction_following_eval/LICENSE:instruction_following_eval" \

@@ -173,6 +173,16 @@ def load_pack(path: Path, groups_filter: set[str] | None = None,
     meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
     digest = sha256()
     tasks = []
+    if meta.get("name") == "reasoning-96-v1":
+        if root.name != "reasoning96":
+            raise PackError("Expected reasoning96 directory")
+        base = load_pack(root.with_name("reasoning"))
+        if base["name"] != "reasoning-v3":
+            raise PackError("The 96-question pack requires reasoning-v3")
+        digest.update(base["sha256"].encode())
+        tasks.extend(t for t in base["tasks"]
+                     if (groups_filter is None or t["group"] in groups_filter)
+                     and (tasks_filter is None or t["id"] in tasks_filter))
     for file in sorted(root.rglob("*.json")):
         if file == meta_path:
             digest.update(file.read_bytes().replace(b"\r\n", b"\n"))

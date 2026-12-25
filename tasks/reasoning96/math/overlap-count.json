@@ -1,0 +1,9 @@
+{
+  "prompt": "How many integers from 1 through 350 are divisible by exactly one of 6, 10, 15?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "83"
+    }
+  ]
+}

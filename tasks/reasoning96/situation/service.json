@@ -1,0 +1,9 @@
+{
+  "prompt": "A pump adds 9 liters per minute while a drain removes 4. The pump rests every fourth minute (4,8,...), but the drain never rests. Starting at 20 liters, volume after 19 minutes?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "79"
+    }
+  ]
+}

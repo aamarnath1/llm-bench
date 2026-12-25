@@ -1,6 +1,7 @@
 """Check the real-task pack loader, scorers and runner without a GPU or Ollama."""
 
 from contextlib import nullcontext, redirect_stdout
+from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from io import StringIO
@@ -9,9 +10,11 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
-from bench_runtime import replace_checkpoint
-from bench_web import BenchServer
+from bench_runtime import BenchError, replace_checkpoint
+from bench_web import BenchServer, write_evidence
+from task_audit import verify_run
 from task_eval import (
     grade_coverage, main, mock_result, question_splits, reliability, render, repetitive_tail,
     summarize_run,
@@ -229,6 +232,16 @@ class ReasoningTests(unittest.TestCase):
                     total = sum(values) if name == "stock" else max(values) - min(values)
                     self.assertEqual(str(total), good)
                     self.assertEqual(task_score(score_checks(checks, answer(good))), 0)
+
+    def test_extended_reasoning_selection(self) -> None:
+        root = SYNTHETIC.parent / "reasoning96"
+        tasks = load_pack(root)["tasks"]
+        self.assertEqual(tasks[:48], load_pack(root.with_name("reasoning"))["tasks"])
+        self.assertEqual(len(tasks), 96)
+        for group in ("code", "math", "tools", "situation"):
+            self.assertEqual(len(load_pack(root, {group})["tasks"]), 24)
+        self.assertEqual(len({t["prompt"] for t in tasks}), 96)
+        self.assertEqual(len(load_pack(root, tasks_filter={"weighted"})["tasks"]), 1)
 
     def test_full_reasoning_pack(self) -> None:
         keys = {
@@ -486,6 +499,43 @@ class RunTests(unittest.TestCase):
             self.assertEqual(len(state["questions"]), 36)
             self.assertNotIn("resume", state)
             self.assertEqual(state["results"][0]["tasks"][0]["text"], "1")
+
+    def test_extended_budget_and_replay(self) -> None:
+        root = SYNTHETIC.parent / "reasoning96"
+        ids = {"handoffs", "dock", "shelving", "shipping"}
+        pack = load_pack(root, tasks_filter=ids)
+        with (patch.object(Path, "home", return_value=Path(self.directory.name)),
+              patch("task_eval.gpu_memory_mb", return_value=None), redirect_stdout(StringIO())):
+            for size in (4, 8, 16):
+                out = self.out / str(size)
+                code = main(["run", "--pack", str(root), "--tasks", ",".join(sorted(ids)),
+                             "--think", f"on-{size}k", "--reps", "2", "--url", self.url,
+                             "--model", "qwen-test:1b", "--out", str(out)])
+                self.assertEqual(code, 0)
+                file = next(out.glob("*/qwen-test_1b.json"))
+                run = json.loads(file.read_bytes())
+                self.assertEqual(verify_run(pack, run)["replayed"], 8)
+                chats = [b for b in self.server.requests if "messages" in b][-8:]
+                self.assertEqual([b["options"]["seed"] for b in chats], [42]*4 + [43]*4)
+                for chat in chats:
+                    self.assertTrue(chat["think"])
+                    self.assertEqual(chat["options"]["num_ctx"], 20480)
+                    self.assertEqual(chat["options"]["num_predict"], size * 1024)
+                order = [r["id"] for r in run["results"]]
+                self.assertNotEqual(order[:4], order[4:])
+                run["results"].reverse()
+                with self.assertRaises(BenchError):
+                    verify_run(pack, run)
+                run["results"].reverse()
+                run["results"][0]["requested"]["seed"] = 0
+                with self.assertRaises(BenchError):
+                    verify_run(pack, run)
+                write_evidence(file.parent, [file], "reasoning96")
+                with ZipFile(file.parent / "evidence.zip") as archive:
+                    self.assertEqual(archive.read("runs/" + file.name), file.read_bytes())
+                    for line in archive.read("SHA256SUMS").decode().splitlines():
+                        digest, name = line.split("  ")
+                        self.assertEqual(sha256(archive.read(name)).hexdigest(), digest)
 
     def test_reasoning_budget_is_explicit_and_incompatible(self) -> None:
         with (patch.object(Path, "home", return_value=Path(self.directory.name)),

@@ -1,0 +1,9 @@
+{
+  "prompt": "a = [2,5,1,3]\nprint(sum(i*x-y for i,(x,y) in enumerate(zip(a,a[::-1]),1) if x<y))",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "-3"
+    }
+  ]
+}

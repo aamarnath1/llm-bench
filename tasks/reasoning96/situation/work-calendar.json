@@ -1,0 +1,9 @@
+{
+  "prompt": "Day 1 is Thursday. A crew works Monday through Friday except days 6 and 15. Counting day 1 as worked, on which numbered day is the 12th workday?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "20"
+    }
+  ]
+}

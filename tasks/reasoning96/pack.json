@@ -1,0 +1,34 @@
+{
+  "name": "reasoning-96-v1",
+  "description": "Reasoning v3 plus 48 new multi-step tasks.",
+  "groups": {
+    "math": {
+      "system": "Reply with only the integer answer.",
+      "options": {
+        "num_ctx": 4096,
+        "num_predict": 512
+      }
+    },
+    "code": {
+      "system": "Trace the Python 3 code mentally. Reply with only the printed value.",
+      "options": {
+        "num_ctx": 4096,
+        "num_predict": 512
+      }
+    },
+    "situation": {
+      "system": "Reply with only the integer answer.",
+      "options": {
+        "num_ctx": 4096,
+        "num_predict": 512
+      }
+    },
+    "tools": {
+      "system": "Query only requested locations once. Match case. Reply with the integer only.",
+      "options": {
+        "num_ctx": 4096,
+        "num_predict": 512
+      }
+    }
+  }
+}

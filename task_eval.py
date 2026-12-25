@@ -14,6 +14,7 @@ from contextlib import nullcontext
 from datetime import datetime, timezone
 import json
 import logging
+import random
 from pathlib import Path
 import re
 import statistics
@@ -29,7 +30,7 @@ from bench_presets import thinking_request
 from bench_ifeval import load_ifeval, summarize_ifeval
 from bench_runtime import BenchError, replace_checkpoint
 from llm_bench import local_job, ollama_request
-from task_audit import verify_run, wilson95
+from task_audit import BUDGETS, verify_run, wilson95
 from task_pack import PackError, load_pack
 from task_scorers import judge_prompt, model_family, parse_judge, score_checks, task_score
 
@@ -233,7 +234,7 @@ def resolve_model(client: Ollama, name: str) -> dict:
 
 
 def think_setting(policy: str, model: dict):
-    if policy == "on":
+    if policy == "on" or policy in BUDGETS:
         return True
     if policy in ("off", "off-matched"):
         return thinking_request(model)
@@ -307,8 +308,16 @@ def run_model(client: Ollama, pack: dict, name: str, folder: Path, args, *,
     pack_metadata = {key: pack[key] for key in
                      ("name", "sha256", "benchmark", "revision", "scoring", "selection_sha256", "options")
                      if key in pack}
-    if args.think == "off-matched" and (pack["name"] != "reasoning-v3" or think is not False):
-        raise BenchError("Matched Off needs reasoning-v3 and explicit thinking-off support")
+    expanded = pack["name"] == "reasoning-96-v1"
+    if args.think in BUDGETS and (not native or not expanded):
+        raise BenchError("Select Ollama and reasoning96 for the budget experiment")
+    if expanded and (think is True or args.think == "off-matched"):
+        budget = {"num_ctx": 20480, "num_predict": BUDGETS.get(args.think, 4096)}
+        tasks = [{**t, "options": {**t["options"], **budget}} for t in tasks]
+        pack_metadata["options"] = budget
+    if args.think == "off-matched" and (not (expanded or pack["name"] == "reasoning-v3")
+                                        or think is not False):
+        raise BenchError("Matched Off needs a reasoning pack and thinking-off support")
     if (think is True or args.think == "off-matched") and pack["name"] == "reasoning-v3":
         budget = {"num_ctx": 8192, "num_predict": 4096}
         tasks = [{**t, "options": {**t["options"], **budget}} for t in tasks]
@@ -319,6 +328,18 @@ def run_model(client: Ollama, pack: dict, name: str, folder: Path, args, *,
            "runtime": runtime,
            "ollama_version": client.get("/api/version").get("version") if native else None,
            "started_at": datetime.now(timezone.utc).isoformat(), "results": []}
+    attempts = []
+    if expanded:
+        seeds = list(range(42, 42 + args.reps))
+        run["settings"]["seeds"] = seeds
+        for rep, seed in enumerate(seeds, 1):
+            order = tasks.copy()
+            random.Random(seed).shuffle(order)
+            for task in order:
+                opts = {**task["options"], "seed": seed}
+                attempts.append(({**task, "options": opts}, rep))
+    else:
+        attempts = [(t, r) for t in tasks for r in range(1, args.reps + 1)]
     filename = slug(model["name"])[:120]
     if not native or filename.casefold() == "dashboard":
         filename = f"model-{filename}"
@@ -330,11 +351,12 @@ def run_model(client: Ollama, pack: dict, name: str, folder: Path, args, *,
                 or any(previous.get(k) != run[k] for k in fields)):
             raise BenchError("Checkpoint model, pack or settings changed. Start a new check.")
         expected = [(t["group"], t["id"], rep)
-                    for t in tasks for rep in range(1, args.reps + 1)]
+                    for t, rep in attempts]
         saved = list(attempt_index(previous))
         if saved != expected[:len(saved)]:
             raise BenchError("Checkpoint attempts do not match this task order.")
         run["results"] = previous["results"]
+        run["started_at"] = previous.get("started_at", run["started_at"])
         run["resumed_from"] = previous["run_id"]
         for row in run["results"]:
             if on_task:
@@ -357,17 +379,21 @@ def run_model(client: Ollama, pack: dict, name: str, folder: Path, args, *,
             load_ns = warm["counters"]["load_duration"]
             run["warmup_load_s"] = None if load_ns is None else round(load_ns / 1e9, 2)
             LOG.info("%s warmed up", model["name"])
-        attempts = ((task, rep) for task in tasks for rep in range(1, args.reps + 1))
         for index, (task, rep) in enumerate(attempts):
             if index < carried:
                 continue
             if stop is not None and stop.is_set():
                 break
             row = {"id": task["id"], "group": task["group"], "rep": rep, "status": "ok"}
+            if expanded:
+                row["requested"] = task["options"]
+                row["started_at"] = datetime.now(timezone.utc).isoformat()
             try:
                 output = (run_task(client, model["name"], task, think) if native
                           else compatible_task(port, runtime, name, task))
                 row.update(output)
+                if expanded:
+                    row["answered_at"] = datetime.now(timezone.utc).isoformat()
                 if pack.get("score"):
                     row.update(pack["score"](task, output["text"]))
                 else:
@@ -477,7 +503,14 @@ def reliability(run: dict) -> dict:
     complete = [scores for scores in groups.values()
                 if reps > 1 and set(scores) == set(range(1, reps + 1))]
     tokens = sum(item["decode_tokens"] for item in measured)
+    completed = [r for r in rows if r["status"] == "ok" and r.get("text", "").strip()
+                 and r.get("stop", "answered") == "answered" and not r.get("output_limit")]
+    scored = [r for r in completed if r.get("score") is not None
+              and all(c["score"] is not None for c in r["checks"])]
     return {
+        "completed": len(completed), "attempted": len(rows),
+        "completed_graded": len(scored),
+        "completed_passed": sum(r["score"] == 1 for r in scored),
         "first_passes": sum(first), "first_graded": len(first),
         "first_wilson95": wilson95(sum(first), len(first)),
         "median_wall_s": median(latencies), "latency_n": len(latencies),
@@ -572,7 +605,8 @@ def render(runs: list[dict]) -> str:
         lines.append(f"Pack: {name} (sha256 {digest})" +
                      (f". Selection: {selection[:12]}." if selection else ""))
     for run in runs:
-        if run["pack"]["name"] == "reasoning-v3" and run["pack"].get("options"):
+        if (run["pack"]["name"] in ("reasoning-v3", "reasoning-96-v1")
+                and run["pack"].get("options")):
             options = run["pack"]["options"]
             lines.append(f"{cell(run['model']['name'])} requested "
                          f"{options['num_ctx']} context and {options['num_predict']} output tokens.")
@@ -616,6 +650,17 @@ def render(runs: list[dict]) -> str:
         tools = f"{c['tool_passed']}/{c['tool_checks']}" if c["tool_checks"] else "n/a"
         lines.append(f"| {cell(run['model']['name'])} | {c['graded']}/{c['planned']} | "
                      f"{c['passed']}/{c['graded']} | {tools} |")
+    lines += ["", "## Completion and accuracy", "",
+              "Completion requires a visible answer without known clipping or a tool stop. "
+              "Conditional accuracy excludes incomplete replies and pending grades. "
+              "Keep the full pass count above alongside it.", ""]
+    for run, summary in zip(runs, summaries):
+        r = summary["reliability"]
+        accuracy = (f"{r['completed_passed']}/{r['completed_graded']}"
+                    if r["completed_graded"] else "n/a")
+        lines.append(f"- {cell(run['model']['name'])} completed "
+                     f"{r['completed']}/{r['attempted']} attempts. "
+                     f"Full passes among completed grades {accuracy}.")
     lines += ["", "## Measurement coverage", "",
               "First-attempt 95% Wilson intervals assume independent binary items. "
               "These fixed tasks are not a random sample. Repeats do not increase the sample size.",
@@ -743,6 +788,9 @@ def check_protocol(baseline: dict, candidate: dict) -> tuple[str, ...]:
     for key in keys:
         if pack.get(key) != candidate["pack"].get(key):
             raise BenchError(f"Cannot compare runs with missing or different {key}")
+    if (pack.get("name") == "reasoning-96-v1" and
+            baseline["settings"].get("seeds") != candidate["settings"].get("seeds")):
+        raise BenchError("Paired evaluation requires the same seeds")
     if baseline.get("judge") != candidate.get("judge"):
         raise BenchError("Cannot compare runs with different judges")
     return keys
@@ -923,8 +971,8 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--url", default="http://127.0.0.1:11434", help="Ollama base URL")
     run.add_argument("--out", type=Path, default=Path("results") / "tasks")
     run.add_argument("--reps", type=int, default=1, help="Repetitions per task")
-    run.add_argument("--think", choices=("off", "on", "default", "off-matched"), default="off",
-                     help="off-matched uses the reasoning-v3 On budget with thinking off")
+    run.add_argument("--think", choices=("off", "on", "default", "off-matched", *BUDGETS), default="off",
+                     help="Use on-4k, on-8k or on-16k with tasks/reasoning96")
     run.add_argument("--judge", help="Optional judge model for 'judge' checks; other family")
     run.add_argument("--timeout", type=float, default=1800, help="Seconds per request")
     run.add_argument("--keep-loaded", action="store_true", help="Do not unload after each model")

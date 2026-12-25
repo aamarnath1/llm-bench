@@ -2,6 +2,7 @@
 
 import argparse
 from collections.abc import Callable, Iterator
+from hashlib import sha256
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -17,6 +18,7 @@ from threading import Event, Lock, Thread
 from types import SimpleNamespace
 from uuid import uuid4
 import webbrowser
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from bench_catalog import (
     MODEL_MINIMUM_OLLAMA_VERSIONS, MODELS, STARTER, catalog_matches, model_guide,
@@ -30,6 +32,7 @@ from llm_bench import (
     BenchError, benchmark, installed_models, local_job, metadata, ollama_request, read_object,
     replay_result,
 )
+from task_audit import BUDGETS
 from task_eval import (
     Ollama, attempt_index, compare_runs, load_runs, render as render_eval, run_model, save,
     slug, summarize_run,
@@ -44,6 +47,7 @@ EVAL_PROFILES = {
     "agents": ({"agents"}, None),
     "programs": ({"programs"}, None),
     "reasoning": (None, None),
+    "reasoning96": (None, None),
     "reasoning-text": ({"math", "code", "situation"}, None),
     "quick": (None, {"failing-disk", "kernel-cleanup", "receipt-done", "device-lookup", "log-instruction"}),
     "standard": ({"alert", "tools", "hub", "injection"}, None),
@@ -53,6 +57,7 @@ IFEVAL_PROFILES = {"ifeval-pilot": "pilot", "ifeval-full": "full"}
 COMPATIBLE_PORTS = {"jan": 1337, "vllm": 8000, "basalt": 8080, "basalt-alt": 18080}
 STATIC = {
     "/": ("index.html", "text/html"),
+    "/methodology.md": ("methodology.md", "text/plain"),
     "/app.js": ("app.js", "text/javascript"),
     "/style.css": ("style.css", "text/css"),
     "/vision-chart.png": ("vision-chart.png", "image/png"),
@@ -95,6 +100,20 @@ def supports_model_downloads(
         return False
     match = re.fullmatch(r"v?([0-9]{1,4})\.([0-9]{1,4})\.([0-9]{1,4})", str(version))
     return bool(match and tuple(map(int, match.groups())) >= minimum)
+
+
+def write_evidence(folder: Path, paths: list[Path], profile: str) -> None:
+    """Package only the run files produced by this job and their verification notes."""
+    files = {f"runs/{p.name}": p.read_bytes() for p in paths}
+    files["report.md"] = (folder / "report.md").read_bytes()
+    files["methodology.md"] = (ASSETS / "methodology.md").read_bytes()
+    files["profile.txt"] = profile.encode()
+    manifest = "".join(f"{sha256(data).hexdigest()}  {name}\n"
+                       for name, data in files.items())
+    with ZipFile(folder / "evidence.zip", "w", ZIP_DEFLATED) as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+        archive.writestr("SHA256SUMS", manifest)
 
 
 class BenchServer(ThreadingHTTPServer):
@@ -300,7 +319,7 @@ class BenchServer(ThreadingHTTPServer):
             else:
                 root = TASK_PACK
                 if profile.startswith("reasoning"):
-                    root = root.with_name("reasoning")
+                    root = root.with_name("reasoning96" if profile == "reasoning96" else "reasoning")
                 elif profile in ("agents", "programs"):
                     root = root.with_name("applied")
                 pack = load_pack(root, *EVAL_PROFILES[profile])
@@ -370,6 +389,8 @@ class BenchServer(ThreadingHTTPServer):
                                        "Check the server and model, then retry.")
                     (folder / "report.md").write_text(render_eval(runs), encoding="utf-8")
                     outcome["report"] = f"/eval-reports/{identifier}/report.md"
+                    write_evidence(folder, paths, profile)
+                    outcome["evidence"] = f"/eval-reports/{identifier}/evidence.zip"
                     outcome["pack"] = runs[0]["pack"]
                     if len(runs) == 2:
                         outcome["comparison"] = compare_runs(*runs)
@@ -626,14 +647,17 @@ class BenchHandler(BaseHTTPRequestHandler):
             with self.server.lock:
                 state = {**self.server.eval_state, "stopping": self.server.stop.is_set()}
             self.respond_json(200, state)
-        elif match := re.fullmatch(r"/eval-reports/([a-f0-9]{32})/report\.md", self.path):
+        elif match := re.fullmatch(r"/eval-reports/([a-f0-9]{32})/(report\.md|evidence\.zip)", self.path):
             folder = self.server.eval_output / match[1]
             try:
-                body = (folder / "report.md").read_bytes()
+                body = (folder / match[2]).read_bytes()
             except OSError:
                 self.respond_json(404, {"error": "Evaluation report not found."})
             else:
-                self.respond(200, body, "text/markdown", "task-eval-report.md")
+                if match[2] == "evidence.zip":
+                    self.respond(200, body, "application/zip", "task-evidence.zip")
+                else:
+                    self.respond(200, body, "text/markdown", "task-eval-report.md")
         elif self.path == "/api/history":
             self.respond_json(200, {"runs": self.server.history()})
         elif self.path == "/api/guide":
@@ -755,10 +779,11 @@ class BenchHandler(BaseHTTPRequestHandler):
                  and all(isinstance(name, str) and name.strip() for name in models)
                  and len({slug(name)[:120].casefold() for name in models}) == len(models)
                  and isinstance(profile, str) and (profile in EVAL_PROFILES or profile in IFEVAL_PROFILES)
-                 and type(reps) is int and reps in (1, 3)
+                 and type(reps) is int and reps in (1, 2, 3)
                  and (profile not in IFEVAL_PROFILES or reps == 1)
                  and (provider != "ollama" or think in ("off", "on", "default")
-                      or think == "off-matched" and profile.startswith("reasoning")))
+                      or think == "off-matched" and profile.startswith("reasoning")
+                      or profile == "reasoning96" and isinstance(think, str) and think in BUDGETS))
         if not valid:
             self.respond_json(400, {"error": "Choose distinct models and supported evaluation settings."})
         elif self.server.start_eval(models, profile, reps, think, provider, resume):

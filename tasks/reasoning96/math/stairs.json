@@ -1,0 +1,9 @@
+{
+  "prompt": "Count ordered ways to climb exactly 12 steps in moves of 1 or 3 with no consecutive 3s.",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "36"
+    }
+  ]
+}

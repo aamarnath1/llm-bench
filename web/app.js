@@ -87,6 +87,7 @@ let runtimeStatusKnown = false;
 const evalProfiles = {
   agents: "Follow dependent lookups, handle missing data and know when to skip tools.",
   programs: "Write small integer functions. A restricted interpreter checks 16 cases per task.",
+  reasoning96: "The original 48 plus 48 multi-step questions. Requires tool support.",
   reasoning: "Math, code, situations and mock calls. Requires tool support.",
   "reasoning-text": "Math, code and situation reasoning. No tool support needed.",
   quick: "Classify two alerts, read a receipt, look up a device and ignore a misleading instruction in a log.",
@@ -1687,6 +1688,14 @@ function qualityDiagnostics(card, result, settings) {
       "Incomplete coverage. Check runtime errors and missing grades before comparing.",
       "quality-warning"));
   }
+  if (info.attempted) {
+    const accuracy = info.completed_graded
+      ? info.completed_passed + "/" + info.completed_graded + " completed grades passed."
+      : "No completed replies graded.";
+    card.append(evalElement("p", info.completed + "/" + info.attempted +
+      " attempts returned a visible answer without known clipping or a tool stop. " +
+      accuracy, "hint"));
+  }
   if (info.empty_replies) card.append(evalElement("p",
     "No visible reply on " + info.empty_replies + " attempts.", "quality-warning"));
   if (info.thinking_known) card.append(evalElement("p",
@@ -1815,8 +1824,8 @@ function showEvalResults(results, settings) {
   share.addEventListener("click", () => {
     const data = {profile: settings.profile, pack: settings.pack, reps: settings.reps,
       runtime: settings.runtime, think: settings.think, comparison: settings.comparison,
-      results: results.map(({model, summary, quantization}) => ({
-        model, quantization, groups: summary.groups, overall: summary.overall,
+      results: results.map(({model, summary, quantization, digest}) => ({
+        model, digest, quantization, groups: summary.groups, overall: summary.overall,
         errors: summary.errors, coverage: summary.coverage,
         reliability: summary.reliability, ifeval: summary.ifeval,
       }))};
@@ -1835,6 +1844,15 @@ function showEvalResults(results, settings) {
   container.append(cards, evalElement("p", meaning +
     " Compare the same settings. A faster reply can still miss a requirement.", "hint"),
     share, attempts, settingsDetail);
+  if (settings.evidence && /^\/eval-reports\/[a-f0-9]{32}\/evidence\.zip$/.test(settings.evidence)) {
+    const link = evalElement("a", "Export evidence ZIP", "secondary");
+    link.href = link.dataset.reportPath = settings.evidence;
+    link.dataset.reportName = "task-evidence.zip";
+    link.addEventListener("click", downloadReport);
+    share.after(link, evalElement("p",
+      "Includes raw replies, tool calls, settings, methodology and checksums. " +
+      "Review the contents before sharing.", "hint"));
+  }
 }
 
 async function refreshEval() {
@@ -1920,7 +1938,14 @@ function explainEvalProfile() {
   const think = byId("eval-think");
   think.querySelector('[value="off-matched"]').hidden = !reasoning;
   if (!reasoning && think.value === "off-matched") think.value = "off";
-  const note = reasoning
+  const extended = evalProfile.value === "reasoning96";
+  for (const option of think.querySelectorAll('[value^="on-"]')) option.hidden = !extended;
+  if (!extended && think.value.startsWith("on-")) think.value = "on";
+  const note = extended
+    ? " Each pass shuffles the questions. Ollama budgets cover thinking and the answer per " +
+      "call. On and matched Off use 4,096 output tokens by default. Budget runs request " +
+      "20,480 context tokens and may need more memory."
+    : reasoning
     ? " On Ollama, On and matched Off both allow 4,096 output tokens. Regular Off allows 512."
     : "";
   byId("eval-profile-help").textContent = evalProfiles[evalProfile.value] + note;

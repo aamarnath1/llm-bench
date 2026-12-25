@@ -1,0 +1,9 @@
+{
+  "prompt": "How many axis-aligned non-square rectangles with integer vertices fit in the box [0,5] x [0,3]? Count each placement once.",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "64"
+    }
+  ]
+}

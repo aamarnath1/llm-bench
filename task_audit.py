@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import math
+import random
 from statistics import median
 from typing import Any
 
 from bench_runtime import BenchError
 from task_scorers import score_checks, task_score
+
+
+BUDGETS = {"on-4k": 4096, "on-8k": 8192, "on-16k": 16384}
 
 
 def wilson95(passed: int, total: int) -> list[float] | None:
@@ -80,6 +84,28 @@ def verify_run(pack: dict, run: dict) -> dict:
     reps = run["settings"]["reps"]
     if type(reps) is not int or reps < 1:
         raise BenchError("Invalid repeat count")
+    expanded = pack["name"] == "reasoning-96-v1"
+    if expanded:
+        settings = run["settings"]
+        policy = settings["think_policy"]
+        if (run["pack"].get("name") != pack["name"]
+                or policy not in (*BUDGETS, "on", "off", "default", "off-matched",
+                                  "server dependent")):
+            raise BenchError("Invalid extended reasoning configuration")
+        if settings.get("seeds") != list(range(42, 42 + reps)):
+            raise BenchError("Unexpected sampling seeds")
+        if policy in BUDGETS or policy in ("on", "off-matched"):
+            budget = {"num_ctx": 20480, "num_predict": BUDGETS.get(policy, 4096)}
+            if (settings["think_sent"] is not (policy != "off-matched")
+                    or run["pack"].get("options") != budget):
+                raise BenchError("Thinking request and recorded limits disagree")
+        elif "options" in run["pack"] or settings.get("think_sent") is True:
+            raise BenchError("Unexpected thinking or output budget")
+        order = []
+        for attempt, seed in enumerate(settings["seeds"], 1):
+            keys = sorted(tasks, key=lambda k: tasks[k]["options"]["num_ctx"])
+            random.Random(seed).shuffle(keys)
+            order.extend((k, attempt) for k in keys)
     seen = set()
     replayed = errors = verified = passed = 0
     wall, decoded = [], []
@@ -89,6 +115,13 @@ def verify_run(pack: dict, run: dict) -> dict:
         if (key not in tasks or (key, rep) in seen or type(rep) is not int
                 or not 1 <= rep <= reps):
             raise BenchError(f"Unexpected or duplicate attempt {key} repeat {rep}")
+        if expanded:
+            if order[len(seen)] != (key, rep):
+                raise BenchError("Unexpected attempt order")
+            opts = {**tasks[key]["options"], **run["pack"].get("options", {}),
+                    "seed": settings["seeds"][rep - 1]}
+            if row.get("requested") != opts:
+                raise BenchError("Per-attempt options changed")
         seen.add((key, rep))
         if row["status"] == "error":
             errors += 1

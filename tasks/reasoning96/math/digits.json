@@ -1,0 +1,9 @@
+{
+  "prompt": "How many three-digit positive even integers have distinct digits drawn from 0,1,2,3,4,5?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "52"
+    }
+  ]
+}

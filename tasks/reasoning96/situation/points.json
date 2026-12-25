@@ -1,0 +1,9 @@
+{
+  "prompt": "A team gets 3 points per win, 1 per draw, 0 per loss. After 23 games it has 36 points and two more wins than losses. How many draws?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "3"
+    }
+  ]
+}
