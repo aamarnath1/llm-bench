@@ -400,6 +400,28 @@ runs every task, unloads it, and writes `results/tasks/<run-id>/<model>.json` pl
 `report` rebuilds the Markdown from saved JSON; give it several run folders or JSON files to
 merge runs made at different times.
 
+To see changes that cancel out in an average, compare two saved model files offline.
+
+```powershell
+python task_eval.py compare baseline.json candidate.json > comparison.json
+```
+
+The JSON pairs each group, task ID and repetition. It counts improvements, regressions
+and ties by score. Missing attempts, errors and incomplete grades (including pending
+judges) count as excluded. Check coverage before interpreting the counts. Two interrupted
+runs can both omit a task. Duplicate attempts and mismatched pack hashes, benchmark
+metadata, selection hashes or judges stop the comparison.
+
+Each side includes failed check names, decoded tokens and wall seconds when available.
+A missing measurement is null. Answers, tool arguments and diagnostic text stay in the
+source files. Review identifiers before sharing. Check runtime and thinking settings
+before attributing a change to the model.
+
+For Hermes, save each trial as a separate `task-eval-v1` file. Keep the same fixture
+hash, scoring rules and repetition numbers across trials. Use a separate group for
+long sessions and record timeouts as errors. Review exclusions alongside regressions
+before promoting a candidate. The comparator reads saved grades and runs no inference.
+
 Useful `run` options:
 
 | Option | Effect |

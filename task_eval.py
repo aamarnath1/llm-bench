@@ -527,6 +527,62 @@ def render(runs: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def attempt_index(run: dict) -> dict[tuple[str, str, int], dict]:
+    """Keep only comparison evidence, excluding answers and free-form diagnostics."""
+    index = {}
+    for row in run["results"]:
+        key = (row["group"], row["id"], row["rep"])
+        if key in index:
+            raise BenchError(f"Duplicate attempt: {key}")
+        checks = row["checks"]
+        metrics = row.get("metrics", {})
+        status = row["status"]
+        score = row["score"]
+        if score is not None and (type(score) not in (int, float) or not 0 <= score <= 1):
+            raise BenchError(f"Invalid score for attempt: {key}")
+        if status == "ok" and (score is None or any(c["score"] is None for c in checks)):
+            status = "unscored"
+        index[key] = {
+            "status": status, "score": score if status == "ok" else None,
+            "failed": [c["name"] for c in checks if c["score"] is not None and c["score"] < 1],
+            "decode_tokens": metrics.get("decode_tokens"), "wall_s": metrics.get("wall_s"),
+        }
+    return index
+
+
+def compare_runs(baseline: dict, candidate: dict) -> dict:
+    """Pair saved attempts without treating errors or incomplete grades as losses."""
+    keys = ("sha256", "benchmark", "revision", "selection_sha256", "scoring", "options")
+    pack = baseline["pack"]
+    if not pack.get("sha256"):
+        raise BenchError("Missing pack sha256")
+    for key in keys:
+        if pack.get(key) != candidate["pack"].get(key):
+            raise BenchError(f"Cannot compare runs with missing or different {key}")
+    if baseline.get("judge") != candidate.get("judge"):
+        raise BenchError("Cannot compare runs with different judges")
+
+    before, after = attempt_index(baseline), attempt_index(candidate)
+    counts = dict(improved=0, regressed=0, tied=0, excluded=0)
+    attempts = []
+    for key in sorted(before.keys() | after.keys()):
+        left, right = before.get(key), after.get(key)
+        outcome = "excluded"
+        if left and right and left["score"] is not None and right["score"] is not None:
+            delta = right["score"] - left["score"]
+            outcome = "improved" if delta > 0 else "regressed" if delta < 0 else "tied"
+        counts[outcome] += 1
+        attempts.append({"group": key[0], "id": key[1], "rep": key[2], "outcome": outcome,
+                         "baseline": left, "candidate": right})
+    result = {"pack": {k: pack[k] for k in keys if k in pack}, "counts": counts,
+              "attempts": attempts}
+    for side, run in (("baseline", baseline), ("candidate", candidate)):
+        result[side] = {"run_id": run["run_id"], "model": run["model"]["name"],
+                        "runtime": run.get("runtime", "Ollama"), "judge": run.get("judge"),
+                        "think_sent": run.get("settings", {}).get("think_sent")}
+    return result
+
+
 def load_runs(paths: list[Path]) -> list[dict]:
     files = []
     for path in paths:
@@ -582,6 +638,19 @@ def command_run(args) -> int:
     return 0
 
 
+def command_compare(args: argparse.Namespace) -> int:
+    """Write a local comparison to stdout without touching the saved runs."""
+    try:
+        if not args.baseline.is_file() or not args.candidate.is_file():
+            raise BenchError("Compare requires two saved run JSON files")
+        baseline, candidate = load_runs([args.baseline, args.candidate])
+        result = compare_runs(baseline, candidate)
+        sys.stdout.write(json.dumps(result, indent=2, allow_nan=False) + "\n")
+    except (ValueError, KeyError, AttributeError, TypeError) as exc:
+        raise BenchError(f"Invalid saved run: {exc}") from exc
+    return 0
+
+
 def command_report(args) -> int:
     report = render(load_runs(args.paths))
     if len(args.paths) == 1 and args.paths[0].is_dir():
@@ -622,11 +691,15 @@ def main(argv: list[str] | None = None) -> int:
     report = sub.add_parser("report", help="Render a report from saved runs")
     report.add_argument("paths", type=Path, nargs="+", help="Run folders or result JSON files")
 
+    compare = sub.add_parser("compare", help="Compare two saved task runs offline as JSON")
+    compare.add_argument("baseline", type=Path)
+    compare.add_argument("candidate", type=Path)
+
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     try:
-        return {"check": command_check, "run": command_run, "report": command_report}[
-            args.command](args)
+        return {"check": command_check, "run": command_run, "report": command_report,
+                "compare": command_compare}[args.command](args)
     except (BenchError, PackError, OSError) as exc:
         LOG.error("%s", exc)
         return 1

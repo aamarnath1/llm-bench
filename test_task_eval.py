@@ -193,6 +193,65 @@ class ScorerTests(unittest.TestCase):
         self.assertNotEqual(model_family("gemma4:12b"), model_family("qwen4:35b-a3b"))
 
 
+class ComparisonTests(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.paths = [Path(folder.name) / name for name in ("before.json", "after.json")]
+        self.runs = [{"schema": "task-eval-v1", "run_id": path.stem, "model": {"name": "toy"},
+                      "pack": {"sha256": "a" * 64}, "results": []} for path in self.paths]
+
+    def attempt(self, rep: int, score: float | None, status: str = "ok") -> dict:
+        return {"group": "routing", "id": "sort-mail", "rep": rep, "score": score,
+                "status": status, "text": "private answer", "metrics": {"decode_tokens": 7},
+                "checks": [{"name": "route", "score": score, "detail": "private detail"}]}
+
+    def compare(self, expected: int = 0) -> dict:
+        for path, run in zip(self.paths, self.runs):
+            path.write_text(json.dumps(run), encoding="utf-8")
+        with redirect_stdout(StringIO()) as output:
+            self.assertEqual(main(["compare", *map(str, self.paths)]), expected)
+        self.assertNotIn("private", output.getvalue())
+        return json.loads(output.getvalue()) if not expected else {}
+
+    def test_attempts_are_aligned_even_when_averages_tie(self) -> None:
+        self.runs[0]["results"] = [self.attempt(2, 1), self.attempt(1, 0)]
+        self.runs[1]["results"] = [self.attempt(1, 1), self.attempt(2, 0)]
+        result = self.compare()
+        first, second = result["attempts"]
+        self.assertEqual(first["outcome"], "improved")
+        self.assertEqual(second["outcome"], "regressed")
+        self.assertEqual(second["candidate"]["failed"], ["route"])
+        self.assertEqual(first["baseline"]["decode_tokens"], 7)
+        self.assertIsNone(first["candidate"]["wall_s"])
+
+    def test_partial_runs_and_pending_checks(self) -> None:
+        self.runs[0]["results"] = [self.attempt(i, 1) for i in range(1, 6)]
+        pending = self.attempt(3, 1)
+        pending["checks"].append({"name": "judge", "score": None})
+        self.runs[1]["results"] = [self.attempt(1, 1), self.attempt(2, 0, "error"),
+                                   pending, self.attempt(4, None)]
+        result = self.compare()
+        self.assertEqual(result["counts"], {"improved": 0, "regressed": 0, "tied": 1,
+                                            "excluded": 4})
+        self.assertIsNone(result["attempts"][-1]["candidate"])
+
+    def test_reject_ambiguous_or_incompatible_runs(self) -> None:
+        for run in self.runs:
+            run["results"] = [self.attempt(1, 1)]
+        with self.assertLogs("task_eval", level="ERROR"):
+            for key, value in (("sha256", "a" * 63 + "b"), ("selection_sha256", "other"),
+                               ("scoring", "other")):
+                with patch.dict(self.runs[1]["pack"], {key: value}):
+                    self.compare(1)
+            with patch.dict(self.runs[1], {"judge": "another"}):
+                self.compare(1)
+            with patch.dict(self.runs[1]["results"][0], {"score": 2}):
+                self.compare(1)
+            self.runs[1]["results"] *= 2
+            self.compare(1)
+
+
 class FakeOllama(BaseHTTPRequestHandler):
     """Answers like Ollama: a tool call first when tools are offered, then text."""
 
