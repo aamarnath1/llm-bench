@@ -1,0 +1,68 @@
+{
+  "prompt": "Look up job F81. Follow its route key to the depot key and return the depot bay number.",
+  "mock": {
+    "lookup": [
+      {
+        "when": {
+          "key": "F81"
+        },
+        "result": {
+          "route": "route-64"
+        }
+      },
+      {
+        "when": {
+          "key": "route-64"
+        },
+        "result": {
+          "depot": "node-R7"
+        }
+      },
+      {
+        "when": {
+          "key": "node-R7"
+        },
+        "result": {
+          "bay": 17,
+          "level": 4
+        }
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "tool_calls",
+      "name": "required lookups only",
+      "match": "dependent",
+      "sequence": [
+        {
+          "name": "lookup",
+          "args": {
+            "key": "F81"
+          }
+        },
+        {
+          "name": "lookup",
+          "args": {
+            "key": "route-64"
+          }
+        },
+        {
+          "name": "lookup",
+          "args": {
+            "key": "node-R7"
+          }
+        }
+      ],
+      "forbid": [
+        "update"
+      ],
+      "gate": true
+    },
+    {
+      "type": "exact",
+      "expected": "17",
+      "gate": true
+    }
+  ]
+}

@@ -85,6 +85,8 @@ let speedOutcome = null;
 let checkingFirstRun = true;
 let runtimeStatusKnown = false;
 const evalProfiles = {
+  agents: "Follow dependent lookups, handle missing data and know when to skip tools.",
+  programs: "Write small integer functions. A restricted interpreter checks 16 cases per task.",
   reasoning: "Math, code, situations and mock calls. Requires tool support.",
   "reasoning-text": "Math, code and situation reasoning. No tool support needed.",
   quick: "Classify two alerts, read a receipt, look up a device and ignore a misleading instruction in a log.",
@@ -1553,6 +1555,9 @@ function warningLabels(item) {
   if (item.stop === "repeated_call") labels.push("Repeated call");
   if (item.stop === "turn_limit") labels.push("Turn limit");
   if (item.repetition) labels.push("Repeated text");
+  if (item.empty_reply || (item.status === "ok" && item.text?.trim() === "")) {
+    labels.push("No visible reply");
+  }
   if (item.status === "error") labels.push("Runtime error");
   return labels;
 }
@@ -1578,6 +1583,14 @@ function qualityEvidence(container, result, item, task) {
     return;
   }
   if (task.error) container.append(evalElement("p", task.error, "hint"));
+  if (task.call_turns?.length) {
+    const trace = evalElement("ol", "", "eval-checks");
+    for (const [i, call] of task.calls.entries()) {
+      trace.append(evalElement("li", "Turn " + task.call_turns[i] + " · " + call.name +
+        " " + JSON.stringify(call.arguments)));
+    }
+    container.append(trace);
+  }
   const checks = evalElement("ul", "", "eval-checks");
   for (const check of task.checks) {
     const score = check.score == null ? "Unscored" : check.score === 1 ? "Pass"
@@ -1674,6 +1687,32 @@ function qualityDiagnostics(card, result, settings) {
       "Incomplete coverage. Check runtime errors and missing grades before comparing.",
       "quality-warning"));
   }
+  if (info.empty_replies) card.append(evalElement("p",
+    "No visible reply on " + info.empty_replies + " attempts.", "quality-warning"));
+  if (info.thinking_known) card.append(evalElement("p",
+    "Thinking output seen on " + info.thinking_seen + "/" + info.thinking_known +
+    " recorded attempts.", "hint"));
+  if (info.first_wilson95) {
+    const range = info.first_wilson95.map(x => (100 * x).toFixed(1) + "%").join(" to ");
+    const note = evalElement("details", "", "method");
+    note.append(evalElement("summary", "First attempt · " + info.first_passes + "/" +
+      info.first_graded + " passed"),
+      evalElement("p", "95% Wilson interval · " + range + ". Assumes independent questions. " +
+        "These fixed tasks do not represent all real work. Repeats count only once.", "hint"));
+    card.append(note);
+  }
+  if (info.latency_n) {
+    card.append(evalElement("p", info.median_wall_s + " s median per attempt · " +
+      info.latency_n + " timed", "hint"));
+  }
+  if (info.measured) {
+    card.append(evalElement("p", info.tokens.toLocaleString() + " output tokens across " +
+      info.measured + " graded attempts", "hint"));
+  }
+  if (info.repeated && info.always_passed != null) {
+    card.append(evalElement("p", info.always_passed + " of " + info.repeated +
+      " fully graded questions passed every time."));
+  }
   if (result.quantization) card.append(evalElement("p", result.quantization, "hint"));
   if (info.limits_known) {
     card.append(evalElement("p", info.clipped + " clipped of " + info.limits_known +
@@ -1692,7 +1731,8 @@ function showEvalResults(results, settings) {
   container.replaceChildren();
   if (!results?.length) return;
   const profiles = {quick: "Quick check", standard: "Standard", full: "Full pack"};
-  const profile = profiles[settings.profile] || settings.pack.name;
+  const profile = {agents: "Agent decisions", programs: "Restricted programs",
+    ...profiles}[settings.profile] || settings.pack.name;
   const context = [settings.runtime || "Ollama", profile, `${settings.pack.tasks} task${settings.pack.tasks === 1 ? "" : "s"} per model`, `${settings.reps} run${settings.reps === 1 ? "" : "s"} per task`,
     `Thinking: ${settings.think}`, `Pack ${settings.pack.sha256.slice(0, 12)}`];
   if (settings.pack.options?.num_predict) {
@@ -1876,8 +1916,12 @@ for (const field of [evalModel, evalCompare, compatibleModel]) {
 }
 const evalProfile = byId("eval-profile");
 function explainEvalProfile() {
-  const note = evalProfile.value.startsWith("reasoning")
-    ? " On Ollama, Thinking On raises the output limit from 512 to 4,096 and can take longer."
+  const reasoning = evalProfile.value.startsWith("reasoning");
+  const think = byId("eval-think");
+  think.querySelector('[value="off-matched"]').hidden = !reasoning;
+  if (!reasoning && think.value === "off-matched") think.value = "off";
+  const note = reasoning
+    ? " On Ollama, On and matched Off both allow 4,096 output tokens. Regular Off allows 512."
     : "";
   byId("eval-profile-help").textContent = evalProfiles[evalProfile.value] + note;
   if (evalProfile.value.startsWith("ifeval-")) byId("eval-reps").value = "1";

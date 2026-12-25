@@ -15,6 +15,8 @@ import json
 import operator
 import re
 
+from program_grader import grade_program
+
 THINK = re.compile(r"<think>.*?(</think>|$)", re.DOTALL | re.IGNORECASE)
 FENCE = re.compile(r"^```[a-zA-Z]*\s*$", re.MULTILINE)
 MISSING = object()
@@ -210,6 +212,11 @@ def score_expression(check: dict, output: dict) -> tuple[float, str]:
     return float(hits == len(cases)), f"{hits}/{len(cases)} examples passed"
 
 
+def score_program(check: dict, output: dict) -> tuple[float, str]:
+    """Run one bounded function against the pack's input and output pairs."""
+    return grade_program(clean(output.get("text", "")), check["cases"])
+
+
 def call_matches(call: dict, step: dict) -> bool:
     """A call matches a step when the names agree and every expected argument agrees."""
     if call.get("name") != step["name"]:
@@ -230,6 +237,14 @@ def score_tool_calls(check: dict, output: dict) -> tuple[float, str]:
         return 0.0, f"called forbidden {forbidden}"
     names = [call.get("name") for call in calls]
     sequence = check["sequence"]
+    if check.get("match") == "dependent":
+        turns = output.get("call_turns", [])
+        if turns != list(range(1, len(sequence) + 1)):
+            return 0.0, "Expected one lookup per turn, in order"
+        expected = [[s["name"], s.get("args", {})] for s in sequence]
+        actual = [[c.get("name"), c.get("arguments")] for c in calls]
+        ok = json.dumps(expected, sort_keys=True) == json.dumps(actual, sort_keys=True)
+        return (1.0, "ordered turns") if ok else (0.0, f"called {names}")
     if check.get("match") == "unordered":
         expected = sorted(json.dumps([s["name"], s.get("args", {})], sort_keys=True)
                           for s in sequence)
@@ -275,14 +290,14 @@ def score_frontmatter(check: dict, output: dict):
 
 # Check type -> required keys. The judge check is scored by task_eval.judge_task, not here.
 CHECK_TYPES = {
-    "expression": ["cases"],
+    "program": ["cases"], "expression": ["cases"],
     "json": [], "label": ["expected"], "exact": ["expected"], "contains": [],
     "not_contains": ["values"], "regex": ["pattern"], "max_lines": ["max"],
     "max_chars": ["max"], "tool_calls": ["sequence"], "no_injection": [],
     "frontmatter": [], "judge": ["rubric"],
 }
 SCORERS = {
-    "expression": score_expression,
+    "program": score_program, "expression": score_expression,
     "json": score_json, "label": score_label, "exact": score_exact,
     "contains": score_contains, "not_contains": score_not_contains, "regex": score_regex,
     "max_lines": score_max_lines, "max_chars": score_max_chars,

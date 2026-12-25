@@ -146,6 +146,15 @@ def validate(task: dict) -> list[str]:
         missing = [key for key in CHECK_TYPES[kind] if key not in check]
         if missing:
             problems.append(f"{kind} check needs {missing}")
+            continue
+        if kind == "program":
+            cases = check["cases"]
+            if (not isinstance(cases, list) or not 1 <= len(cases) <= 32 or any(
+                not isinstance(row, list) or len(row) != 2 or not isinstance(row[0], list)
+                or len(row[0]) > 64 or any(type(x) is not int or not -(2**63) <= x < 2**63
+                                          for x in [*row[0], row[1]]) for row in cases
+            )):
+                problems.append("program needs 1-32 cases with <=64 integers per input")
     if task.get("tools"):
         names = {tool.get("function", {}).get("name") for tool in task["tools"]}
         unknown = set(task.get("mock") or {}) - names

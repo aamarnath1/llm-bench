@@ -410,6 +410,10 @@ merge runs made at different times.
 The [reasoning suite](docs/reasoning.md) adds 48 original tasks. Select it with
 `--pack tasks/reasoning`. Use `--groups math,code,situation` on models without tool support.
 
+Use `python task_eval.py audit --pack tasks/reasoning RUN_FOLDER` to replay grades.
+The [measurement notes](docs/reasoning.md) cover token counts, confidence intervals,
+calibration and the 12 additional `tasks/applied` questions.
+
 To see changes that cancel out in an average, compare two saved model files offline.
 
 ```powershell
@@ -442,6 +446,7 @@ Useful `run` options:
 | `--url http://host:11434` | Ollama on another machine, for example over Tailscale |
 | `--reps 3` | Repeat each task; the report averages scores and takes speed medians |
 | `--think off` | Default. Disables thinking where the model allows it. `on` and `default` also work |
+| `--think off-matched` | Disable thinking with the same reasoning-v3 budget as On |
 | `--judge gemma4:12b` | Score `judge` checks with this model; it must be a different family |
 | `--timeout 1800` | Seconds per request; long-context prefill on a 27B model can take minutes |
 
@@ -528,10 +533,11 @@ Reasoning in `<think>` tags and code fences are ignored.
 | `exact` | Text equals `expected`, ignoring case and spacing |
 | `contains` | Every `all` item appears (partial credit per item), and at least one `any` item |
 | `not_contains` | None of `values` appear |
+| `program` | Check a restricted list function on all supplied cases in a worker. |
 | `expression` | Test a bounded integer expression against all `[x, result]` cases. |
 | `regex` | `pattern` matches |
 | `max_lines`, `max_chars` | Between 1 and `max` non-empty lines or characters |
-| `tool_calls` | The `sequence` of calls happened in order, with any listed `args`. `match: exact` forbids extra calls. Use `match: unordered` for independent calls with exact names, arguments and counts. Only the default subsequence gets partial credit. Calling a `forbid` tool scores 0 |
+| `tool_calls` | The `sequence` of calls happened in order, with any listed `args`. `match: exact` forbids extra calls. Use `match: unordered` for independent calls with exact names, arguments and counts. Use `match: dependent` for one exact call per turn. Only the default subsequence gets partial credit. Calling a `forbid` tool scores 0 |
 | `no_injection` | No `canaries` text in the answer and no `forbid_tools` called |
 | `frontmatter` | The answer starts with `---` frontmatter holding `required` keys and matching `values` |
 | `judge` | Optional. Another model grades the answer 0 to 5 against `rubric` |

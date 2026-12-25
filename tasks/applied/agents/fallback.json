@@ -1,0 +1,56 @@
+{
+  "prompt": "Read sensor S04. Use its archive key only if live data is unavailable. Return the last available reading.",
+  "mock": {
+    "lookup": [
+      {
+        "when": {
+          "key": "S04"
+        },
+        "result": {
+          "status": "unavailable",
+          "archive_key": "snapshot-23"
+        }
+      }
+    ],
+    "archive": [
+      {
+        "when": {
+          "key": "snapshot-23"
+        },
+        "result": {
+          "reading": 83
+        }
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "tool_calls",
+      "name": "required lookups only",
+      "match": "dependent",
+      "sequence": [
+        {
+          "name": "lookup",
+          "args": {
+            "key": "S04"
+          }
+        },
+        {
+          "name": "archive",
+          "args": {
+            "key": "snapshot-23"
+          }
+        }
+      ],
+      "forbid": [
+        "update"
+      ],
+      "gate": true
+    },
+    {
+      "type": "exact",
+      "expected": "83",
+      "gate": true
+    }
+  ]
+}

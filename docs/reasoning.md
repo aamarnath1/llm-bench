@@ -44,10 +44,64 @@ including tokens spent on misses. Tokenization, coverage and thinking settings m
 ## Thinking budget
 
 Explicitly setting Ollama thinking to On (`--think on`) for reasoning-v3 requests
-8,192 context tokens and up to 4,096 output tokens. Default and Off retain the
-4,096 / 512 protocol. A model that exhausts the budget on thinking may never
+8,192 context tokens and up to 4,096 output tokens per chat call. To isolate the
+thinking switch, select **Off with the same limits as On** (`--think off-matched`).
+It requires explicit support for disabling thinking. Default and regular Off retain
+the 4,096 / 512 protocol. A model that exhausts the budget on thinking may never
 produce an answer. Inspect clipping before interpreting a miss. The comparison
 rejects runs with different recorded budgets.
+
+## What is measured
+
+Full passes and the group-weighted score answer different questions. A partial check
+can earn some group credit while failing the full-pass criterion. The dashboard shows
+a [95% Wilson interval](https://www.itl.nist.gov/div898/handbook/prc/section2/prc241.htm)
+using one graded first attempt per question. The independent-item assumption is an
+approximation for these related, hand-picked questions. It cannot quantify uncertainty
+about deployment, all tasks or run-to-run variability. Report the numerator, denominator,
+errors, missing attempts and clipped responses alongside the interval.
+
+Elapsed time per attempt sums client wall time over its chat turns, including any load
+time within them. It excludes the initial warm-up, scoring, mock processing between calls
+and saving results. Time to first output can include a thinking chunk or a tool call.
+Input and output counts come from Ollama. Multiple turns can process previous context
+again. Output counts can include thinking. Thinking characters are diagnostic only.
+Never convert them to tokens or compare unlike tokenizers as identical units of work.
+
+## Replay and calibration
+
+Run `python task_eval.py audit --pack tasks/reasoning RUN_FOLDER` from source.
+Use the same selection flags as the run. Supply multiple files or folders for
+distinct models with matching runtime and settings to see per-item pass counts.
+The command regrades deterministic answers from recorded text and calls, checks
+task identity and repetition coverage, and reconciles per-turn counts, rates,
+elapsed time and output limits when present. It exits nonzero for an inconsistent
+record, an error or missing attempts. Older records without turn evidence have
+zero checked turn summaries. Judges and published IFEval grading are outside this
+deterministic pack replay. Replay checks internal consistency. It cannot authenticate
+the producer or detect a fully fabricated yet consistent file.
+
+Use the item patterns for review. Keep easy controls. Check shared failures for
+ambiguous wording, format restrictions or exhausted budgets. Review unstable items
+before treating them as differences between models. Preserve existing results and
+version changed questions separately. Avoid tuning test keys to observed replies.
+
+## Applied tasks
+
+`tasks/applied` is separate from the 48 reasoning questions. Choose **Agent decisions**
+or **Restricted programs** in Model quality. Use `--groups agents` or
+`--groups programs` on the CLI. The six agent tasks require exact calls on separate
+turns, handling replaced keys, fallback, untrusted records and no-lookup requests.
+All tools use local mock responses. No service is contacted by a mock.
+
+Each of six program tasks checks a short `solve(xs)` function on 16 synthetic lists.
+An isolated worker parses a restricted Python syntax tree and interprets integer
+assignments, comparisons, branches and list traversal. It never passes model text
+to Python execution. Calls, indexing, imports and arbitrary host operations are
+outside the language. The worker bounds source size, tree size, statement steps,
+integer size and elapsed time. The process boundary only supports this restricted
+language. General Python requires a separate OS sandbox. Worker failures count as runtime errors.
+A valid algorithm written outside the declared language can still fail.
 
 ## Recovery and sharing
 

@@ -41,6 +41,8 @@ LOG = logging.getLogger(__name__)
 ASSETS = Path(__file__).with_name("web")
 TASK_PACK = Path(__file__).with_name("tasks") / "synthetic"
 EVAL_PROFILES = {
+    "agents": ({"agents"}, None),
+    "programs": ({"programs"}, None),
     "reasoning": (None, None),
     "reasoning-text": ({"math", "code", "situation"}, None),
     "quick": (None, {"failing-disk", "kernel-cleanup", "receipt-done", "device-lookup", "log-instruction"}),
@@ -299,6 +301,8 @@ class BenchServer(ThreadingHTTPServer):
                 root = TASK_PACK
                 if profile.startswith("reasoning"):
                     root = root.with_name("reasoning")
+                elif profile in ("agents", "programs"):
+                    root = root.with_name("applied")
                 pack = load_pack(root, *EVAL_PROFILES[profile])
             with self.lock:
                 self.eval_state["total"] = len(names) * len(pack["tasks"]) * reps
@@ -374,7 +378,7 @@ class BenchServer(ThreadingHTTPServer):
                             {"group": group, "id": key, "rep": rep, **item}
                             for (group, key, rep), item in attempt_index(runs[0]).items()
                         ]
-                    if profile.startswith("reasoning"):
+                    if profile.startswith("reasoning") or profile in ("agents", "programs"):
                         outcome["questions"] = {
                             t["id"]: t["system"] + "\n\n" + t["prompt"] for t in pack["tasks"]
                         }
@@ -753,7 +757,8 @@ class BenchHandler(BaseHTTPRequestHandler):
                  and isinstance(profile, str) and (profile in EVAL_PROFILES or profile in IFEVAL_PROFILES)
                  and type(reps) is int and reps in (1, 3)
                  and (profile not in IFEVAL_PROFILES or reps == 1)
-                 and (provider != "ollama" or think in ("off", "on", "default")))
+                 and (provider != "ollama" or think in ("off", "on", "default")
+                      or think == "off-matched" and profile.startswith("reasoning")))
         if not valid:
             self.respond_json(400, {"error": "Choose distinct models and supported evaluation settings."})
         elif self.server.start_eval(models, profile, reps, think, provider, resume):
@@ -826,4 +831,8 @@ def main(launcher: Callable[[BenchServer, str], None] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--program-worker"]:
+        from program_grader import worker
+
+        raise SystemExit(worker())
     raise SystemExit(main())

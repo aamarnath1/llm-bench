@@ -490,7 +490,7 @@ class RunTests(unittest.TestCase):
     def test_reasoning_budget_is_explicit_and_incompatible(self) -> None:
         with (patch.object(Path, "home", return_value=Path(self.directory.name)),
               patch("task_eval.gpu_memory_mb", return_value=None), redirect_stdout(StringIO())):
-            for policy, limit in (("on", 4096), ("off", 512)):
+            for policy, limit in (("on", 4096), ("off", 512), ("off-matched", 4096)):
                 out = self.out / policy
                 code = main(["run", "--pack", str(SYNTHETIC.parent / "reasoning"),
                              "--tasks", "handoffs", "--think", policy, "--url", self.url,
@@ -498,10 +498,12 @@ class RunTests(unittest.TestCase):
                 self.assertEqual(code, 0)
                 chats = [body for body in self.server.requests if "messages" in body]
                 self.assertEqual(chats[-1]["options"]["num_predict"], limit)
-            paths = list(self.out.glob("*/*/qwen-test_1b.json"))
-            self.assertEqual(len(paths), 2)
+                self.assertEqual(chats[-1]["think"], policy == "on")
+                self.assertEqual(chats[-1]["options"]["num_ctx"], 8192 if limit == 4096 else 4096)
+            paths = {p.parent.parent.name: str(p) for p in self.out.glob("*/*/qwen-test_1b.json")}
+            self.assertEqual(main(["compare", paths["off-matched"], paths["on"]]), 0)
             with self.assertLogs("task_eval", level="ERROR"):
-                self.assertEqual(main(["compare", *map(str, paths)]), 1)
+                self.assertEqual(main(["compare", paths["off"], paths["on"]]), 1)
 
     def test_run_scores_tools_speed_and_judge(self) -> None:
         with (patch("task_eval.gpu_memory_mb", return_value=None),

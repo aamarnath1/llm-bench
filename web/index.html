@@ -479,6 +479,10 @@
                 <option value="reasoning">Reasoning + tools · 48 tasks</option>
                 <option value="reasoning-text">Reasoning only · 36 tasks</option>
               </optgroup>
+              <optgroup label="Applied tasks">
+                <option value="agents">Agent decisions · 6 tasks</option>
+                <option value="programs">Restricted programs · 6 tasks</option>
+              </optgroup>
               <optgroup label="Published instruction-following benchmark">
                 <option value="ifeval-pilot">IFEval pilot · 20 prompts</option>
                 <option value="ifeval-full">IFEval full · 541 prompts</option>
@@ -492,7 +496,12 @@
               <label for="eval-reps">Repeats per task</label>
               <select id="eval-reps"><option>1</option><option>3</option></select>
               <label for="eval-think">Thinking (Ollama)</label>
-              <select id="eval-think"><option value="off">Off where supported</option><option value="default">Model default</option><option value="on">On</option></select>
+              <select id="eval-think">
+                <option value="off">Off where supported</option>
+                <option value="default">Model default</option>
+                <option value="on">On</option>
+                <option value="off-matched" hidden>Off with the same limits as On</option>
+              </select>
             </details>
             <p class="hint" id="eval-duplicate" role="status" hidden>
               Both models are the same. Under Compare models, choose a different model
