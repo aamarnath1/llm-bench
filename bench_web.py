@@ -2,6 +2,7 @@
 
 import argparse
 from collections.abc import Callable, Iterator
+import gzip
 from hashlib import sha256
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -499,7 +500,7 @@ class BenchServer(ThreadingHTTPServer):
         with self.lock:
             self.checkpoint = payload
 
-    def snapshot(self) -> dict:
+    def snapshot(self, known: str | None = None) -> dict:
         """Load the latest checkpoint, including partially completed attempts."""
         with self.lock:
             identifier, running, error = self.latest, self.running, self.error
@@ -514,8 +515,11 @@ class BenchServer(ThreadingHTTPServer):
             folder = self.output / identifier
             if (folder / "result.json").is_file():
                 files = list(REPORTS)
-        result = json.loads(payload) if payload else None
+        revision = sha256(payload).hexdigest() if payload else None
+        unchanged = bool(revision and revision == known)
+        result = json.loads(payload) if payload and not unchanged else None
         return {"running": running, "stopping": stopping,
+                "checkpoint": revision, "unchanged": unchanged,
                 "result": result, "memory": memory_reading(result) if result else None,
                 "error": error, "exports": files, "pull": pull, "ollama_port": self.ollama_port,
                 "auxiliary": auxiliary, "quality_running": quality_running,
@@ -536,7 +540,16 @@ class BenchHandler(BaseHTTPRequestHandler):
     def respond(self, status: int, body: bytes, mime: str, filename: str = "",
                 content_security_policy: str = "default-src 'self'; frame-ancestors 'none'") -> None:
         """Return an uncached response with no external resource permissions."""
+        compress = (len(body) >= 4096 and not filename and mime in {
+            "application/json", "text/html", "text/css", "text/javascript",
+            "application/javascript"} and not self.path.startswith("/bootstrap/")
+            and "gzip" in self.headers.get("Accept-Encoding", "").lower().replace(" ", "").split(","))
+        if compress:
+            body = gzip.compress(body, compresslevel=3)
         self.send_response(status)
+        if compress:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Type", f"{mime}; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
@@ -631,7 +644,7 @@ class BenchHandler(BaseHTTPRequestHandler):
                 self.respond_json(503, {"error": "Start Ollama, then refresh the model list.",
                                         "ollama_installed": ollama_installation_found()})
         elif self.path == "/api/run":
-            self.respond_json(200, self.server.snapshot())
+            self.respond_json(200, self.server.snapshot(self.headers.get("X-LLM-Bench-Checkpoint")))
         elif self.path == "/api/lm-studio/models":
             try:
                 self.respond_json(200, {"models": sorted(lm_studio_models())})
@@ -646,6 +659,20 @@ class BenchHandler(BaseHTTPRequestHandler):
         elif self.path == "/api/eval":
             with self.server.lock:
                 state = {**self.server.eval_state, "stopping": self.server.stop.is_set()}
+            if self.headers.get("X-LLM-Bench-View") == "quality":
+                if state.get("report") and state["report"] == self.headers.get("X-LLM-Bench-Report"):
+                    for key in ("results", "questions", "answers", "comparison", "grades"):
+                        state.pop(key, None)
+                elif state.get("results"):
+                    # Full measurements remain in the raw API and downloadable evidence.
+                    omit = {"turn_evidence", "requested", "residency", "started_at",
+                            "answered_at", "gpu_mem_mb", "thinking_chars"}
+                    state["results"] = [
+                        {**result, "tasks": [
+                            {k: v for k, v in task.items() if k not in omit}
+                            for task in result["tasks"]
+                        ]} for result in state["results"]
+                    ]
             self.respond_json(200, state)
         elif match := re.fullmatch(r"/eval-reports/([a-f0-9]{32})/(report\.md|evidence\.zip)", self.path):
             folder = self.server.eval_output / match[1]

@@ -46,6 +46,7 @@ const format = new Intl.NumberFormat(undefined, {maximumFractionDigits: 2});
 let running = false;
 let starting = false;
 let rendered = "";
+let cachedRun = null;
 let refreshNumber = 0;
 let downloading = false;
 let startingDownload = false;
@@ -1166,8 +1167,15 @@ async function refreshHistory() {
 async function refreshRun() {
   const number = ++refreshNumber;
   try {
-    const job = await request("/api/run");
-    if (number === refreshNumber) showRun(job);
+    const headers = cachedRun?.checkpoint ? {"X-LLM-Bench-Checkpoint": cachedRun.checkpoint} : {};
+    const job = await request("/api/run", {headers});
+    if (number !== refreshNumber) return;
+    if (job.unchanged) {
+      job.result = cachedRun.result;
+      job.memory = cachedRun.memory;
+    }
+    cachedRun = job;
+    showRun(job);
   } catch (error) {
     if (number === refreshNumber) {
       rendered = "";
@@ -1857,7 +1865,10 @@ function showEvalResults(results, settings) {
 
 async function refreshEval() {
   try {
-    const state = await request("/api/eval");
+    const headers = {"X-LLM-Bench-View": "quality"};
+    if (evalResults) headers["X-LLM-Bench-Report"] = evalResults;
+    const state = await request("/api/eval", {headers});
+    if (state.report && !state.results && state.report !== evalResults) return;
     evalActive = state.status === "running";
     byId("quality-example").hidden = state.status !== "idle";
     const status = byId("eval-status");
@@ -1893,8 +1904,8 @@ async function refreshEval() {
     }
     const nextResults = state.report || null;
     if (evalResults !== nextResults) {
-      evalResults = nextResults;
       showEvalResults(state.results, state);
+      evalResults = nextResults;
       testedQualityModels = state.runtime && state.runtime !== "Ollama" ? [] : (state.results || []).filter(({summary, attempted, tasks}) =>
         (attempted ?? tasks.length) > summary.errors)
         .map(({model: name, digest}) => ({name, digest}));

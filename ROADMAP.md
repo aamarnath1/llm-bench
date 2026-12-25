@@ -5,6 +5,30 @@
 Help someone find a local AI model their computer is likely to run, try it on a task they care
 about, and take the tested model into their editor or coding tool.
 
+## Dashboard performance
+
+Target a 10x improvement in the time people wait to open and revisit large task reports.
+Track response bytes separately from elapsed time. Test the same saved questions and
+answers on Windows and Apple Silicon, including a lower-memory machine.
+
+- Record browser CPU profiles, server flame graphs and transferred bytes for first
+  visits and repeated refreshes. Keep median and p95 alongside sample counts.
+- Reduce repeated report transfers, compress large responses and verify that a changed
+  run still refreshes. Raw exports must preserve the original timing and grade evidence.
+- Profile parsing, layout and question expansion before changing rendering. Check the
+  full 541-prompt and two-model views as well as the 96-question pack.
+- Measure visible results from navigation through paint. Publish a speedup only for the
+  workload and platform measured. Dashboard changes cannot accelerate model inference.
+
+### First Windows measurement
+
+On one Windows Chrome installation, the local two-model quality report covered 384
+attempts. The encoded body fell from 570,984 to 31,007 bytes on a full fetch and to
+469 bytes on an unchanged refresh. Median fetch and parse time fell from 6.0 to
+4.9 ms over 25 requests. Median refresh time fell from 6.4 to 1.4 ms over 80 requests.
+These are local observations during inference. Full navigation through paint remains
+unmeasured. The browser speed goal remains open.
+
 ## Where we are
 
 Beta 12 is in local testing. See the [comparison, limitations and catalog checks](docs/beta-12.md).

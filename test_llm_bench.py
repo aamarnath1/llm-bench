@@ -1,6 +1,7 @@
 """Exercise streamed measurements and report replay without a GPU or Ollama."""
 
 from base64 import b64decode
+import gzip
 from hashlib import sha256
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -156,6 +157,47 @@ class ReportTests(unittest.TestCase):
         self.assertIn("url.origin !== window.location.origin", source)
         self.assertIn('headers.set("X-LLM-Bench-Session", credential)', source)
         self.assertIn("dashboardFetch(link.dataset.reportPath)", source)
+
+    def test_dashboard_transfers_only_changed_evidence(self) -> None:
+        with TemporaryDirectory() as directory, BenchServer(0, 11434, Path(directory)) as server:
+            worker = Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            self.addCleanup(server.shutdown)
+            task = {"text": "answer" * 1000, "turn_evidence": [{"wall_s": 1.5}]}
+            server.eval_state = {"status": "complete", "report": "/first",
+                                 "results": [{"tasks": [task]}]}
+
+            def fetch(encoding: str, headers: dict) -> dict:
+                conn = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+                try:
+                    conn.request("GET", "/api/eval", headers={
+                        "X-LLM-Bench-Session": server.credential,
+                        "Accept-Encoding": encoding, **headers})
+                    response = conn.getresponse()
+                    self.assertEqual(response.status, 200)
+                    body = response.read()
+                    self.assertEqual(len(body), int(response.getheader("Content-Length")))
+                    if response.getheader("Content-Encoding") == "gzip":
+                        self.assertIn("gzip", encoding.split(", "))
+                        self.assertLess(len(body), 1000)
+                        body = gzip.decompress(body)
+                    return json.loads(body)
+                finally:
+                    conn.close()
+
+            view = {"X-LLM-Bench-View": "quality"}
+            self.assertEqual(fetch("br, gzip", view)["results"][0]["tasks"][0],
+                             {"text": task["text"]})
+            known = {**view, "X-LLM-Bench-Report": "/first"}
+            self.assertNotIn("results", fetch("gzip", known))
+            server.eval_state["report"] = "/next"
+            self.assertIn("results", fetch("gzip", known))
+            self.assertEqual(fetch("gzip;q=0", {})["results"][0]["tasks"][0], task)
+            server.publish(b'{}')
+            rev = server.snapshot()["checkpoint"]
+            self.assertTrue(server.snapshot(rev)["unchanged"])
+            server.publish(b'{"trials":[]}')
+            self.assertEqual(server.snapshot(rev)["result"], {"trials": []})
 
     def test_dashboard_keeps_private_routes_same_origin(self) -> None:
         with TemporaryDirectory() as directory, BenchServer(0, 11434, Path(directory)) as server:
