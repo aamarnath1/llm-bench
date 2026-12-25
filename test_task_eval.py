@@ -10,8 +10,12 @@ from threading import Thread
 import unittest
 from unittest.mock import patch
 
+from bench_runtime import replace_checkpoint
 from bench_web import BenchServer
-from task_eval import main, mock_result, reliability, render, repetitive_tail, summarize_run
+from task_eval import (
+    grade_coverage, main, mock_result, question_splits, reliability, render, repetitive_tail,
+    summarize_run,
+)
 from task_pack import PackError, filler, load_pack, syslog
 from task_scorers import model_family, parse_judge, score_checks, task_score
 
@@ -295,6 +299,33 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(first["baseline"]["decode_tokens"], 7)
         self.assertIsNone(first["candidate"]["wall_s"])
 
+    def test_checkpoint_retries_are_bounded(self) -> None:
+        with (patch("bench_runtime.time.sleep") as sleep,
+              patch.object(Path, "replace", side_effect=[PermissionError(), None]) as swap):
+            replace_checkpoint(*self.paths)
+            self.assertEqual(swap.call_count, 2)
+            sleep.assert_called_once()
+            swap.side_effect = PermissionError()
+            with self.assertRaises(PermissionError):
+                replace_checkpoint(*self.paths)
+            self.assertEqual(swap.call_count, 8)
+            swap.side_effect = FileNotFoundError()
+            with self.assertRaises(FileNotFoundError):
+                replace_checkpoint(*self.paths)
+            self.assertEqual(swap.call_count, 9)
+
+    def test_multi_model_coverage(self) -> None:
+        a, b = self.runs
+        a["results"] = [self.attempt(i, 1) for i in range(1, 4)]
+        b["results"] = [self.attempt(1, 0), self.attempt(2, 0, "error")]
+        b["results"][0]["checks"].append({"type": "tool_calls", "score": 1})
+        b["pack"]["tasks"] = 3
+        self.assertEqual(grade_coverage(b), {"planned": 3, "graded": 1, "passed": 0,
+                                           "tool_checks": 1, "tool_passed": 1})
+        buckets = question_splits([a, b, dict(a)])
+        self.assertEqual(buckets["split"], ["routing/sort-mail#1"])
+        self.assertEqual(len(buckets["excluded"]), 2)
+
     def test_reliability_denominators(self) -> None:
         run = self.runs[0]
         run["settings"] = {"reps": 3}
@@ -456,8 +487,26 @@ class RunTests(unittest.TestCase):
             self.assertNotIn("resume", state)
             self.assertEqual(state["results"][0]["tasks"][0]["text"], "1")
 
+    def test_reasoning_budget_is_explicit_and_incompatible(self) -> None:
+        with (patch.object(Path, "home", return_value=Path(self.directory.name)),
+              patch("task_eval.gpu_memory_mb", return_value=None), redirect_stdout(StringIO())):
+            for policy, limit in (("on", 4096), ("off", 512)):
+                out = self.out / policy
+                code = main(["run", "--pack", str(SYNTHETIC.parent / "reasoning"),
+                             "--tasks", "handoffs", "--think", policy, "--url", self.url,
+                             "--model", "qwen-test:1b", "--out", str(out)])
+                self.assertEqual(code, 0)
+                chats = [body for body in self.server.requests if "messages" in body]
+                self.assertEqual(chats[-1]["options"]["num_predict"], limit)
+            paths = list(self.out.glob("*/*/qwen-test_1b.json"))
+            self.assertEqual(len(paths), 2)
+            with self.assertLogs("task_eval", level="ERROR"):
+                self.assertEqual(main(["compare", *map(str, paths)]), 1)
+
     def test_run_scores_tools_speed_and_judge(self) -> None:
-        with patch("task_eval.gpu_memory_mb", return_value=None), redirect_stdout(StringIO()):
+        with (patch("task_eval.gpu_memory_mb", return_value=None),
+              patch.object(Path, "home", return_value=Path(self.directory.name)),
+              redirect_stdout(StringIO())):
             code = main(["run", "--pack", str(self.pack), "--model", "qwen-test:1b",
                          "--url", self.url, "--out", str(self.out), "--judge", "gemma-judge:1b"])
         self.assertEqual(code, 0)

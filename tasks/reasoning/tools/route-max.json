@@ -23,6 +23,29 @@
           ]
         }
       }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "distance",
+        "description": "Route distance in kilometers.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "location": {
+              "type": "string",
+              "enum": [
+                "Bay",
+                "Hill",
+                "Port"
+              ]
+            }
+          },
+          "required": [
+            "location"
+          ]
+        }
+      }
     }
   ],
   "mock": {
@@ -49,6 +72,32 @@
         },
         "result": {
           "value": 77
+        }
+      }
+    ],
+    "distance": [
+      {
+        "when": {
+          "location": "Bay"
+        },
+        "result": {
+          "value": 8
+        }
+      },
+      {
+        "when": {
+          "location": "Hill"
+        },
+        "result": {
+          "value": 12
+        }
+      },
+      {
+        "when": {
+          "location": "Port"
+        },
+        "result": {
+          "value": 18
         }
       }
     ]

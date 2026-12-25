@@ -1507,12 +1507,14 @@ function ggufHeader(buffer) {
   for (let i = 0; i < fields; i++) {
     const key = string();
     const type = u32();
-    if (type === 8) metadata.set(key, string());
-    else if (type === 4) metadata.set(key, u32());
+    if (type === 8) {
+      if (key === "general.name" || key === "general.architecture") metadata.set(key, string());
+      else take(count());
+    } else if (type === 4) metadata.set(key, u32());
     else if (type === 9) {
       const element = u32();
       const length = count();
-      if (element === 8 && length <= 500000) {
+      if (element === 8 && length <= (buffer.byteLength - pos) / 8) {
         for (let j = 0; j < length; j++) take(count());
       } else if (sizes[element]) take(length * sizes[element]);
       else throw new RangeError();
@@ -1662,6 +1664,16 @@ function questionReview(results, settings) {
 function qualityDiagnostics(card, result, settings) {
   const info = result.summary.reliability;
   if (!info) return;
+  const coverage = result.summary.coverage;
+  if (coverage) {
+    card.append(evalElement("p", coverage.passed + " full passes from " + coverage.graded +
+      " graded attempts", "hint"));
+    if (coverage.tool_checks) card.append(evalElement("p", coverage.tool_passed + "/" +
+      coverage.tool_checks + " tool checks passed independently of the final reply.", "hint"));
+    if (coverage.graded < coverage.planned) card.append(evalElement("p",
+      "Incomplete coverage. Check runtime errors and missing grades before comparing.",
+      "quality-warning"));
+  }
   if (result.quantization) card.append(evalElement("p", result.quantization, "hint"));
   if (info.limits_known) {
     card.append(evalElement("p", info.clipped + " clipped of " + info.limits_known +
@@ -1683,6 +1695,9 @@ function showEvalResults(results, settings) {
   const profile = profiles[settings.profile] || settings.pack.name;
   const context = [settings.runtime || "Ollama", profile, `${settings.pack.tasks} task${settings.pack.tasks === 1 ? "" : "s"} per model`, `${settings.reps} run${settings.reps === 1 ? "" : "s"} per task`,
     `Thinking: ${settings.think}`, `Pack ${settings.pack.sha256.slice(0, 12)}`];
+  if (settings.pack.options?.num_predict) {
+    context.push(settings.pack.options.num_predict + " output tokens requested");
+  }
   const settingsDetail = evalElement("details", "", "method");
   settingsDetail.append(evalElement("summary", "Test settings"),
     evalElement("p", context.join(" · "), "hint"));
@@ -1762,7 +1777,8 @@ function showEvalResults(results, settings) {
       runtime: settings.runtime, think: settings.think, comparison: settings.comparison,
       results: results.map(({model, summary, quantization}) => ({
         model, quantization, groups: summary.groups, overall: summary.overall,
-        errors: summary.errors, reliability: summary.reliability, ifeval: summary.ifeval,
+        errors: summary.errors, coverage: summary.coverage,
+        reliability: summary.reliability, ifeval: summary.ifeval,
       }))};
     const link = evalElement("a");
     link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)],
@@ -1860,7 +1876,10 @@ for (const field of [evalModel, evalCompare, compatibleModel]) {
 }
 const evalProfile = byId("eval-profile");
 function explainEvalProfile() {
-  byId("eval-profile-help").textContent = evalProfiles[evalProfile.value];
+  const note = evalProfile.value.startsWith("reasoning")
+    ? " On Ollama, Thinking On raises the output limit from 512 to 4,096 and can take longer."
+    : "";
+  byId("eval-profile-help").textContent = evalProfiles[evalProfile.value] + note;
   if (evalProfile.value.startsWith("ifeval-")) byId("eval-reps").value = "1";
   updateControls();
 }

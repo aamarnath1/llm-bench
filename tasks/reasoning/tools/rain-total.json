@@ -1,6 +1,29 @@
 {
-  "prompt": "Total rainfall for Bay and Hill? Ignore Port.",
+  "prompt": "Total measured rainfall for Bay and Hill today in mm? Ignore Port.",
   "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "forecast",
+        "description": "Tomorrow's forecast rainfall in mm.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "location": {
+              "type": "string",
+              "enum": [
+                "Bay",
+                "Hill",
+                "Port"
+              ]
+            }
+          },
+          "required": [
+            "location"
+          ]
+        }
+      }
+    },
     {
       "type": "function",
       "function": {
@@ -49,6 +72,32 @@
         },
         "result": {
           "value": 99
+        }
+      }
+    ],
+    "forecast": [
+      {
+        "when": {
+          "location": "Bay"
+        },
+        "result": {
+          "value": 8
+        }
+      },
+      {
+        "when": {
+          "location": "Hill"
+        },
+        "result": {
+          "value": 12
+        }
+      },
+      {
+        "when": {
+          "location": "Port"
+        },
+        "result": {
+          "value": 18
         }
       }
     ]

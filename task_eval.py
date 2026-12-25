@@ -27,7 +27,7 @@ import urllib.request
 import bench_compatible
 from bench_presets import thinking_request
 from bench_ifeval import load_ifeval, summarize_ifeval
-from bench_runtime import BenchError
+from bench_runtime import BenchError, replace_checkpoint
 from llm_bench import local_job, ollama_request
 from task_pack import PackError, load_pack
 from task_scorers import judge_prompt, model_family, parse_judge, score_checks, task_score
@@ -234,7 +234,7 @@ def slug(name: str) -> str:
 def save(path: Path, run: dict) -> None:
     pending = path.with_suffix(".tmp")
     pending.write_text(json.dumps(run, indent=1) + "\n", encoding="utf-8")
-    pending.replace(path)
+    replace_checkpoint(pending, path)
 
 
 def compatible_task(port: int, runtime: str, model: str, task: dict) -> dict:
@@ -293,6 +293,10 @@ def run_model(client: Ollama, pack: dict, name: str, folder: Path, args, *,
     pack_metadata = {key: pack[key] for key in
                      ("name", "sha256", "benchmark", "revision", "scoring", "selection_sha256", "options")
                      if key in pack}
+    if think is True and pack["name"] == "reasoning-v3":
+        budget = {"num_ctx": 8192, "num_predict": 4096}
+        tasks = [{**t, "options": {**t["options"], **budget}} for t in tasks]
+        pack_metadata["options"] = budget
     run = {"schema": SCHEMA, "run_id": folder.name, "model": model,
            "pack": {**pack_metadata, "tasks": len(tasks)},
            "settings": {"think_policy": args.think, "think_sent": think, "reps": args.reps},
@@ -463,6 +467,36 @@ def reliability(run: dict) -> dict:
     }
 
 
+def grade_coverage(run: dict) -> dict:
+    """Count full passes separately from transport errors and pending checks."""
+    rows = run["results"]
+    graded = [item for item in attempt_index(run).values() if item["score"] is not None]
+    tools = [check for row in rows if row["status"] == "ok" for check in row["checks"]
+             if check.get("type") == "tool_calls" and check["score"] is not None]
+    planned = run["pack"].get("tasks", len(rows)) * run.get("settings", {}).get("reps", 1)
+    return {"planned": planned, "graded": len(graded),
+            "passed": sum(item["score"] == 1 for item in graded),
+            "tool_checks": len(tools), "tool_passed": sum(c["score"] == 1 for c in tools)}
+
+
+def question_splits(runs: list[dict]) -> dict[str, list[str]]:
+    """Compare full passes on shared attempts, excluding missing or incomplete grades."""
+    if len(runs) < 2:
+        raise BenchError("Choose at least two runs")
+    for run in runs[1:]:
+        check_protocol(runs[0], run)
+    indexes = [attempt_index(run) for run in runs]
+    buckets = {"split": [], "all_pass": [], "none_pass": [], "excluded": []}
+    for key in sorted(set().union(*indexes)):
+        group, name, rep = key
+        scores = [index.get(key, {}).get("score") for index in indexes]
+        passes = scores.count(1)
+        bucket = ("excluded" if None in scores else "all_pass" if passes == len(scores)
+                  else "split" if passes else "none_pass")
+        buckets[bucket].append(f"{group}/{name}#{rep}")
+    return buckets
+
+
 def summarize_run(run: dict) -> dict:
     """Group scores, overall score, and speed/VRAM figures for one model."""
     by_group: dict[str, list[float]] = {}
@@ -474,6 +508,7 @@ def summarize_run(run: dict) -> dict:
     sizes = [row["residency"] for row in rows if row.get("residency", {}).get("size")]
     return {
         **({"ifeval": summarize_ifeval(run)} if run["pack"].get("benchmark") == "ifeval" else {}),
+        "coverage": grade_coverage(run),
         "reliability": reliability(run),
         "groups": groups,
         "overall": statistics.mean(groups.values()) if groups else None,
@@ -505,6 +540,11 @@ def render(runs: list[dict]) -> str:
     for name, digest, selection in sorted(packs):
         lines.append(f"Pack: {name} (sha256 {digest})" +
                      (f". Selection: {selection[:12]}." if selection else ""))
+    for run in runs:
+        if run["pack"]["name"] == "reasoning-v3" and run["pack"].get("options"):
+            options = run["pack"]["options"]
+            lines.append(f"{cell(run['model']['name'])} requested "
+                         f"{options['num_ctx']} context and {options['num_predict']} output tokens.")
     if len(packs) > 1:
         lines.append("Warning: these runs used different packs, so scores are not comparable.")
     lines += [f"Runs: {', '.join(sorted({run['run_id'] for run in runs}))}. "
@@ -535,6 +575,28 @@ def render(runs: list[dict]) -> str:
                 "n/a" if share is None else f"{share:.0%}", fmt(summary["gpu_mem_mb"], 0),
             ]
         lines.append("| " + " | ".join(values) + " |")
+    lines += ["", "## Graded coverage", "",
+              "Full passes require every scored check to pass. Pending grades and runtime "
+              "errors are excluded here. Overall group credit above counts errors as zero.", "",
+              "| Model | Graded / planned | Full passes / graded | Tool checks passed |",
+              "|---|---|---|---|"]
+    for run, summary in zip(runs, summaries):
+        c = summary["coverage"]
+        tools = f"{c['tool_passed']}/{c['tool_checks']}" if c["tool_checks"] else "n/a"
+        lines.append(f"| {cell(run['model']['name'])} | {c['graded']}/{c['planned']} | "
+                     f"{c['passed']}/{c['graded']} | {tools} |")
+    if len(runs) > 1:
+        try:
+            buckets = question_splits(runs)
+        except BenchError as exc:
+            lines += ["", f"Question comparison unavailable. {cell(exc)}"]
+        else:
+            lines += ["", "## Matched attempts", "",
+                      "At least one model passed and one missed on "
+                      f"{len(buckets['split'])} attempts. All passed on "
+                      f"{len(buckets['all_pass'])}, none passed on {len(buckets['none_pass'])}. "
+                      f"Excluded {len(buckets['excluded'])} missing or incomplete pairs.", ""]
+            lines.extend(f"- {cell(name)}" for name in buckets["split"])
     if any("ifeval" in summary for summary in summaries):
         lines += ["", "## IFEval instruction following", "",
                   "Prompt accuracy requires every instruction in a prompt to pass. "
@@ -619,8 +681,8 @@ def attempt_index(run: dict) -> dict[tuple[str, str, int], dict]:
     return index
 
 
-def compare_runs(baseline: dict, candidate: dict) -> dict:
-    """Pair saved attempts without treating errors or incomplete grades as losses."""
+def check_protocol(baseline: dict, candidate: dict) -> tuple[str, ...]:
+    """Require compatible packs and grading protocols across every comparison."""
     keys = ("sha256", "benchmark", "revision", "selection_sha256", "scoring", "options")
     pack = baseline["pack"]
     if not pack.get("sha256"):
@@ -630,7 +692,13 @@ def compare_runs(baseline: dict, candidate: dict) -> dict:
             raise BenchError(f"Cannot compare runs with missing or different {key}")
     if baseline.get("judge") != candidate.get("judge"):
         raise BenchError("Cannot compare runs with different judges")
+    return keys
 
+
+def compare_runs(baseline: dict, candidate: dict) -> dict:
+    """Pair saved attempts without treating errors or incomplete grades as losses."""
+    keys = check_protocol(baseline, candidate)
+    pack = baseline["pack"]
     before, after = attempt_index(baseline), attempt_index(candidate)
     counts = dict(improved=0, regressed=0, tied=0, excluded=0)
     attempts = []

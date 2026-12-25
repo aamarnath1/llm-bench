@@ -60,6 +60,7 @@ class ReportTests(unittest.TestCase):
             streams = [nullcontext(BytesIO(frame)) for _ in range(6)]
             with (
                 TemporaryDirectory() as folder,
+                patch.object(Path, "home", return_value=Path(folder)),
                 patch("llm_bench.read_hardware", return_value={}),
                 patch("bench_lm_studio.models", return_value={"test": model}),
                 patch("bench_lm_studio.request", side_effect=streams) as request,
@@ -405,7 +406,9 @@ class ReportTests(unittest.TestCase):
 
         script = Path(__file__).with_name("llm_bench.py")
         cli = [sys.executable, "-B", str(script)]
-        with TemporaryDirectory() as directory, HTTPServer(("127.0.0.1", 0), Ollama) as server:
+        with (TemporaryDirectory() as directory,
+              patch.dict(os.environ, {"HOME": directory, "USERPROFILE": directory}),
+              HTTPServer(("127.0.0.1", 0), Ollama) as server):
             thread = Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:

@@ -1,5 +1,5 @@
 {
-  "prompt": "Temperature range across Bay, Hill and Port?",
+  "prompt": "Subtract the lowest temperature from the highest across Bay, Hill and Port. How many degrees Celsius apart are they?",
   "tools": [
     {
       "type": "function",
