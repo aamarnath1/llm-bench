@@ -1,0 +1,9 @@
+{
+  "prompt": "Each van holds 7 crates. Each trip costs 15 plus 2 per crate carried. Minimum total cost to move 30 crates?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "135"
+    }
+  ]
+}

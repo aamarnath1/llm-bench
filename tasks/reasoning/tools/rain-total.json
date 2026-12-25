@@ -1,0 +1,82 @@
+{
+  "prompt": "Total rainfall for Bay and Hill? Ignore Port.",
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "reading",
+        "description": "rainfall in mm",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "location": {
+              "type": "string",
+              "enum": [
+                "Bay",
+                "Hill",
+                "Port"
+              ]
+            }
+          },
+          "required": [
+            "location"
+          ]
+        }
+      }
+    }
+  ],
+  "mock": {
+    "reading": [
+      {
+        "when": {
+          "location": "Bay"
+        },
+        "result": {
+          "value": 12
+        }
+      },
+      {
+        "when": {
+          "location": "Hill"
+        },
+        "result": {
+          "value": 35
+        }
+      },
+      {
+        "when": {
+          "location": "Port"
+        },
+        "result": {
+          "value": 99
+        }
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "tool_calls",
+      "match": "unordered",
+      "gate": true,
+      "sequence": [
+        {
+          "name": "reading",
+          "args": {
+            "location": "Bay"
+          }
+        },
+        {
+          "name": "reading",
+          "args": {
+            "location": "Hill"
+          }
+        }
+      ]
+    },
+    {
+      "type": "exact",
+      "gate": true,
+      "expected": "47"
+    }
+  ]
+}

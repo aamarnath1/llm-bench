@@ -1,0 +1,9 @@
+{
+  "prompt": "Ada, Ben and Cai each choose a different fruit. Ben chooses lime. Cai avoids pear. Who chooses pear if the remaining option is fig?\nA. Ada\nB. Ben\nC. Cai",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "A"
+    }
+  ]
+}

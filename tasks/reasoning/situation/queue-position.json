@@ -1,0 +1,9 @@
+{
+  "prompt": "Kai is behind Lou and ahead of Max. Nia is ahead of Lou. Only these four are waiting. Who is second?\nA. Kai\nB. Lou\nC. Nia",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "B"
+    }
+  ]
+}

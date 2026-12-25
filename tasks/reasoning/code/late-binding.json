@@ -1,0 +1,9 @@
+{
+  "prompt": "fs = [lambda: i for i in range(4)]\nprint(sum(f() for f in fs))",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "12"
+    }
+  ]
+}

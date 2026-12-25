@@ -1,0 +1,9 @@
+{
+  "prompt": "n = 0\nfor i in range(5):\n    if i == 3: break\n    n += i\nelse:\n    n += 10\nprint(n)",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "3"
+    }
+  ]
+}

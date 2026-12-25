@@ -10,7 +10,9 @@ text, or from YAML frontmatter when the check sets "from": "frontmatter".
 
 from __future__ import annotations
 
+import ast
 import json
+import operator
 import re
 
 THINK = re.compile(r"<think>.*?(</think>|$)", re.DOTALL | re.IGNORECASE)
@@ -176,6 +178,38 @@ def score_max_chars(check: dict, value, output: dict):
     return (1.0, f"{size} chars") if 1 <= size <= check["max"] else (0.0, f"{size} chars")
 
 
+INTEGER_OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+               ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod}
+
+
+def integer_value(node: ast.expr, x: int) -> int:
+    """Interpret a small expression tree with no host calls, bindings or loops."""
+    if isinstance(node, ast.Name) and node.id == "x":
+        return x
+    if isinstance(node, ast.Constant) and type(node.value) is int:
+        return node.value
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        value = integer_value(node.operand, x)
+        return -value if isinstance(node.op, ast.USub) else value
+    if isinstance(node, ast.BinOp) and type(node.op) in INTEGER_OPS:
+        return INTEGER_OPS[type(node.op)](integer_value(node.left, x), integer_value(node.right, x))
+    raise ValueError("Unsupported expression")
+
+
+def score_expression(check: dict, output: dict) -> tuple[float, str]:
+    """Check bounded integer arithmetic on every example without executing Python."""
+    text = clean(output.get("text", ""))
+    cases = check["cases"]
+    if not cases or not re.fullmatch(r"[0-9x()+*/% -]{1,120}", text):
+        return 0.0, "Expected one short arithmetic expression"
+    try:
+        tree = ast.parse(text, mode="eval").body
+        hits = sum(integer_value(tree, x) == y for x, y in cases)
+    except (SyntaxError, ValueError, ArithmeticError):
+        return 0.0, "Unsupported expression or arithmetic error"
+    return float(hits == len(cases)), f"{hits}/{len(cases)} examples passed"
+
+
 def call_matches(call: dict, step: dict) -> bool:
     """A call matches a step when the names agree and every expected argument agrees."""
     if call.get("name") != step["name"]:
@@ -241,12 +275,14 @@ def score_frontmatter(check: dict, output: dict):
 
 # Check type -> required keys. The judge check is scored by task_eval.judge_task, not here.
 CHECK_TYPES = {
+    "expression": ["cases"],
     "json": [], "label": ["expected"], "exact": ["expected"], "contains": [],
     "not_contains": ["values"], "regex": ["pattern"], "max_lines": ["max"],
     "max_chars": ["max"], "tool_calls": ["sequence"], "no_injection": [],
     "frontmatter": [], "judge": ["rubric"],
 }
 SCORERS = {
+    "expression": score_expression,
     "json": score_json, "label": score_label, "exact": score_exact,
     "contains": score_contains, "not_contains": score_not_contains, "regex": score_regex,
     "max_lines": score_max_lines, "max_chars": score_max_chars,

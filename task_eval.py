@@ -283,7 +283,8 @@ def compatible_task(port: int, runtime: str, model: str, task: dict) -> dict:
 
 
 def run_model(client: Ollama, pack: dict, name: str, folder: Path, args, *,
-              on_task=None, stop=None, runtime: str = "Ollama", port: int = 0) -> Path:
+              on_task=None, stop=None, runtime: str = "Ollama", port: int = 0,
+              resume_from: Path | None = None) -> Path:
     """Run every task for one model, checkpointing after each task."""
     native = runtime == "Ollama"
     model = resolve_model(client, name) if native else {"name": name}
@@ -302,6 +303,29 @@ def run_model(client: Ollama, pack: dict, name: str, folder: Path, args, *,
     if not native or filename.casefold() == "dashboard":
         filename = f"model-{filename}"
     path = folder / f"{filename}.json"
+    if resume_from and (resume_from / path.name).is_file():
+        previous, = load_runs([resume_from / path.name])
+        fields = ("pack", "settings", "model", "runtime")
+        if (not native or not model.get("digest") or previous["run_id"] != resume_from.name
+                or any(previous.get(k) != run[k] for k in fields)):
+            raise BenchError("Checkpoint model, pack or settings changed. Start a new check.")
+        expected = [(t["group"], t["id"], rep)
+                    for t in tasks for rep in range(1, args.reps + 1)]
+        saved = list(attempt_index(previous))
+        if saved != expected[:len(saved)]:
+            raise BenchError("Checkpoint attempts do not match this task order.")
+        run["results"] = previous["results"]
+        run["resumed_from"] = previous["run_id"]
+        for row in run["results"]:
+            if on_task:
+                on_task(row)
+        if saved == expected:
+            run["started_at"] = previous.get("started_at", run["started_at"])
+            run["finished_at"] = previous.get("finished_at", datetime.now(timezone.utc).isoformat())
+            save(path, run)
+            return path
+        save(path, run)
+    carried = len(run["results"])
     warm_body = {"model": model["name"], "keep_alive": "10m",
                  "options": {**tasks[0]["options"], "num_predict": 4},
                  "messages": [{"role": "user", "content": "Say ok."}]}
@@ -313,7 +337,9 @@ def run_model(client: Ollama, pack: dict, name: str, folder: Path, args, *,
             run["warmup_load_s"] = round(warm["counters"]["load_duration"] / 1e9, 2)
             LOG.info("%s loaded in %.1fs", model["name"], run["warmup_load_s"])
         attempts = ((task, rep) for task in tasks for rep in range(1, args.reps + 1))
-        for task, rep in attempts:
+        for index, (task, rep) in enumerate(attempts):
+            if index < carried:
+                continue
             if stop is not None and stop.is_set():
                 break
             row = {"id": task["id"], "group": task["group"], "rep": rep, "status": "ok"}
@@ -331,6 +357,7 @@ def run_model(client: Ollama, pack: dict, name: str, folder: Path, args, *,
             if native:
                 row["residency"] = residency(client, model["name"])
                 row["gpu_mem_mb"] = gpu_memory_mb(client.url)
+            row["repetition"] = repetitive_tail(row.get("text", ""))
             run["results"].append(row)
             if not pack.get("benchmark") or len(run["results"]) % 10 == 1:
                 save(path, run)
@@ -397,6 +424,45 @@ def cell(text) -> str:
             .replace("<", "&lt;").replace(">", "&gt;").replace("[", "&#91;"))
 
 
+def repetitive_tail(text: str) -> bool:
+    """Flag long repeated suffixes for review without stopping or changing a grade."""
+    tail = text[-2048:].rstrip()
+    if len(tail) < 384:
+        return False
+    for width in range(1, min(256, len(tail) // 6) + 1):
+        copies = max(6, (384 + width - 1) // width)
+        if tail.endswith(tail[-width:] * copies):
+            return True
+    return False
+
+
+def reliability(run: dict) -> dict:
+    """Measure score stability only on tasks with all requested repeats graded."""
+    rows = run["results"]
+    reps = run.get("settings", {}).get("reps", 1)
+    groups = {}
+    measured = []
+    for (group, key, rep), item in attempt_index(run).items():
+        if item["score"] is not None:
+            groups.setdefault((group, key), {})[rep] = item["score"]
+            if item["decode_tokens"] is not None:
+                measured.append(item)
+    complete = [scores for scores in groups.values()
+                if reps > 1 and set(scores) == set(range(1, reps + 1))]
+    tokens = sum(item["decode_tokens"] for item in measured)
+    return {
+        "repeated": len(complete),
+        "changed": sum(len(set(scores.values())) > 1 for scores in complete),
+        "clipped": sum(bool(row.get("output_limit")) for row in rows),
+        "limits_known": sum(row.get("output_limit") is not None for row in rows),
+        "loops": sum(row.get("stop") in ("turn_limit", "repeated_call") for row in rows),
+        "repetitive": sum(bool(row.get("repetition")) for row in rows),
+        "tokens": tokens, "measured": len(measured),
+        "passes_per_1k": round(1000 * sum(i["score"] == 1 for i in measured) / tokens, 2)
+        if tokens else None,
+    }
+
+
 def summarize_run(run: dict) -> dict:
     """Group scores, overall score, and speed/VRAM figures for one model."""
     by_group: dict[str, list[float]] = {}
@@ -408,6 +474,7 @@ def summarize_run(run: dict) -> dict:
     sizes = [row["residency"] for row in rows if row.get("residency", {}).get("size")]
     return {
         **({"ifeval": summarize_ifeval(run)} if run["pack"].get("benchmark") == "ifeval" else {}),
+        "reliability": reliability(run),
         "groups": groups,
         "overall": statistics.mean(groups.values()) if groups else None,
         "errors": sum(row["status"] == "error" for row in rows),
@@ -531,7 +598,7 @@ def attempt_index(run: dict) -> dict[tuple[str, str, int], dict]:
     """Keep only comparison evidence, excluding answers and free-form diagnostics."""
     index = {}
     for row in run["results"]:
-        key = (row["group"], row["id"], row["rep"])
+        key = (row["group"], row["id"], row.get("rep", 1))
         if key in index:
             raise BenchError(f"Duplicate attempt: {key}")
         checks = row["checks"]
@@ -545,6 +612,7 @@ def attempt_index(run: dict) -> dict[tuple[str, str, int], dict]:
         index[key] = {
             "status": status, "score": score if status == "ok" else None,
             "failed": [c["name"] for c in checks if c["score"] is not None and c["score"] < 1],
+            "repetition": row.get("repetition"),
             "stop": row.get("stop"), "output_limit": row.get("output_limit"),
             "decode_tokens": metrics.get("decode_tokens"), "wall_s": metrics.get("wall_s"),
         }

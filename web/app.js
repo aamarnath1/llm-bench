@@ -85,6 +85,8 @@ let speedOutcome = null;
 let checkingFirstRun = true;
 let runtimeStatusKnown = false;
 const evalProfiles = {
+  reasoning: "Math, code, situations and mock calls. Requires tool support.",
+  "reasoning-text": "Math, code and situation reasoning. No tool support needed.",
   quick: "Classify two alerts, read a receipt, look up a device and ignore a misleading instruction in a log.",
   standard: "Try more alerts, receipts and simulated tool tasks, including misleading instructions.",
   full: "Add summarization and two long-input retrieval tests. The largest uses a 128K context and may require much more memory.",
@@ -163,6 +165,7 @@ function updateControls() {
   byId("compatible-full").disabled = busy || !compatibleModel.value;
   evalProvider.disabled = busy;
   byId("eval-refresh").disabled = busy;
+  byId("eval-resume").disabled = busy;
   const duplicate = Boolean(evalModel.value) && evalModel.value === evalCompare.value;
   byId("eval-duplicate").hidden = !duplicate;
   byId("eval-run").disabled = busy || !evalModel.value || duplicate;
@@ -1477,19 +1480,214 @@ function evalElement(tag, value, className) {
   return element;
 }
 
+// Read only the beginning of a local little-endian GGUF v2/v3 file.
+function ggufHeader(buffer) {
+  const data = new DataView(buffer);
+  const decoder = new TextDecoder("utf-8", {fatal: true});
+  let pos = 0;
+  function take(size) {
+    const start = pos;
+    pos += size;
+    if (!Number.isSafeInteger(pos) || pos > buffer.byteLength) throw new RangeError();
+    return start;
+  }
+  const u32 = () => data.getUint32(take(4), true);
+  const count = () => Number(data.getBigUint64(take(8), true));
+  function string() {
+    const length = count();
+    if (length > 4096) throw new RangeError();
+    return decoder.decode(new Uint8Array(buffer, take(length), length));
+  }
+  if (u32() !== 0x46554747 || ![2, 3].includes(u32())) throw new RangeError();
+  const tensors = count();
+  const fields = count();
+  if (!Number.isSafeInteger(tensors) || fields > 65536) throw new RangeError();
+  const metadata = new Map();
+  const sizes = [1, 1, 2, 2, 4, 4, 4, 1, 0, 0, 8, 8, 8];
+  for (let i = 0; i < fields; i++) {
+    const key = string();
+    const type = u32();
+    if (type === 8) metadata.set(key, string());
+    else if (type === 4) metadata.set(key, u32());
+    else if (type === 9) {
+      const element = u32();
+      const length = count();
+      if (element === 8 && length <= 500000) {
+        for (let j = 0; j < length; j++) take(count());
+      } else if (sizes[element]) take(length * sizes[element]);
+      else throw new RangeError();
+    } else if (sizes[type]) take(sizes[type]);
+    else throw new RangeError();
+  }
+  const encodings = ["F32", "F16", "Q4_0", "Q4_1", null, null, null, "Q8_0", "Q5_0", "Q5_1",
+    "Q2_K", "Q3_K_S", "Q3_K_M", "Q3_K_L", "Q4_K_S", "Q4_K_M", "Q5_K_S", "Q5_K_M", "Q6_K"];
+  const type = metadata.get("general.file_type");
+  const arch = metadata.get("general.architecture");
+  const context = metadata.get(arch + ".context_length");
+  return [metadata.get("general.name"), arch, Number.isInteger(type) &&
+    (encodings[type] || "File type " + type), context && context + " context",
+    tensors + " tensors"].filter(Boolean).join(" · ");
+}
+
+byId("gguf-file").addEventListener("change", async event => {
+  const input = event.target;
+  const file = input.files[0];
+  const status = byId("gguf-status");
+  status.textContent = "";
+  if (!file) return;
+  try {
+    const header = ggufHeader(await file.slice(0, 16 * 1024 * 1024).arrayBuffer());
+    if (file === input.files[0]) status.textContent = header;
+  } catch {
+    if (file === input.files[0]) status.textContent =
+      "Could not read header. Use little-endian GGUF v2 or v3 with metadata under 16 MiB.";
+  }
+});
+
+
+function warningLabels(item) {
+  const labels = [];
+  if (item.output_limit) labels.push("Output clipped");
+  if (item.stop === "repeated_call") labels.push("Repeated call");
+  if (item.stop === "turn_limit") labels.push("Turn limit");
+  if (item.repetition) labels.push("Repeated text");
+  if (item.status === "error") labels.push("Runtime error");
+  return labels;
+}
+
+function qualityEvidence(container, result, item, task) {
+  container.append(evalElement("h4", result.model));
+  if (!item) {
+    container.append(evalElement("p", "Not attempted"));
+    return;
+  }
+  const metrics = item.metrics || item;
+  const parts = [item.score == null || item.status !== "ok"
+    ? "Unscored" : Math.round(item.score * 100) + "%"];
+  if (metrics.decode_tokens != null) parts.push(metrics.decode_tokens + " tokens");
+  if (metrics.wall_s != null) parts.push(metrics.wall_s + " s");
+  container.append(evalElement("p", parts.join(" · ")));
+  for (const label of warningLabels(item)) {
+    container.append(evalElement("p", label, "quality-warning"));
+  }
+  if (!task) {
+    for (const name of item.failed || []) container.append(evalElement("p", "Missed · " + name));
+    container.append(evalElement("p", "Reply available in the local run file.", "hint"));
+    return;
+  }
+  if (task.error) container.append(evalElement("p", task.error, "hint"));
+  const checks = evalElement("ul", "", "eval-checks");
+  for (const check of task.checks) {
+    const score = check.score == null ? "Unscored" : check.score === 1 ? "Pass"
+      : check.score === 0 ? "Miss" : "Partial";
+    checks.append(evalElement("li", [score, check.name, check.detail].join(" · ")));
+  }
+  container.append(checks);
+  if (task.text) container.append(evalElement("blockquote", task.text, "eval-answer"));
+}
+
+function questionReview(results, settings) {
+  const section = evalElement("section", "", "question-review");
+  const comparison = settings.comparison;
+  const grades = settings.grades || results[0].tasks;
+  const rows = comparison?.attempts || grades.map(task => ({...task, baseline: task}));
+  const key = row => JSON.stringify([row.group, row.id, row.rep]);
+  const lookup = results.map(r => new Map(r.tasks.map(task => [key(task), task])));
+  const outcomes = {
+    improved: "Improved", regressed: "Regressed", tied: "Tied", excluded: "Excluded",
+  };
+  section.append(evalElement("h3", comparison ? "Question comparison" : "Question review"));
+  if (comparison) {
+    const counts = comparison.counts;
+    section.append(evalElement("p", results[1].model + " compared with " + results[0].model),
+      evalElement("p", Object.entries(outcomes).map(([k, v]) => v + " " + counts[k]).join(" · ")),
+      evalElement("p", "Excluded pairs lack two grades. Only attempted rows appear.", "hint"));
+  }
+  if (results.some(r => r.tasks.length < r.attempted)) {
+    const preview = "Reply previews cover 20 examples per model, misses first.";
+    section.append(evalElement("p", preview, "hint"));
+  }
+  const filter = evalElement("select");
+  filter.setAttribute("aria-label", "Filter questions");
+  const choices = {all: "All questions", flags: "Reliability warnings", misses: "Missed checks"};
+  if (comparison) Object.assign(choices, outcomes);
+  for (const [value, label] of Object.entries(choices)) filter.add(new Option(label, value));
+  const list = evalElement("div");
+  const total = evalElement("p", "", "hint");
+  total.setAttribute("role", "status");
+  function draw() {
+    list.replaceChildren();
+    for (const row of rows) {
+      const sides = [row.baseline, row.candidate].filter(Boolean);
+      const warnings = sides.some(item => warningLabels(item).length);
+      const miss = sides.some(item => item.status === "ok" && item.score != null && item.score < 1);
+      if (!(filter.value === "all" || filter.value === row.outcome ||
+            filter.value === "flags" && warnings || filter.value === "misses" && miss)) continue;
+      const detail = evalElement("details", "", "eval-row");
+      const title = evalElement("summary");
+      const label = row.group + " / " + row.id.replaceAll("-", " ") +
+        (settings.reps > 1 ? " · Run " + row.rep : "");
+      const verdict = outcomes[row.outcome] || (row.status === "error" ? "Runtime error"
+        : row.score == null ? "Unscored" : row.score === 1 ? "Passed"
+        : row.score ? "Partial" : "Missed");
+      const badge = evalElement("span", verdict, "eval-verdict");
+      badge.dataset.verdict = verdict;
+      title.append(evalElement("span", label), badge);
+      if (warnings) title.append(evalElement("span", " · Check reliability", "hint"));
+      detail.append(title);
+      detail.addEventListener("toggle", () => {
+        if (!detail.open || detail.children.length > 1) return;
+        const prompt = settings.questions?.[row.id];
+        if (prompt) detail.append(evalElement("pre", prompt, "question-prompt"));
+        const expected = settings.answers?.[row.id];
+        if (expected != null) detail.append(evalElement("p", "Expected answer · " + expected));
+        const grid = evalElement("div", "", "eval-grid");
+        results.forEach((result, i) => {
+          const side = evalElement("div");
+          qualityEvidence(side, result, i ? row.candidate : row.baseline, lookup[i].get(key(row)));
+          grid.append(side);
+        });
+        detail.append(grid);
+      });
+      list.append(detail);
+    }
+    total.textContent = list.childElementCount + " of " + rows.length + " attempts shown";
+  }
+  filter.addEventListener("change", draw);
+  section.append(filter, total, list);
+  draw();
+  return section;
+}
+
+function qualityDiagnostics(card, result, settings) {
+  const info = result.summary.reliability;
+  if (!info) return;
+  if (result.quantization) card.append(evalElement("p", result.quantization, "hint"));
+  if (info.limits_known) {
+    card.append(evalElement("p", info.clipped + " clipped of " + info.limits_known +
+      " recorded · " + info.loops + " tool stops"));
+  }
+  card.append(evalElement("p", info.repetitive + " possible text loops"));
+  if (settings.reps > 1) card.append(evalElement("p", info.changed + " of " + info.repeated +
+    " fully graded questions changed score across repeats."));
+  if (info.passes_per_1k != null) card.append(evalElement("p", info.passes_per_1k +
+    " full passes per 1,000 output tokens · " + info.measured + " measured attempts", "hint"));
+}
+
+
 function showEvalResults(results, settings) {
   const container = byId("eval-results");
   container.replaceChildren();
   if (!results?.length) return;
-  const profile = settings.pack.benchmark ? settings.pack.name
-    : {quick: "Quick check", standard: "Standard", full: "Full pack"}[settings.profile];
+  const profiles = {quick: "Quick check", standard: "Standard", full: "Full pack"};
+  const profile = profiles[settings.profile] || settings.pack.name;
   const context = [settings.runtime || "Ollama", profile, `${settings.pack.tasks} task${settings.pack.tasks === 1 ? "" : "s"} per model`, `${settings.reps} run${settings.reps === 1 ? "" : "s"} per task`,
     `Thinking: ${settings.think}`, `Pack ${settings.pack.sha256.slice(0, 12)}`];
   const settingsDetail = evalElement("details", "", "method");
   settingsDetail.append(evalElement("summary", "Test settings"),
     evalElement("p", context.join(" · "), "hint"));
   const cards = evalElement("div", "", "eval-grid");
-  const attempts = evalElement("div", "", "eval-attempts");
+
   for (const result of results) {
     const {summary, tasks} = result;
     const card = evalElement("article", "", "eval-card");
@@ -1512,6 +1710,17 @@ function showEvalResults(results, settings) {
         : `The task groups averaged ${Math.round(summary.overall * 100)}% credit. Each group counts equally.`;
       card.append(evalElement("p", score, "eval-score"), evalElement("p", explanation));
     }
+    if (settings.profile?.startsWith("reasoning")) {
+      for (const [group, grade] of Object.entries(summary.groups || {})) {
+        const line = evalElement("div", "", "group-grade");
+        const meter = evalElement("meter");
+        meter.value = grade;
+        meter.setAttribute("aria-label", group + " score");
+        line.append(evalElement("span", group), meter,
+          evalElement("span", Math.round(grade * 100) + "%"));
+        card.append(line);
+      }
+    }
     if (settings.profile === "quick") {
       const passed = tasks.filter((task) => task.status === "ok" && task.score === 1).length;
       card.append(evalElement("p", `Got every check right on ${passed} of ${tasks.length} attempted tasks.`));
@@ -1519,7 +1728,8 @@ function showEvalResults(results, settings) {
     if (!settings.runtime || settings.runtime === "Ollama") {
       card.append(evalElement("p", `${speed} generation speed · ${wait} to first output after load`));
     }
-    card.append(evalElement("p", `${result.attempted ?? tasks.length} attempted · ${summary.errors} runtime errors`, "hint"));
+    const coverage = (result.attempted ?? tasks.length) + "/" + settings.pack.tasks * settings.reps;
+    card.append(evalElement("p", coverage + " attempted · " + summary.errors + " errors", "hint"));
     if (summary.others.length) {
       card.append(evalElement("p", "Other loaded models may have affected the timing.", "hint"));
     }
@@ -1537,48 +1747,38 @@ function showEvalResults(results, settings) {
         ? "All shown examples passed. Try a real task where you can verify the answer."
         : "Check how many attempts were scored before drawing conclusions.";
     card.append(evalElement("p", takeaway, "quality-next"));
+    qualityDiagnostics(card, result, settings);
     cards.append(card);
-    const report = evalElement("section");
-    report.setAttribute("aria-label", `Task details for ${result.model}`);
-    report.append(evalElement("h3", results.length > 1 ? result.model : "What passed and what missed"));
-    if (tasks.length < result.attempted) {
-      report.append(evalElement("p", "Showing 20 examples, with misses first. Download the report for every prompt.", "hint"));
-    }
-    for (const task of tasks) {
-      const row = evalElement("details", "", "eval-row");
-      const verdict = task.status === "error" ? "Runtime error" : task.score === 1 ? "Passed"
-        : task.score == null ? "Unscored" : task.score === 0 ? "Missed" : "Partial";
-      const label = task.id.replaceAll("-", " ") + (settings.reps > 1 ? ` · Run ${task.rep}` : "");
-      const title = evalElement("summary");
-      const badge = evalElement("span", verdict, "eval-verdict");
-      badge.dataset.verdict = verdict;
-      title.append(evalElement("span", label), badge);
-      row.append(title);
-      const missed = task.checks.find((check) => check.score != null && check.score < 1);
-      const checks = evalElement("ul", "", "eval-checks");
-      for (const check of task.checks) {
-        const score = check.score == null ? "Unscored" : check.score === 1 ? "Pass"
-          : check.score === 0 ? "Miss" : "Partial";
-        checks.append(evalElement("li", `${score} · ${check.name}${check.gate ? " (required)" : ""} · ${check.detail}`));
-      }
-      if (task.error) row.append(evalElement("p", task.error, "hint"));
-      if (checks.children.length) row.append(checks);
-      if (task.text) {
-        row.append(evalElement("p", "Model reply", "hint"),
-          evalElement("blockquote", task.text, "eval-answer"));
-      }
-      report.append(row);
-      if (missed) title.append(evalElement("span", `${missed.name} · ${missed.detail}`, "hint eval-miss"));
-    }
-    attempts.append(report);
   }
+  const attempts = evalElement("div");
+  if (results.length === 2 && !settings.comparison) {
+    for (const result of results) attempts.append(questionReview([result], settings));
+  } else {
+    attempts.append(questionReview(results, settings));
+  }
+  const share = evalElement("button", "Export scores JSON", "secondary");
+  share.addEventListener("click", () => {
+    const data = {profile: settings.profile, pack: settings.pack, reps: settings.reps,
+      runtime: settings.runtime, think: settings.think, comparison: settings.comparison,
+      results: results.map(({model, summary, quantization}) => ({
+        model, quantization, groups: summary.groups, overall: summary.overall,
+        errors: summary.errors, reliability: summary.reliability, ifeval: summary.ifeval,
+      }))};
+    const link = evalElement("a");
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)],
+      {type: "application/json"}));
+    link.download = "quality-scores.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  });
   const meaning = results[0].summary.ifeval
     ? "A strict pass means the answer followed every instruction. Missing one can fail " +
       "the whole prompt even when most instructions passed."
     : "The score covers these tasks only. It can’t predict how often the model will " +
       "be right in everyday use.";
   container.append(cards, evalElement("p", meaning +
-    " Compare the same settings. A faster reply can still miss a requirement.", "hint"), attempts, settingsDetail);
+    " Compare the same settings. A faster reply can still miss a requirement.", "hint"),
+    share, attempts, settingsDetail);
 }
 
 async function refreshEval() {
@@ -1604,6 +1804,12 @@ async function refreshEval() {
     stop.hidden = !evalActive;
     stop.disabled = state.stopping;
     stop.textContent = state.stopping ? "Stopping after the current task…" : "Stop after current task";
+    const resume = byId("eval-resume");
+    resume.hidden = !state.resume || !state.plan || evalActive;
+    if (!resume.hidden) {
+      resume.textContent = "Resume " + state.profile + " · " + state.plan.models.join(" / ");
+      resume.onclick = () => startQualityTest({...state.plan, resume: state.resume});
+    }
     const report = byId("eval-report");
     byId("quality-lesson").hidden = !state.report;
     report.hidden = !state.report;
@@ -1660,13 +1866,13 @@ function explainEvalProfile() {
 }
 evalProfile.addEventListener("change", explainEvalProfile);
 explainEvalProfile();
-async function startQualityTest() {
+async function startQualityTest(checkpoint = null) {
   const action = byId("eval-action");
   action.textContent = "";
   evalStarting = true;
   updateControls();
   try {
-    await postModelTest("/api/eval", {
+    await postModelTest("/api/eval", checkpoint || {
       provider: evalProvider.value, profile: evalProfile.value,
       models: [evalModel.value, evalCompare.value].filter(Boolean),
       reps: Number(byId("eval-reps").value), think: byId("eval-think").value,

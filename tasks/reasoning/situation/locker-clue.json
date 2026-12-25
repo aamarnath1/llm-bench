@@ -1,0 +1,9 @@
+{
+  "prompt": "Exactly one note is true. Note 1 says the key is in locker A. Note 2 says it is in locker C. Note 3 says it is not in A or B. The key is in exactly one locker. Where?\nA. A\nB. B\nC. C",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "A"
+    }
+  ]
+}

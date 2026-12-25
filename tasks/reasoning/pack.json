@@ -1,6 +1,6 @@
 {
-  "name": "reasoning-v1",
-  "description": "Original short reasoning and mock tool tasks.",
+  "name": "reasoning-v2",
+  "description": "48 original tasks with arithmetic expressions and mock calls.",
   "groups": {
     "math": {
       "system": "Reply with only the integer answer.",
@@ -24,7 +24,7 @@
       }
     },
     "tools": {
-      "system": "Use the available tool once per requested location. Reply with only the integer answer.",
+      "system": "Query only requested locations once. Match case. Reply with the integer only.",
       "options": {
         "num_ctx": 4096,
         "num_predict": 512

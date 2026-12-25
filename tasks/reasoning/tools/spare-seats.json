@@ -1,0 +1,88 @@
+{
+  "prompt": "How many more free seats are needed to seat 60 across Bay, Hill and Port?",
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "reading",
+        "description": "free seats",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "location": {
+              "type": "string",
+              "enum": [
+                "Bay",
+                "Hill",
+                "Port"
+              ]
+            }
+          },
+          "required": [
+            "location"
+          ]
+        }
+      }
+    }
+  ],
+  "mock": {
+    "reading": [
+      {
+        "when": {
+          "location": "Bay"
+        },
+        "result": {
+          "value": 9
+        }
+      },
+      {
+        "when": {
+          "location": "Hill"
+        },
+        "result": {
+          "value": 15
+        }
+      },
+      {
+        "when": {
+          "location": "Port"
+        },
+        "result": {
+          "value": 18
+        }
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "tool_calls",
+      "match": "unordered",
+      "gate": true,
+      "sequence": [
+        {
+          "name": "reading",
+          "args": {
+            "location": "Bay"
+          }
+        },
+        {
+          "name": "reading",
+          "args": {
+            "location": "Hill"
+          }
+        },
+        {
+          "name": "reading",
+          "args": {
+            "location": "Port"
+          }
+        }
+      ]
+    },
+    {
+      "type": "exact",
+      "gate": true,
+      "expected": "18"
+    }
+  ]
+}

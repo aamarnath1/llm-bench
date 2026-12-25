@@ -1,0 +1,9 @@
+{
+  "prompt": "The desk rotates Pat, Ren, Sol, then repeats daily without gaps. Pat works Monday. Who works Saturday of that week?\nA. Ren\nB. Pat\nC. Sol",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "C"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 """Check the real-task pack loader, scorers and runner without a GPU or Ollama."""
 
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from io import StringIO
@@ -10,7 +10,8 @@ from threading import Thread
 import unittest
 from unittest.mock import patch
 
-from task_eval import main, mock_result, render, summarize_run
+from bench_web import BenchServer
+from task_eval import main, mock_result, reliability, render, repetitive_tail, summarize_run
 from task_pack import PackError, filler, load_pack, syslog
 from task_scorers import model_family, parse_judge, score_checks, task_score
 
@@ -206,6 +207,8 @@ class ReasoningTests(unittest.TestCase):
             "station-gap": ("12", "42"),
         }
         tasks = load_pack(SYNTHETIC.parent / "reasoning")["tasks"]
+        self.assertEqual(len(tasks), 48)
+        tasks = [t for t in tasks if t["id"] in cases]
         self.assertCountEqual([t["id"] for t in tasks], cases)
         for task in tasks:
             with self.subTest(task=task["id"]):
@@ -222,6 +225,33 @@ class ReasoningTests(unittest.TestCase):
                     total = sum(values) if name == "stock" else max(values) - min(values)
                     self.assertEqual(str(total), good)
                     self.assertEqual(task_score(score_checks(checks, answer(good))), 0)
+
+    def test_full_reasoning_pack(self) -> None:
+        keys = {
+            "math": "28 135 25 198 6 1 8 10 5 38 13 35",
+            "code": ["(x+4)//5", "(x+21)%24", "18", "1324", "44", "x%100",
+                     "12", "3", "6", "6", "21", "x*x-2*x"],
+            "situation": "A B A A A B B C C C B C",
+            "tools": "2 17 64 35 24 11 47 32 18 12 5 20",
+        }
+        tasks = load_pack(SYNTHETIC.parent / "reasoning")["tasks"]
+        for group, values in keys.items():
+            group_tasks = [t for t in tasks if t["group"] == group]
+            for task, key in zip(group_tasks, values.split() if isinstance(values, str) else values,
+                                 strict=True):
+                checks = task["checks"]
+                calls = [{"name": step["name"], "arguments": step["args"]}
+                         for step in checks[0].get("sequence", [])]
+                for call in calls:
+                    self.assertIn("value", mock_result(task, call["name"], call["arguments"]))
+                score = task_score(score_checks(checks, answer(key, calls)))
+                self.assertEqual(score, 1, task["id"])
+                self.assertEqual(task_score(score_checks(checks, answer("?", calls))), 0)
+
+    def test_expression_limits(self) -> None:
+        check = {"type": "expression", "cases": [[1, 1]]}
+        for text in ("x**9", "x/1", "x//0", "1" * 121, "x()", "int(x)", "x.x", "x[0]"):
+            self.assertEqual(task_score(score_checks([check], answer(text))), 0)
 
     def test_unordered_requires_exact_multiset(self) -> None:
         steps = [{"name": "read", "args": {"id": n}} for n in (1, 2)]
@@ -264,6 +294,19 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(second["candidate"]["failed"], ["route"])
         self.assertEqual(first["baseline"]["decode_tokens"], 7)
         self.assertIsNone(first["candidate"]["wall_s"])
+
+    def test_reliability_denominators(self) -> None:
+        run = self.runs[0]
+        run["settings"] = {"reps": 3}
+        run["results"] = [self.attempt(1, 1), self.attempt(2, 0), self.attempt(3, 1),
+                          dict(self.attempt(1, 0, "error"), id="other")]
+        info = reliability(run)
+        self.assertEqual((info["changed"], info["repeated"]), (1, 1))
+        self.assertEqual(info["passes_per_1k"], round(2000 / 21, 2))
+        self.assertEqual(info["limits_known"], 0)
+        self.assertTrue(repetitive_tail("start " + "the same line " * 40))
+        self.assertFalse(repetitive_tail("the same line " * 5))
+        self.assertFalse(repetitive_tail(" ".join(map(str, range(500)))))
 
     def test_stop_evidence_preserves_scores(self) -> None:
         self.runs[0]["results"] = [dict(self.attempt(1, 0), stop="repeated_call")]
@@ -379,6 +422,39 @@ class RunTests(unittest.TestCase):
         self.server.shutdown()
         self.server.server_close()
         self.directory.cleanup()
+
+    def test_dashboard_checkpoint_and_compare(self) -> None:
+        names = ["qwen-test:1b", "gemma-judge:1b"]
+        plan = dict(models=names, profile="reasoning-text", reps=1, think="off", provider="ollama")
+        with (BenchServer(0, self.server.server_port, self.out / "speed") as dashboard,
+              patch("bench_web.local_job", return_value=nullcontext()),
+              patch("bench_web.Thread"), patch("task_eval.gpu_memory_mb", return_value=None),
+              patch("task_eval.residency", return_value={})):
+            self.assertTrue(dashboard.start_eval(names, "reasoning-text", 1, "off"))
+            with patch("task_eval.run_task") as call:
+                def two_answers(*args: object) -> dict:
+                    if call.call_count == 2:
+                        dashboard.stop.set()
+                    return answer("1")
+
+                call.side_effect = two_answers
+                dashboard.eval_work(names, "reasoning-text", 1, "off")
+            saved = dashboard.restore_eval()
+            self.assertEqual(saved["done"], 2)
+            self.assertEqual(saved["plan"], plan)
+            prior = saved["resume"]
+            self.assertFalse(dashboard.start_eval(names, "reasoning", 1, "off", resume=prior))
+            self.assertTrue(dashboard.start_eval(names, "reasoning-text", 1, "off", resume=prior))
+            with patch("task_eval.run_task", return_value=answer("0")) as call:
+                dashboard.eval_work(names, "reasoning-text", 1, "off", resume=prior)
+            self.assertEqual(call.call_count, 70)
+            state = dashboard.restore_eval()
+            self.assertEqual(state["status"], "complete")
+            self.assertEqual(state["done"], 72)
+            self.assertEqual(len(state["comparison"]["attempts"]), 36)
+            self.assertEqual(len(state["questions"]), 36)
+            self.assertNotIn("resume", state)
+            self.assertEqual(state["results"][0]["tasks"][0]["text"], "1")
 
     def test_run_scores_tools_speed_and_judge(self) -> None:
         with patch("task_eval.gpu_memory_mb", return_value=None), redirect_stdout(StringIO()):

@@ -1,0 +1,9 @@
+{
+  "prompt": "Three badges lie in a row. Red is left of green. Blue is between them. Which is leftmost?\nA. Red\nB. Green\nC. Blue",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "A"
+    }
+  ]
+}

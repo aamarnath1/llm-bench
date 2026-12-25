@@ -1,0 +1,39 @@
+{
+  "system": "Write one integer expression in x for all nonnegative integers. Use only x, digits, parentheses, +, -, *, // and %. Up to 120 characters. Return the expression alone.",
+  "prompt": "The last two decimal digits of x as an integer.",
+  "checks": [
+    {
+      "type": "expression",
+      "cases": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          4,
+          4
+        ],
+        [
+          5,
+          5
+        ],
+        [
+          6,
+          6
+        ],
+        [
+          17,
+          17
+        ],
+        [
+          103,
+          3
+        ]
+      ]
+    }
+  ]
+}

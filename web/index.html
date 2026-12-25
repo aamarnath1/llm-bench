@@ -475,6 +475,10 @@
                 <option value="standard">Standard · 14 tasks</option>
                 <option value="full">Full pack · 17 tasks</option>
               </optgroup>
+              <optgroup label="Reasoning">
+                <option value="reasoning">Reasoning + tools · 48 tasks</option>
+                <option value="reasoning-text">Reasoning only · 36 tasks</option>
+              </optgroup>
               <optgroup label="Published instruction-following benchmark">
                 <option value="ifeval-pilot">IFEval pilot · 20 prompts</option>
                 <option value="ifeval-full">IFEval full · 541 prompts</option>
@@ -507,6 +511,7 @@
             <div><h2 id="eval-results-title">Quality results</h2><p class="hint" id="eval-status" role="status">Pick your server and model, then run Quick check.</p></div>
             <a class="secondary" id="eval-report" hidden>Download report</a>
           </div>
+          <button id="eval-resume" class="secondary" hidden>Resume saved check</button>
           <progress id="eval-progress" aria-label="Evaluation tasks attempted" hidden></progress>
           <aside class="first-example" id="quality-example" hidden>
             <h3>How does a check work?</h3>
@@ -546,6 +551,12 @@
         </div>
         <dl id="hardware-facts" class="hardware-facts"></dl>
       </section>
+      <details class="method">
+        <summary>Inspect a local GGUF model</summary>
+        <label for="gguf-file">Choose a GGUF file to read its metadata in this browser.</label>
+        <input type="file" id="gguf-file" accept=".gguf">
+        <p id="gguf-status" role="status"></p>
+      </details>
       <p class="hint" id="guide-connection" hidden>Browse freely. To download a model,
         <a href="#start">connect Ollama in Overview</a>, then return to Models.</p>
       <details class="method">

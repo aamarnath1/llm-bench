@@ -1,0 +1,39 @@
+{
+  "system": "Write one integer expression in x for all nonnegative integers. Use only x, digits, parentheses, +, -, *, // and %. Up to 120 characters. Return the expression alone.",
+  "prompt": "Minimum number of boxes of capacity 5 needed for x items.",
+  "checks": [
+    {
+      "type": "expression",
+      "cases": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          4,
+          1
+        ],
+        [
+          5,
+          1
+        ],
+        [
+          6,
+          2
+        ],
+        [
+          17,
+          4
+        ],
+        [
+          103,
+          21
+        ]
+      ]
+    }
+  ]
+}

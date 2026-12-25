@@ -35,6 +35,7 @@ try {
         --distpath $dist --workpath (Join-Path $scratch 'work') --specpath $scratch `
         --add-data "$(Join-Path $PSScriptRoot 'web'):web" `
         --add-data "$(Join-Path $PSScriptRoot 'tasks/synthetic'):tasks/synthetic" `
+        --add-data "$(Join-Path $PSScriptRoot 'tasks/reasoning'):tasks/reasoning" `
         --add-data "$(Join-Path $PSScriptRoot 'instruction_following_eval/data'):instruction_following_eval/data" `
         --add-data "$(Join-Path $PSScriptRoot 'instruction_following_eval/LICENSE'):instruction_following_eval" `
         --add-data "$(Join-Path $PSScriptRoot 'instruction_following_eval/PROVENANCE.md'):instruction_following_eval" `

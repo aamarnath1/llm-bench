@@ -523,3 +523,24 @@ h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus { outline: none; }
   .metric .value { font-size: 1.4rem; }
   .metric .value[data-unavailable] { font-size: .9rem; }
 }
+
+.question-review { margin-block: 18px; overflow-wrap: anywhere; }
+.question-review select { width: auto; max-width: 100%; margin-block: 10px 4px; }
+.question-review .eval-grid { margin-top: 12px; }
+.question-review .eval-grid > div { min-width: 0; }
+.question-prompt { white-space: pre-wrap; font: inherit; margin: 12px 0; }
+.eval-verdict[data-verdict="Improved"] { color: #15554d; background: #def5ef; }
+.eval-verdict[data-verdict="Regressed"] { color: var(--warn); background: #fff4e7; }
+#gguf-file { max-width: 100%; }
+#gguf-status { overflow-wrap: anywhere; }
+.quality-warning { color: var(--warn); }
+.group-grade {
+  display: grid;
+  grid-template-columns: 5em 1fr 3em;
+  align-items: center;
+  gap: 6px;
+  margin-block: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.group-grade meter { width: 100%; min-width: 0; }
+.group-grade span:last-child { text-align: right; }

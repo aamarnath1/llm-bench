@@ -30,7 +30,10 @@ from llm_bench import (
     BenchError, benchmark, installed_models, local_job, metadata, ollama_request, read_object,
     replay_result,
 )
-from task_eval import Ollama, load_runs, render as render_eval, run_model, save, slug, summarize_run
+from task_eval import (
+    Ollama, attempt_index, compare_runs, load_runs, render as render_eval, run_model, save,
+    slug, summarize_run,
+)
 from task_pack import PackError, load_pack
 
 
@@ -38,6 +41,8 @@ LOG = logging.getLogger(__name__)
 ASSETS = Path(__file__).with_name("web")
 TASK_PACK = Path(__file__).with_name("tasks") / "synthetic"
 EVAL_PROFILES = {
+    "reasoning": (None, None),
+    "reasoning-text": ({"math", "code", "situation"}, None),
     "quick": (None, {"failing-disk", "kernel-cleanup", "receipt-done", "device-lookup", "log-instruction"}),
     "standard": ({"alert", "tools", "hub", "injection"}, None),
     "full": (None, None),
@@ -259,18 +264,24 @@ class BenchServer(ThreadingHTTPServer):
         return {"status": "idle"}
 
     def start_eval(self, names: list[str], profile: str, reps: int, think: str,
-                   provider: str = "ollama") -> bool:
+                   provider: str = "ollama", resume: str | None = None) -> bool:
         with self.lock:
             if self.busy():
                 return False
+            plan = {"models": names, "profile": profile, "reps": reps, "think": think,
+                    "provider": provider}
+            if resume and (provider != "ollama" or self.eval_state.get("resume") != resume
+                           or self.eval_state.get("plan") != plan):
+                return False
             self.stop.clear()
             self.eval_state = {"status": "running", "done": 0, "total": None,
-                               "profile": profile, "reps": reps, "think": think}
-            Thread(target=self.eval_work, args=(names, profile, reps, think, provider), daemon=True).start()
+                               "profile": profile, "reps": reps, "think": think, "plan": plan}
+            Thread(target=self.eval_work, args=(names, profile, reps, think, provider, resume),
+                   daemon=True).start()
         return True
 
     def eval_work(self, names: list[str], profile: str, reps: int, think: str,
-                  provider: str = "ollama") -> None:
+                  provider: str = "ollama", resume: str | None = None) -> None:
         identifier = uuid4().hex
         folder = self.eval_output / identifier
         paths = []
@@ -285,7 +296,10 @@ class BenchServer(ThreadingHTTPServer):
             if profile in IFEVAL_PROFILES:
                 pack = load_ifeval(IFEVAL_PROFILES[profile], self.eval_output / ".ifeval-tokenizer")
             else:
-                pack = load_pack(TASK_PACK, *EVAL_PROFILES[profile])
+                root = TASK_PACK
+                if profile.startswith("reasoning"):
+                    root = root.with_name("reasoning")
+                pack = load_pack(root, *EVAL_PROFILES[profile])
             with self.lock:
                 self.eval_state["total"] = len(names) * len(pack["tasks"]) * reps
             args = SimpleNamespace(reps=reps, think=think, keep_loaded=False)
@@ -295,7 +309,8 @@ class BenchServer(ThreadingHTTPServer):
             with local_job(0, "LLM Bench hardware"), local_job(port, provider):
                 if provider == "ollama":
                     runtime = "Ollama"
-                    installed = {model["name"] for model in installed_models(port)}
+                    inventory = {m["name"]: m["digest"] for m in installed_models(port)}
+                    installed = set(inventory)
                 elif provider == "lm-studio":
                     runtime = "LM Studio"
                     installed = set(lm_studio_models())
@@ -309,7 +324,22 @@ class BenchServer(ThreadingHTTPServer):
                     if provider != "ollama":
                         args.think = "off requested" if runtime != "Compatible" else "default"
                         self.eval_state["think"] = args.think
+                if provider == "ollama":
+                    identity = {"models": [inventory[name] for name in names],
+                                "pack": pack["sha256"], "selection": pack.get("selection_sha256")}
+                    if resume:
+                        source = self.eval_output / resume / "dashboard.json"
+                        prior = read_object(source.read_bytes())
+                        if (prior.get("identity") != identity
+                                or prior.get("plan") != self.eval_state["plan"]):
+                            raise BenchError("Saved models or tasks changed. Start a new check.")
+                    with self.lock:
+                        self.eval_state["identity"] = identity
                 folder.mkdir(parents=True)
+                if provider == "ollama":
+                    save(folder / "dashboard.json", {**self.eval_state, "status": "stopped",
+                                                     "resume": identifier})
+                checkpoint = self.eval_output / resume if resume else None
                 for name in names:
                     if self.stop.is_set():
                         break
@@ -317,7 +347,8 @@ class BenchServer(ThreadingHTTPServer):
                         self.eval_state["current_model"] = name
                     paths.append(run_model(client, pack, name, folder, args,
                                            on_task=progress, stop=self.stop,
-                                           runtime=runtime, port=port))
+                                           runtime=runtime, port=port,
+                                           resume_from=checkpoint))
             completed = self.eval_state["done"] == self.eval_state["total"]
             outcome["status"] = "complete" if completed else "stopped"
         except (BenchError, OSError, PackError, ValueError) as exc:
@@ -336,14 +367,35 @@ class BenchServer(ThreadingHTTPServer):
                     (folder / "report.md").write_text(render_eval(runs), encoding="utf-8")
                     outcome["report"] = f"/eval-reports/{identifier}/report.md"
                     outcome["pack"] = runs[0]["pack"]
+                    if len(runs) == 2:
+                        outcome["comparison"] = compare_runs(*runs)
+                    elif profile in IFEVAL_PROFILES:
+                        outcome["grades"] = [
+                            {"group": group, "id": key, "rep": rep, **item}
+                            for (group, key, rep), item in attempt_index(runs[0]).items()
+                        ]
+                    if profile.startswith("reasoning"):
+                        outcome["questions"] = {
+                            t["id"]: t["system"] + "\n\n" + t["prompt"] for t in pack["tasks"]
+                        }
+                        outcome["answers"] = {
+                            t["id"]: c["expected"] for t in pack["tasks"]
+                            for c in t["checks"] if c["type"] == "exact"
+                        }
                     outcome["results"] = [
                         {"model": run["model"]["name"], "digest": run["model"].get("digest"),
+                         "quantization": run["model"].get("quantization"),
                          "summary": summarize_run(run),
                          "attempted": len(run["results"]),
                          "tasks": sorted(run["results"], key=lambda row: row["score"] == 1)[:20]
                          if run["pack"].get("benchmark") == "ifeval" else run["results"]}
                         for run in runs
                     ]
+                if provider == "ollama" and outcome["status"] == "stopped":
+                    outcome["resume"] = identifier
+                if resume and outcome["status"] == "failed" and not paths:
+                    outcome["resume"] = resume
+                if folder.exists():
                     save(folder / "dashboard.json", {**self.eval_state, **outcome})
             except Exception:
                 LOG.exception("Could not save task evaluation results")
@@ -685,6 +737,10 @@ class BenchHandler(BaseHTTPRequestHandler):
         if provider not in ("ollama", "lm-studio", "compatible", *COMPATIBLE_PORTS):
             self.respond_json(400, {"error": "Choose a supported local runtime."})
             return
+        resume = payload.get("resume")
+        if resume is not None and (not isinstance(resume, str) or not RUN_ID.fullmatch(resume)):
+            self.respond_json(400, {"error": "Invalid checkpoint."})
+            return
         models = payload.get("models")
         profile = payload.get("profile", "quick")
         reps = payload.get("reps", 1)
@@ -700,7 +756,7 @@ class BenchHandler(BaseHTTPRequestHandler):
                  and (provider != "ollama" or think in ("off", "on", "default")))
         if not valid:
             self.respond_json(400, {"error": "Choose distinct models and supported evaluation settings."})
-        elif self.server.start_eval(models, profile, reps, think, provider):
+        elif self.server.start_eval(models, profile, reps, think, provider, resume):
             self.respond_json(202, {"running": True})
         else:
             self.respond_json(409, {"error": "Wait for the current download or test."})

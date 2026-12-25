@@ -1,0 +1,9 @@
+{
+  "prompt": "On a circular route of 29 stops numbered 0 to 28, move 7 stops clockwise 12 times from stop 4. Clockwise increases numbers. Final stop?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "1"
+    }
+  ]
+}

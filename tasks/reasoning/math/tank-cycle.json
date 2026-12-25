@@ -1,0 +1,9 @@
+{
+  "prompt": "A tank starts empty. Each minute 9 liters enter then 4 leave. How many complete minutes until at least 47 liters remain after draining?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "10"
+    }
+  ]
+}

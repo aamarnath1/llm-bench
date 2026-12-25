@@ -1,0 +1,9 @@
+{
+  "prompt": "The meeting moves from room 4 to 7. Jo reads that update. It then moves to 9 but Jo receives no further information. Which room does Jo expect?\nA. 4\nB. 9\nC. 7",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "C"
+    }
+  ]
+}

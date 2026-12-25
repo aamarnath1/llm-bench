@@ -1,0 +1,9 @@
+{
+  "prompt": "The recorded average of 8 readings was 31. One reading of 42 should have been 18. Correct average?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "28"
+    }
+  ]
+}

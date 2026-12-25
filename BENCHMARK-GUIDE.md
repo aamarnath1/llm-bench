@@ -345,6 +345,12 @@ Standard covers all 14 short tasks. Full adds summarization and two long-input r
 Results show the model's answer and scoring checks, and the Markdown report is downloadable.
 For source runs with the default output directory, per-model JSON is written to `results/tasks`.
 
+Choose **Reasoning + tools** for 48 questions or **Reasoning only** for the 36
+text questions. Set three repeats to measure score changes. When comparing models,
+open a row to review both replies. Filter for regressions, missed checks or warnings.
+Use **Export scores JSON** to omit replies. The latest interrupted Ollama check can
+resume with its original settings if the model digests and pack still match.
+
 ### What the benchmarks tell you
 
 Choose **IFEval full** to grade all 541 prompts from Google Research. The
@@ -401,7 +407,7 @@ runs every task, unloads it, and writes `results/tasks/<run-id>/<model>.json` pl
 `report` rebuilds the Markdown from saved JSON; give it several run folders or JSON files to
 merge runs made at different times.
 
-The [reasoning pilot](docs/reasoning.md) adds eight original tasks. Select it with
+The [reasoning suite](docs/reasoning.md) adds 48 original tasks. Select it with
 `--pack tasks/reasoning`. Use `--groups math,code,situation` on models without tool support.
 
 To see changes that cancel out in an average, compare two saved model files offline.
@@ -522,6 +528,7 @@ Reasoning in `<think>` tags and code fences are ignored.
 | `exact` | Text equals `expected`, ignoring case and spacing |
 | `contains` | Every `all` item appears (partial credit per item), and at least one `any` item |
 | `not_contains` | None of `values` appear |
+| `expression` | Test a bounded integer expression against all `[x, result]` cases. |
 | `regex` | `pattern` matches |
 | `max_lines`, `max_chars` | Between 1 and `max` non-empty lines or characters |
 | `tool_calls` | The `sequence` of calls happened in order, with any listed `args`. `match: exact` forbids extra calls. Use `match: unordered` for independent calls with exact names, arguments and counts. Only the default subsequence gets partial credit. Calling a `forbid` tool scores 0 |

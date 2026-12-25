@@ -1,0 +1,9 @@
+{
+  "prompt": "def add(x, bag=[]):\n    bag.append(x)\n    return sum(bag)\nadd(4)\nadd(9, [])\nprint(add(2))",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "6"
+    }
+  ]
+}
