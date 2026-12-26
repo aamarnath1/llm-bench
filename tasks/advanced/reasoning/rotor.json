@@ -1,0 +1,9 @@
+{
+  "prompt": "Start with a=2, b=5. For ticks i=1 through 35 simultaneously replace a by (2a+b+i) modulo 17 and b by (a+3b) modulo 19, using old values. After each tick, if the new a is even swap the two new values. Return 100a+b after tick 35.",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "1312"
+    }
+  ]
+}

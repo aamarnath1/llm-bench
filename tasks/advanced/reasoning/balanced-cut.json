@@ -1,0 +1,9 @@
+{
+  "prompt": "Partition the numbers 3,5,8,11,13,17,19,23,29,31 into two unlabeled groups of five each. How many partitions have absolute difference of group sums at most 5 with 3 and 31 separated?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "7"
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "prompt": "Get membership U09 and its plan. If plan expiry day is before day 51, use the successor plan instead. Return integer unused visits, minimum zero, using member visits already used.",
+  "mock": {
+    "lookup": [
+      {
+        "when": {
+          "key": "U09"
+        },
+        "result": {
+          "plan": "P71",
+          "used": 13
+        }
+      },
+      {
+        "when": {
+          "key": "P71"
+        },
+        "result": {
+          "expiry": 50,
+          "total": 40,
+          "next": "P72"
+        }
+      },
+      {
+        "when": {
+          "key": "P72"
+        },
+        "result": {
+          "expiry": 75,
+          "total": 20
+        }
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "tool_calls",
+      "match": "dependent",
+      "sequence": [
+        {
+          "name": "lookup",
+          "args": {
+            "key": "U09"
+          }
+        },
+        {
+          "name": "lookup",
+          "args": {
+            "key": "P71"
+          }
+        },
+        {
+          "name": "lookup",
+          "args": {
+            "key": "P72"
+          }
+        }
+      ],
+      "forbid": [
+        "update"
+      ],
+      "gate": true
+    },
+    {
+      "type": "exact",
+      "expected": "7",
+      "gate": true
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "prompt": "A battery holds 2 units and starts and ends empty. Daily prices [8, 3, 6, 2, 9, 5, 11, 4, 10]. Each day buy one unit, sell one unit or wait. Charge a fee of 1 per unit sold. No other losses. Maximum profit?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "18"
+    }
+  ]
+}

@@ -49,6 +49,7 @@ EVAL_PROFILES = {
     "programs": ({"programs"}, None),
     "reasoning": (None, None),
     "reasoning96": (None, None),
+    "reasoning-advanced": (None, None),
     "reasoning-text": ({"math", "code", "situation"}, None),
     "quick": (None, {"failing-disk", "kernel-cleanup", "receipt-done", "device-lookup", "log-instruction"}),
     "standard": ({"alert", "tools", "hub", "injection"}, None),
@@ -320,7 +321,8 @@ class BenchServer(ThreadingHTTPServer):
             else:
                 root = TASK_PACK
                 if profile.startswith("reasoning"):
-                    root = root.with_name("reasoning96" if profile == "reasoning96" else "reasoning")
+                    pack_name = {"reasoning96": "reasoning96", "reasoning-advanced": "advanced"}
+                    root = root.with_name(pack_name.get(profile, "reasoning"))
                 elif profile in ("agents", "programs"):
                     root = root.with_name("applied")
                 pack = load_pack(root, *EVAL_PROFILES[profile])
@@ -810,7 +812,8 @@ class BenchHandler(BaseHTTPRequestHandler):
                  and (profile not in IFEVAL_PROFILES or reps == 1)
                  and (provider != "ollama" or think in ("off", "on", "default")
                       or think == "off-matched" and profile.startswith("reasoning")
-                      or profile == "reasoning96" and isinstance(think, str) and think in BUDGETS))
+                      or profile in ("reasoning96", "reasoning-advanced")
+                      and isinstance(think, str) and think in BUDGETS))
         if not valid:
             self.respond_json(400, {"error": "Choose distinct models and supported evaluation settings."})
         elif self.server.start_eval(models, profile, reps, think, provider, resume):

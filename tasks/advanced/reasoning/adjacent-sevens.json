@@ -1,0 +1,9 @@
+{
+  "prompt": "How many five-digit positive multiples of 7 have digit sum 17, no equal adjacent digits and exactly one zero?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "197"
+    }
+  ]
+}

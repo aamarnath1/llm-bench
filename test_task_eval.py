@@ -500,6 +500,21 @@ class RunTests(unittest.TestCase):
             self.assertNotIn("resume", state)
             self.assertEqual(state["results"][0]["tasks"][0]["text"], "1")
 
+    def test_advanced_trial_settings(self) -> None:
+        root = SYNTHETIC.parent / "advanced"
+        with (patch.object(Path, "home", return_value=Path(self.directory.name)),
+              patch("task_eval.gpu_memory_mb", return_value=None), redirect_stdout(StringIO())):
+            args = ["run", "--pack", str(root), "--model", "qwen-test:1b", "--url", self.url,
+                    "--tasks", "rotor,cut-stock", "--think", "on-8k", "--reps", "2",
+                    "--out", str(self.out)]
+            self.assertEqual(main(args), 0)
+            run = json.loads(next(self.out.glob("*/qwen-test_1b.json")).read_bytes())
+            self.assertEqual(run["pack"]["options"], {"num_ctx": 20480, "num_predict": 8192})
+            self.assertEqual(run["settings"]["seeds"], [42, 43])
+            self.assertIs(run["settings"]["think_sent"], True)
+            pack = load_pack(root, tasks_filter={"rotor", "cut-stock"})
+            self.assertEqual(verify_run(pack, run)["replayed"], 4)
+
     def test_extended_budget_and_replay(self) -> None:
         root = SYNTHETIC.parent / "reasoning96"
         ids = {"handoffs", "dock", "shelving", "shipping"}

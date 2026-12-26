@@ -88,6 +88,8 @@ let runtimeStatusKnown = false;
 const evalProfiles = {
   agents: "Follow dependent lookups, handle missing data and know when to skip tools.",
   programs: "Write small integer functions. A restricted interpreter checks 16 cases per task.",
+  "reasoning-advanced": "Reasoning, planning, agent decisions and restricted programs. " +
+    "Requires tool support. For the 8K trial select On · 8,192 tokens and 2 repeats.",
   reasoning96: "The original 48 plus 48 multi-step questions. Requires tool support.",
   reasoning: "Math, code, situations and mock calls. Requires tool support.",
   "reasoning-text": "Math, code and situation reasoning. No tool support needed.",
@@ -1949,7 +1951,7 @@ function explainEvalProfile() {
   const think = byId("eval-think");
   think.querySelector('[value="off-matched"]').hidden = !reasoning;
   if (!reasoning && think.value === "off-matched") think.value = "off";
-  const extended = evalProfile.value === "reasoning96";
+  const extended = ["reasoning96", "reasoning-advanced"].includes(evalProfile.value);
   for (const option of think.querySelectorAll('[value^="on-"]')) option.hidden = !extended;
   if (!extended && think.value.startsWith("on-")) think.value = "on";
   const note = extended

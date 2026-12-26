@@ -1,0 +1,9 @@
+{
+  "prompt": "Tile a 21-unit line with lengths 1, 2, 4. Use exactly two length-4 tiles, never touching each other. Adjacent length-2 tiles are forbidden. How many distinct sequences?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "9071"
+    }
+  ]
+}

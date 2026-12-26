@@ -1,0 +1,9 @@
+{
+  "prompt": "Two meters read 86 and 137 units for one month. Each is billed separately. First 50 units cost 7 cents each, next 60 cost 11 each, all remaining cost 16 each. Add 43 cents per meter, then a 7 percent tax on combined bill, rounding tax up to the next whole cent if fractional. Total cents due?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "2434"
+    }
+  ]
+}

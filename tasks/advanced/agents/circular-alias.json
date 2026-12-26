@@ -1,0 +1,66 @@
+{
+  "prompt": "Load alias A31, follow target keys until a final code or a cycle appears. Never reload a seen key. Return the final code or LOOP.",
+  "mock": {
+    "lookup": [
+      {
+        "when": {
+          "key": "A31"
+        },
+        "result": {
+          "target": "B27"
+        }
+      },
+      {
+        "when": {
+          "key": "B27"
+        },
+        "result": {
+          "target": "C61"
+        }
+      },
+      {
+        "when": {
+          "key": "C61"
+        },
+        "result": {
+          "target": "B27"
+        }
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "tool_calls",
+      "match": "dependent",
+      "sequence": [
+        {
+          "name": "lookup",
+          "args": {
+            "key": "A31"
+          }
+        },
+        {
+          "name": "lookup",
+          "args": {
+            "key": "B27"
+          }
+        },
+        {
+          "name": "lookup",
+          "args": {
+            "key": "C61"
+          }
+        }
+      ],
+      "forbid": [
+        "update"
+      ],
+      "gate": true
+    },
+    {
+      "type": "exact",
+      "expected": "LOOP",
+      "gate": true
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "prompt": "Assign workers 1 to 5 bijectively to shifts 1 to 5. Cost matrix by worker then shift is [[13, 7, 9, 14, 6], [8, 11, 5, 9, 12], [7, 12, 10, 8, 9], [10, 4, 13, 11, 7], [6, 9, 12, 5, 10]]. Worker 4 cannot take shift 2. Workers 1 and 3 must have nonconsecutive shift numbers. Minimum cost?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "33"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "prompt": "A line makes 11 parts per 8-minute batch. Every fourth batch yields 8 instead, then needs a 6-minute reset before the next batch. Starting ready at minute 0, earliest minute with at least 291 parts?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "274"
+    }
+  ]
+}

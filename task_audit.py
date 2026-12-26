@@ -11,6 +11,7 @@ from bench_runtime import BenchError
 from task_scorers import score_checks, task_score
 
 
+SHUFFLED_PACKS = ("reasoning-96-v1", "advanced-48-v1")
 BUDGETS = {"on-4k": 4096, "on-8k": 8192, "on-16k": 16384}
 
 
@@ -84,7 +85,7 @@ def verify_run(pack: dict, run: dict) -> dict:
     reps = run["settings"]["reps"]
     if type(reps) is not int or reps < 1:
         raise BenchError("Invalid repeat count")
-    expanded = pack["name"] == "reasoning-96-v1"
+    expanded = pack["name"] in SHUFFLED_PACKS
     if expanded:
         settings = run["settings"]
         policy = settings["think_policy"]

@@ -32,6 +32,27 @@ independent samples. Use paired pass changes and variation in observed times des
 First-pass Wilson intervals assume independent binary questions. Repeats do not enlarge
 that sample. No claim of statistical superiority follows from this check.
 
+## Advanced 48
+
+Select Advanced, two repeats and On with 8,192 tokens for the matched trial.
+Use a model with tool and thinking support. Each of the four groups has 12 items.
+
+- Reasoning and planning require the requested integer. An explanation can fail
+  exact matching even if it mentions the correct value.
+- Agent decisions require both the exact ordered calls on separate turns and the
+  final value. All tools are simulated. Some tasks require no call.
+- Programs must implement solve(xs) in the stated restricted Python subset and
+  pass all 32 fixed cases. A bounded child interpreter grades the reply. Rejected
+  syntax is a failed submission, distinct from a program returning wrong values.
+  These results do not measure arbitrary Python or general software engineering.
+
+A stable split means at least one model passed both attempts and another failed
+both, with complete grading and consistent outcomes for all compared models.
+Check for missing replies, output limits, invalid programs and tool stops before
+attributing a split to reasoning ability. The seeds, context and timing conventions
+match extended reasoning. For offline verification use tasks/advanced in the audit
+command below.
+
 ## Timing and verification
 
 Elapsed time sums client chat calls including streaming and transport. It excludes the

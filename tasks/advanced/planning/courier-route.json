@@ -1,0 +1,9 @@
+{
+  "prompt": "Directed travel minutes from row to column for stops 0 through 5 are [[0, 12, 6, 14, 8, 15], [9, 0, 10, 5, 16, 4], [5, 11, 0, 8, 9, 6], [7, 4, 6, 0, 10, 11], [8, 7, 5, 6, 0, 9], [6, 9, 12, 5, 10, 0]]. Start at 0, visit stops 1 to 5 once each, return to 0. Visit 4 before 2 and 1 before 5. Minimum minutes?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "35"
+    }
+  ]
+}

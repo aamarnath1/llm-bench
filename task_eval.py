@@ -30,7 +30,7 @@ from bench_presets import thinking_request
 from bench_ifeval import load_ifeval, summarize_ifeval
 from bench_runtime import BenchError, replace_checkpoint
 from llm_bench import local_job, ollama_request
-from task_audit import BUDGETS, verify_run, wilson95
+from task_audit import BUDGETS, SHUFFLED_PACKS, verify_run, wilson95
 from task_pack import PackError, load_pack
 from task_scorers import judge_prompt, model_family, parse_judge, score_checks, task_score
 
@@ -311,9 +311,9 @@ def run_model(client: Ollama, pack: dict, name: str, folder: Path, args, *,
     pack_metadata = {key: pack[key] for key in
                      ("name", "sha256", "benchmark", "revision", "scoring", "selection_sha256", "options")
                      if key in pack}
-    expanded = pack["name"] == "reasoning-96-v1"
+    expanded = pack["name"] in SHUFFLED_PACKS
     if args.think in BUDGETS and (not native or not expanded):
-        raise BenchError("Select Ollama and reasoning96 for the budget experiment")
+        raise BenchError("Select Ollama and reasoning96 or advanced for budget trials")
     if expanded and (think is True or args.think == "off-matched"):
         budget = {"num_ctx": 20480, "num_predict": BUDGETS.get(args.think, 4096)}
         tasks = [{**t, "options": {**t["options"], **budget}} for t in tasks]
@@ -608,7 +608,7 @@ def render(runs: list[dict]) -> str:
         lines.append(f"Pack: {name} (sha256 {digest})" +
                      (f". Selection: {selection[:12]}." if selection else ""))
     for run in runs:
-        if (run["pack"]["name"] in ("reasoning-v3", "reasoning-96-v1")
+        if (run["pack"]["name"] in ("reasoning-v3", *SHUFFLED_PACKS)
                 and run["pack"].get("options")):
             options = run["pack"]["options"]
             lines.append(f"{cell(run['model']['name'])} requested "
@@ -791,7 +791,7 @@ def check_protocol(baseline: dict, candidate: dict) -> tuple[str, ...]:
     for key in keys:
         if pack.get(key) != candidate["pack"].get(key):
             raise BenchError(f"Cannot compare runs with missing or different {key}")
-    if (pack.get("name") == "reasoning-96-v1" and
+    if (pack.get("name") in SHUFFLED_PACKS and
             baseline["settings"].get("seeds") != candidate["settings"].get("seeds")):
         raise BenchError("Paired evaluation requires the same seeds")
     if baseline.get("judge") != candidate.get("judge"):
@@ -975,7 +975,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--out", type=Path, default=Path("results") / "tasks")
     run.add_argument("--reps", type=int, default=1, help="Repetitions per task")
     run.add_argument("--think", choices=("off", "on", "default", "off-matched", *BUDGETS), default="off",
-                     help="Use on-4k, on-8k or on-16k with tasks/reasoning96")
+                     help="Use on-4k, on-8k or on-16k with tasks/reasoning96 or tasks/advanced")
     run.add_argument("--judge", help="Optional judge model for 'judge' checks; other family")
     run.add_argument("--timeout", type=float, default=1800, help="Seconds per request")
     run.add_argument("--keep-loaded", action="store_true", help="Do not unload after each model")

@@ -1,0 +1,9 @@
+{
+  "prompt": "One room. Jobs (start, end, revenue) are [(0, 4, 8), (2, 5, 10), (4, 8, 13), (5, 7, 8), (7, 10, 10), (8, 11, 14), (10, 12, 9), (11, 13, 10)]. Require a full unit of cleanup between consecutive jobs. Each job is optional and can run once. Maximum total revenue?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "30"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "prompt": "Initial stock 18, no pending orders. Daily demands [7, 6, 9, 11, 2, 14, 8, 5, 12, 7, 9, 13]. Receive deliveries before demand. Unfilled demand is lost. After each day, if stock is below 10 and no order is outstanding, order 20 arriving at the start of day d+2 for an order on day d. Total units lost?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "5"
+    }
+  ]
+}
