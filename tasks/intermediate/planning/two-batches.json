@@ -1,0 +1,9 @@
+{
+  "prompt": "You have 71 items. Each crate holds 8. Each van carries at most 4 crates. What is the smallest number of van trips to move everything?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "3"
+    }
+  ]
+}

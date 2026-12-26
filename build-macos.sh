@@ -25,6 +25,7 @@ python3 -m PyInstaller --noconfirm --onedir --windowed --target-arch arm64 \
   --add-data "$project/tasks/reasoning:tasks/reasoning" \
   --add-data "$project/tasks/reasoning96:tasks/reasoning96" \
   --add-data "$project/tasks/advanced:tasks/advanced" \
+  --add-data "$project/tasks/intermediate:tasks/intermediate" \
   --add-data "$project/tasks/applied:tasks/applied" \
   --add-data "$project/instruction_following_eval/data:instruction_following_eval/data" \
   --add-data "$project/instruction_following_eval/LICENSE:instruction_following_eval" \

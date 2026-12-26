@@ -32,7 +32,9 @@ from bench_runtime import BenchError, replace_checkpoint
 from llm_bench import local_job, ollama_request
 from task_audit import BUDGETS, SHUFFLED_PACKS, verify_run, wilson95
 from task_pack import PackError, load_pack
-from task_scorers import judge_prompt, model_family, parse_judge, score_checks, task_score
+from task_scorers import (
+    answer_diagnostic, judge_prompt, model_family, parse_judge, score_checks, task_score,
+)
 
 SCHEMA = "task-eval-v1"
 MAX_TURNS = 8
@@ -313,7 +315,7 @@ def run_model(client: Ollama, pack: dict, name: str, folder: Path, args, *,
                      if key in pack}
     expanded = pack["name"] in SHUFFLED_PACKS
     if args.think in BUDGETS and (not native or not expanded):
-        raise BenchError("Select Ollama and reasoning96 or advanced for budget trials")
+        raise BenchError("Choose Ollama with Intermediate, Extended or Advanced")
     if expanded and (think is True or args.think == "off-matched"):
         budget = {"num_ctx": 20480, "num_predict": BUDGETS.get(args.think, 4096)}
         tasks = [{**t, "options": {**t["options"], **budget}} for t in tasks]
@@ -331,6 +333,9 @@ def run_model(client: Ollama, pack: dict, name: str, folder: Path, args, *,
            "runtime": runtime,
            "ollama_version": client.get("/api/version").get("version") if native else None,
            "started_at": datetime.now(timezone.utc).isoformat(), "results": []}
+    diagnose = expanded or pack["name"] in ("reasoning-v3", "applied-v1")
+    if diagnose:
+        run["settings"]["answer_checks"] = True
     attempts = []
     if expanded:
         seeds = list(range(42, 42 + args.reps))
@@ -402,6 +407,8 @@ def run_model(client: Ollama, pack: dict, name: str, folder: Path, args, *,
                 else:
                     row["checks"] = score_checks(task["checks"], output)
                     row["score"] = task_score(row["checks"])
+                    if diagnose:
+                        row["answer"] = answer_diagnostic(task, output)
             except BenchError as exc:
                 row.update(status="error", error=str(exc), score=0.0, checks=[])
             if native:
@@ -505,12 +512,22 @@ def reliability(run: dict) -> dict:
                 measured.append(item)
     complete = [scores for scores in groups.values()
                 if reps > 1 and set(scores) == set(range(1, reps + 1))]
+    answers = [r["answer"] for r in rows if r.get("answer") and r["status"] == "ok"]
+    programs = [c for row in rows if row["status"] == "ok" and not row.get("output_limit")
+                and row.get("text", "").strip() for c in row["checks"] if c.get("type") == "program"]
     tokens = sum(item["decode_tokens"] for item in measured)
     completed = [r for r in rows if r["status"] == "ok" and r.get("text", "").strip()
                  and r.get("stop", "answered") == "answered" and not r.get("output_limit")]
     scored = [r for r in completed if r.get("score") is not None
               and all(c["score"] is not None for c in r["checks"])]
     return {
+        "program_n": len(programs),
+        "program_valid": sum("cases passed" in c["detail"] for c in programs),
+        "program_correct": sum(c["score"] == 1 for c in programs),
+        "answer_n": len(answers),
+        "value_known": sum(a["value_match"] is not None for a in answers),
+        "value_correct": sum(a["value_match"] is True for a in answers),
+        "bare_answers": sum(a["bare"] for a in answers),
         "completed": len(completed), "attempted": len(rows),
         "completed_graded": len(scored),
         "completed_passed": sum(r["score"] == 1 for r in scored),
@@ -664,6 +681,10 @@ def render(runs: list[dict]) -> str:
         lines.append(f"- {cell(run['model']['name'])} completed "
                      f"{r['completed']}/{r['attempted']} attempts. "
                      f"Full passes among completed grades {accuracy}.")
+        if r["answer_n"]:
+            lines.append(f"  - Single-value replies: {r['value_correct']} correct values, "
+                         f"{r['value_known']} recognized, {r['bare_answers']} in the requested "
+                         f"format, {r['answer_n']} complete. Strict grades unchanged.")
     lines += ["", "## Measurement coverage", "",
               "First-attempt 95% Wilson intervals assume independent binary items. "
               "These fixed tasks are not a random sample. Repeats do not increase the sample size.",
@@ -975,7 +996,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--out", type=Path, default=Path("results") / "tasks")
     run.add_argument("--reps", type=int, default=1, help="Repetitions per task")
     run.add_argument("--think", choices=("off", "on", "default", "off-matched", *BUDGETS), default="off",
-                     help="Use on-4k, on-8k or on-16k with tasks/reasoning96 or tasks/advanced")
+                     help="Use on-4k, on-8k or on-16k with intermediate, reasoning96 or advanced")
     run.add_argument("--judge", help="Optional judge model for 'judge' checks; other family")
     run.add_argument("--timeout", type=float, default=1800, help="Seconds per request")
     run.add_argument("--keep-loaded", action="store_true", help="Do not unload after each model")

@@ -1,0 +1,9 @@
+{
+  "prompt": "A shuttle runs every 18 minutes starting at 08:05. You arrive at 09:12, board the next shuttle, and ride for 23 minutes. How many minutes pass between your arrival and the end of the ride?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "28"
+    }
+  ]
+}

@@ -88,6 +88,8 @@ let runtimeStatusKnown = false;
 const evalProfiles = {
   agents: "Follow dependent lookups, handle missing data and know when to skip tools.",
   programs: "Write small integer functions. A restricted interpreter checks 16 cases per task.",
+  "reasoning-intermediate": "Try everyday math, planning, simple programs and choosing " +
+    "when to look up a record. Requires a model that can use tools.",
   "reasoning-advanced": "Reasoning, planning, agent decisions and restricted programs. " +
     "Requires tool support. For the 8K trial select On · 8,192 tokens and 2 repeats.",
   reasoning96: "The original 48 plus 48 multi-step questions. Requires tool support.",
@@ -171,6 +173,17 @@ function updateControls() {
   byId("compatible-full").disabled = busy || !compatibleModel.value;
   evalProvider.disabled = busy;
   byId("eval-refresh").disabled = busy;
+  byId("eval-more").disabled = busy;
+  const profile = byId("eval-profile");
+  const count = Number(profile.selectedOptions[0]?.textContent.match(/· (\d+)/)?.[1]);
+  const reps = Number(byId("eval-reps").value);
+  const total = count * reps * (evalCompare.value ? 2 : 1);
+  const thinking = !external && byId("eval-think").value.startsWith("on");
+  const warning = total >= 36 || thinking || profile.value === "full"
+    ? " Longer tests or thinking can take much more time and memory." : "";
+  byId("eval-size").textContent = count ? total + " task attempts · " +
+    (evalCompare.value ? "2 models" : "1 model") + " · " + reps +
+    (reps === 1 ? " pass" : " passes") + warning : "";
   byId("eval-resume").disabled = busy;
   const duplicate = Boolean(evalModel.value) && evalModel.value === evalCompare.value;
   byId("eval-duplicate").hidden = !duplicate;
@@ -1593,6 +1606,12 @@ function qualityEvidence(container, result, item, task) {
     container.append(evalElement("p", "Reply available in the local run file.", "hint"));
     return;
   }
+  if (task.answer) {
+    const value = task.answer.value_match == null ? "Value unclear" :
+      task.answer.value_match ? "Correct value" : "Incorrect value";
+    container.append(evalElement("p", value + (task.answer.bare
+      ? " · Expected format" : " · Extra text or unexpected format"), "hint"));
+  }
   if (task.error) container.append(evalElement("p", task.error, "hint"));
   if (task.call_turns?.length) {
     const trace = evalElement("ol", "", "eval-checks");
@@ -1706,6 +1725,14 @@ function qualityDiagnostics(card, result, settings) {
       " attempts returned a visible answer without known clipping or a tool stop. " +
       accuracy, "hint"));
   }
+  if (info.program_n) card.append(evalElement("p",
+    info.program_valid + "/" + info.program_n + " complete programs could be tested. " +
+    info.program_correct + " passed every case.", "hint"));
+  if (info.answer_n) card.append(evalElement("p",
+    "Of " + info.answer_n + " complete single-value replies, " + info.value_correct +
+    " gave the correct value and " + info.bare_answers + " followed the requested format. " +
+    (info.answer_n - info.value_known) + " values could not be identified. " +
+    "Full credit still requires every check.", "hint"));
   if (info.empty_replies) card.append(evalElement("p",
     "No visible reply on " + info.empty_replies + " attempts.", "quality-warning"));
   if (info.thinking_known) card.append(evalElement("p",
@@ -1799,8 +1826,11 @@ function showEvalResults(results, settings) {
       const passed = tasks.filter((task) => task.status === "ok" && task.score === 1).length;
       card.append(evalElement("p", `Got every check right on ${passed} of ${tasks.length} attempted tasks.`));
     }
+    const diagnostics = evalElement("details", "", "method");
+    diagnostics.append(evalElement("summary", "How reliable was this result?"));
     if (!settings.runtime || settings.runtime === "Ollama") {
-      card.append(evalElement("p", `${speed} generation speed · ${wait} to first output after load`));
+      const panel = settings.profile === "quick" ? diagnostics : card;
+      panel.append(evalElement("p", `${speed} generation speed · ${wait} to first output after load`));
     }
     const coverage = (result.attempted ?? tasks.length) + "/" + settings.pack.tasks * settings.reps;
     card.append(evalElement("p", coverage + " attempted · " + summary.errors + " errors", "hint"));
@@ -1821,7 +1851,17 @@ function showEvalResults(results, settings) {
         ? "All shown examples passed. Try a real task where you can verify the answer."
         : "Check how many attempts were scored before drawing conclusions.";
     card.append(evalElement("p", takeaway, "quality-next"));
-    qualityDiagnostics(card, result, settings);
+    const info = summary.reliability;
+    if (info?.clipped) {
+      const advice = info.thinking_seen && settings.think?.startsWith("on")
+        ? " Thinking shares the limit with the answer. Try a pass with thinking off."
+        : " Review the unfinished replies before comparing scores.";
+      card.append(evalElement("p", info.clipped +
+        (info.clipped === 1 ? " reply hit" : " replies hit") +
+        " the output limit." + advice, "quality-warning"));
+    }
+    qualityDiagnostics(diagnostics, result, settings);
+    card.append(diagnostics);
     cards.append(card);
   }
   const attempts = evalElement("div");
@@ -1951,9 +1991,10 @@ function explainEvalProfile() {
   const think = byId("eval-think");
   think.querySelector('[value="off-matched"]').hidden = !reasoning;
   if (!reasoning && think.value === "off-matched") think.value = "off";
-  const extended = ["reasoning96", "reasoning-advanced"].includes(evalProfile.value);
+  const extended = ["reasoning96", "reasoning-advanced", "reasoning-intermediate"]
+    .includes(evalProfile.value);
   for (const option of think.querySelectorAll('[value^="on-"]')) option.hidden = !extended;
-  if (!extended && think.value.startsWith("on-")) think.value = "on";
+  if (!extended && think.value.startsWith("on-")) think.value = "off";
   const note = extended
     ? " Each pass shuffles the questions. Ollama budgets cover thinking and the answer per " +
       "call. On and matched Off use 4,096 output tokens by default. Budget runs request " +
@@ -1965,6 +2006,21 @@ function explainEvalProfile() {
   if (evalProfile.value.startsWith("ifeval-")) byId("eval-reps").value = "1";
   updateControls();
 }
+byId("eval-more").addEventListener("click", (event) => {
+  const button = event.currentTarget;
+  const show = button.getAttribute("aria-expanded") !== "true";
+  for (const group of evalProfile.querySelectorAll("[data-extra]")) group.hidden = !show;
+  if (!show && evalProfile.selectedOptions[0]?.parentElement.hidden) {
+    evalProfile.value = "quick";
+    byId("eval-reps").value = "1";
+    byId("eval-think").value = "off";
+    evalCompare.value = "";
+  }
+  button.setAttribute("aria-expanded", String(show));
+  button.textContent = show ? "Show starter sets only" : "Show all test sets";
+  explainEvalProfile();
+});
+for (const id of ["eval-reps", "eval-think"]) byId(id).addEventListener("change", updateControls);
 evalProfile.addEventListener("change", explainEvalProfile);
 explainEvalProfile();
 async function startQualityTest(checkpoint = null) {

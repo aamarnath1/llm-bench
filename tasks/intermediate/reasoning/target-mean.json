@@ -1,0 +1,9 @@
+{
+  "prompt": "Six numbers average 18. Remove the smallest number, 8, then add two numbers with equal values. The new average is 20. What is each added number?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "20"
+    }
+  ]
+}

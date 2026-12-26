@@ -538,6 +538,12 @@ class RunTests(unittest.TestCase):
                     self.assertEqual(chat["options"]["num_predict"], size * 1024)
                 order = [r["id"] for r in run["results"]]
                 self.assertNotEqual(order[:4], order[4:])
+                altered = run["results"][0]
+                original = altered["answer"]
+                altered["answer"] = {"bare": True, "value_match": True} if not original else None
+                with self.assertRaises(BenchError):
+                    verify_run(pack, run)
+                altered["answer"] = original
                 run["results"].reverse()
                 with self.assertRaises(BenchError):
                     verify_run(pack, run)

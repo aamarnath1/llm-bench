@@ -8,10 +8,10 @@ from statistics import median
 from typing import Any
 
 from bench_runtime import BenchError
-from task_scorers import score_checks, task_score
+from task_scorers import answer_diagnostic, score_checks, task_score
 
 
-SHUFFLED_PACKS = ("reasoning-96-v1", "advanced-48-v1")
+SHUFFLED_PACKS = ("reasoning-96-v1", "advanced-48-v1", "intermediate-24-v1")
 BUDGETS = {"on-4k": 4096, "on-8k": 8192, "on-16k": 16384}
 
 
@@ -134,6 +134,9 @@ def verify_run(pack: dict, run: dict) -> dict:
             raise BenchError("Replay requires deterministic checks without an LLM judge")
         if checks != row["checks"] or task_score(checks) != row["score"]:
             raise BenchError(f"Grade mismatch for {key} repeat {rep}")
+        if "answer" in row or run["settings"].get("answer_checks"):
+            if answer_diagnostic(tasks[key], row) != row.get("answer"):
+                raise BenchError(f"Answer diagnostic mismatch for {key}")
         replayed += 1
         passed += row["score"] == 1
         if "turn_evidence" in row:

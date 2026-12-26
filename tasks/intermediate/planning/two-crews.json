@@ -1,0 +1,9 @@
+{
+  "prompt": "Two crews start at minute 0. Jobs take 9, 6, 5, 8 and 3 minutes in that queue order. Each free crew starts the next job immediately. At what minute do all jobs finish?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "17"
+    }
+  ]
+}

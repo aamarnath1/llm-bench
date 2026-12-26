@@ -77,6 +77,39 @@ def norm(value) -> str:
     return " ".join(str(value).split()).casefold()
 
 
+def answer_diagnostic(task: dict, output: dict) -> dict | None:
+    """Check single-value answers separately from strict grades and tool calls."""
+    exact = [c for c in task["checks"] if c["type"] == "exact" and "field" not in c]
+    if len(exact) != 1:
+        return None
+    expected = str(exact[0]["expected"])
+    shape = r"-?[0-9]+" if re.fullmatch(r"-?[0-9]+", expected) else r"[A-Za-z][A-Za-z0-9_-]*"
+    if not re.fullmatch(shape, expected):
+        return None
+    text = clean(output.get("text", ""))
+    if not text or output.get("output_limit") or output.get("stop", "answered") != "answered":
+        return None
+    bare = bool(re.fullmatch(shape, text))
+    candidate = text
+    if not bare:
+        # Never mine arbitrary numbers from a calculation or a list of alternatives.
+        lines = text.splitlines()
+        labels = [line for line in lines if re.match(
+            r"(?i)^\s*(?:\*\*)?(?:final answer|answer)\s*:", line)]
+        if len(lines) > 1 and (len(labels) != 1 or labels[0] != lines[-1]):
+            candidate = ""
+        else:
+            candidate = lines[-1].strip()
+            if candidate.startswith("**") and candidate.endswith("**"):
+                candidate = candidate[2:-2]
+            candidate = re.sub(r"(?i)^(?:final answer|answer)\s*:\s*", "", candidate)
+            if candidate.startswith("**") and candidate.endswith("**"):
+                candidate = candidate[2:-2]
+            candidate = candidate.removesuffix(".")
+    recognized = bool(re.fullmatch(shape, candidate))
+    return {"bare": bare, "value_match": norm(candidate) == norm(expected) if recognized else None}
+
+
 def as_list(value) -> list:
     return value if isinstance(value, list) else [value]
 

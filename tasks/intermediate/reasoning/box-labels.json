@@ -1,0 +1,9 @@
+{
+  "prompt": "A red cube counts 2 points, a blue one 5. There are 14 cubes totaling 49 points. How many are blue?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "7"
+    }
+  ]
+}

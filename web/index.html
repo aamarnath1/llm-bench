@@ -473,24 +473,27 @@
               <optgroup label="Built-in practice tasks">
                 <option value="quick">Quick check · 5 tasks</option>
                 <option value="standard">Standard · 14 tasks</option>
-                <option value="full">Full pack · 17 tasks</option>
+                <option value="reasoning-intermediate">Intermediate · 24 tasks</option>
               </optgroup>
-              <optgroup label="Reasoning">
+              <optgroup data-extra hidden label="Longer tests">
+                <option value="full">Full practice pack · 17 tasks</option>
                 <option value="reasoning-advanced">Advanced · 48 tasks</option>
                 <option value="reasoning96">Extended reasoning · 96 tasks</option>
                 <option value="reasoning">Reasoning + tools · 48 tasks</option>
                 <option value="reasoning-text">Reasoning only · 36 tasks</option>
               </optgroup>
-              <optgroup label="Applied tasks">
+              <optgroup data-extra hidden label="Applied tasks">
                 <option value="agents">Agent decisions · 6 tasks</option>
                 <option value="programs">Restricted programs · 6 tasks</option>
               </optgroup>
-              <optgroup label="Published instruction-following benchmark">
+              <optgroup data-extra hidden label="Published instruction-following benchmark">
                 <option value="ifeval-pilot">IFEval pilot · 20 prompts</option>
                 <option value="ifeval-full">IFEval full · 541 prompts</option>
               </optgroup>
             </select>
             <p class="hint" id="eval-profile-help"></p>
+            <button type="button" class="secondary" aria-expanded="false"
+              aria-controls="eval-profile" id="eval-more">Show all test sets</button>
             <details class="method">
               <summary>Compare models or change settings</summary>
               <label for="eval-compare">Second model</label>
@@ -512,6 +515,7 @@
               Both models are the same. Under Compare models, choose a different model
               or select “No second model” to test just one.
             </p>
+            <p class="hint" id="eval-size" aria-live="polite"></p>
             <button class="primary" id="eval-run" disabled>Run quality test</button>
           </form>
           <button type="button" class="secondary stop" id="eval-stop" hidden>Stop after current task</button>

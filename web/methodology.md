@@ -32,6 +32,32 @@ independent samples. Use paired pass changes and variation in observed times des
 First-pass Wilson intervals assume independent binary questions. Repeats do not enlarge
 that sample. No claim of statistical superiority follows from this check.
 
+## Intermediate 24
+
+Quick check runs five tasks once by default. Selecting a larger set replaces the five
+tasks. It does not queue other packs. Intermediate has six short reasoning questions,
+six planning tasks, six simulated agent decisions and six restricted programming tasks.
+Each of three decision pairs changes a threshold, record status or permission. No tool
+touches a real service. For text-only models, use the CLI selection
+--groups reasoning,planning,programs and compare only that subset.
+
+For offline replay use tasks/intermediate. Off uses a 4,096-token context and at most
+1,024 generated tokens per call. The optional long budgets follow Extended reasoning.
+The actual number of model calls can exceed the displayed task count for tool use.
+A runtime may ignore the thinking request. We count generated tokens as reported
+and show if the runtime streamed thinking. A character count is not a token count.
+
+## Answer value and format
+
+Strict scores remain unchanged. For completed single-value exact checks, the diagnostics
+look for one number or code by itself, simple Markdown emphasis, or one explicit
+Answer or Final answer label on the last line. Ambiguous replies stay unrecognized.
+The format check asks whether the model returned just one integer or code of the
+expected kind. A wrong number can be well formatted. A correct value can still fail
+an instruction or a tool check. This is a limited deterministic value check, not a
+general judgment of meaning. Rejected programs are distinguished from failed cases.
+Clipped, empty and stopped replies remain visible in overall completion statistics.
+
 ## Advanced 48
 
 Select Advanced, two repeats and On with 8,192 tokens for the matched trial.
