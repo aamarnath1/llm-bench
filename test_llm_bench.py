@@ -5,7 +5,7 @@ import gzip
 from hashlib import sha256
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from io import BytesIO
 import json
 import os
@@ -159,10 +159,13 @@ class ReportTests(unittest.TestCase):
         self.assertIn("dashboardFetch(link.dataset.reportPath)", source)
 
     def test_dashboard_transfers_only_changed_evidence(self) -> None:
-        with TemporaryDirectory() as directory, BenchServer(0, 11434, Path(directory)) as server:
+        with (TemporaryDirectory() as directory,
+              BenchServer(0, 11434, Path(directory)) as server,
+              ExitStack() as cleanup):
             worker = Thread(target=server.serve_forever, daemon=True)
             worker.start()
-            self.addCleanup(server.shutdown)
+            cleanup.callback(worker.join)
+            cleanup.callback(server.shutdown)
             task = {"text": "answer" * 1000, "turn_evidence": [{"wall_s": 1.5}]}
             server.eval_state = {"status": "complete", "report": "/first",
                                  "results": [{"tasks": [task]}]}
