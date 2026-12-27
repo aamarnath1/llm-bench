@@ -5,6 +5,7 @@ import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from threading import Thread
 from unittest.mock import patch
 
 from playwright.sync_api import Page, expect, sync_playwright
@@ -81,13 +82,16 @@ def check_recommendations(page: Page) -> None:
     page.route("**/api/eval", lambda r: r.fulfill(
         json=quality if r.request.headers.get("x-llm-bench-view") == "guide" else {"status": "idle"}
     ))
-    page.reload()
+    page.reload(wait_until="domcontentloaded")
     find = page.locator
     find('[data-link-view="models"]').click()
     find("#catalog-task").select_option("Code")
     pick = find("#catalog article:has(.pick:visible)")
     expect(pick).to_have_attribute("data-tag", tags[1])
     expect(pick).to_contain_text("1/6 full passes")
+    find("#catalog-priority").select_option("size")
+    expect(pick).to_have_attribute("data-tag", tags[0])
+    expect(pick).to_contain_text("Smallest download")
     find("#catalog-priority").select_option("speed")
     expect(pick).to_have_attribute("data-tag", tags[0])
     expect(pick).to_contain_text("Shortest typical wait")
@@ -102,7 +106,9 @@ def check_recommendations(page: Page) -> None:
     expect(find("#eval-size")).to_contain_text("6 task attempts")
     digests[tags[1]] = "f" * 64
     runs[0]["host_hardware"] = dict(hw, cpu="different")
-    page.reload()
+    find("#eval-refresh").click()
+    find('[data-link-view="history"]').click()
+    find("#refresh-history").click()
     find('[data-link-view="models"]').click()
     find("#catalog-task").select_option("Code")
     find("#catalog-priority").select_option("speed")
@@ -126,6 +132,8 @@ def main() -> None:
             try:
                 for line in proc.stderr:
                     if match := re.search(r"Open (file:.*)", line):
+                        # Keep HTTP logging from blocking a child with a small stderr pipe.
+                        Thread(target=proc.stderr.read, daemon=True).start()
                         page = browser.new_page()
                         page.on("pageerror", lambda error: errors.append(error))
                         page.goto(match[1], wait_until="commit")

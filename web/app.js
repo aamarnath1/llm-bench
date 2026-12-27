@@ -584,8 +584,9 @@ function showCodingReferences({pool, budget, variants}) {
   const summary = budget == null ? "We couldn’t check this memory budget."
     : `${within.length} of ${variants.length} estimates fit your ${format.format(budget / 1e9)} GB ${pool} budget.`;
   const best = within.sort((a, b) => b.passed - a.passed)[0];
-  byId("coding-fit").textContent = summary + (best
-    ? ` Of those, ${best.quant} passed the most tasks in this sample.` : "");
+  byId("coding-fit").textContent = summary + (within.length === 1
+    ? ` ${best.quant} passed ${best.passed} of 113 tasks. Allow extra space for other apps.`
+    : best ? ` Of those, ${best.quant} passed the most tasks in this sample.` : "");
   byId("coding-variants").replaceChildren(...variants.map(item => {
     const fit = item.fits == null ? "Unknown" : item.fits ? "Within budget" : "Over budget";
     return evalElement("li", `${item.quant} · ${item.gb} GB · ${fit} · ${item.passed}/113 passed` +
@@ -767,7 +768,7 @@ async function refreshGuide() {
     const currentTask = taskFilter.value;
     const tasks = [...new Set(models.map((entry) => entry.task))].sort();
     taskFilter.replaceChildren(new Option("All uses", ""), ...tasks.map((name) =>
-      new Option(modelTasks[name] || name, name)));
+      new Option(name, name)));
     taskFilter.value = tasks.includes(currentTask) ? currentTask : "";
     const familyFilter = byId("catalog-family");
     const currentFamily = familyFilter.value;
