@@ -134,12 +134,41 @@ for license and runtime requirements, and verify placement with a real run.
 
 Each card links to the exact Ollama package and the original publisher's model card. The
 publisher card describes the model family, and the package page identifies the downloadable
-variant. The guide sorts this curated catalog by estimated fit and download size. It keeps a small
+variant. The guide checks estimated fit before applying your priority. It keeps a small
 starter and includes larger options for text, images, code, and reasoning. Some models need
 a newer Ollama release, shown on the card when required. We include local packages with a
 registry manifest and a publisher card across tasks and sizes. Each suggested use is an
 example. Download counts and third-party rankings play no part in sorting. Catalog browsing and inventory work
 offline, and source links open only when selected.
+
+### Check a recommendation
+
+Choose a task in **Models**. Only a model inside the estimated memory budget can receive
+**Try first**. An unknown fit or a changed package can still be inspected. Under **Model
+sources**, compare the catalog prefix with the installed fingerprint. Saved results must
+match the full installed fingerprint. The guide uses these rules after filtering.
+
+- **Try what I have** puts installed models first. If your latest Ollama report covers two
+  eligible models, compare full passes on the same questions and repetitions. Code uses
+  program or code tasks. Reasoning uses reasoning or math tasks. The text and setup filters
+  use overall results from practice packs. All uses takes the full report. Image choices
+  get no quality bonus. One error, cutoff or incomplete set excludes the comparison.
+  The weighted score on the quality page can differ from the count of full passes.
+- **Shortest measured wait** uses the newest qualifying Quick text run for each model.
+  Check the linked report for the median wait across five visible replies at 2,048 context
+  tokens. CPU, architecture, total memory and adapter records must match this computer.
+  At least two runs must qualify, with the same Ollama version and preset across the set.
+  Memory pressure, driver changes and caching can still change the timings.
+- **Smallest download** uses package bytes. This also breaks ties and supplies the
+  fallback when measured waits cannot be compared.
+
+For coding, compare the [pinned OpenEvals results](https://huggingface.co/spaces/OpenEvals/local-llm-leaderboard/blob/b0427e0f2bd7b5c631e991f37bb0622cd7766869/results.json).
+Use the four standard Qwen4 rows named Q8_0, UD-Q4_K_XL, UD-Q2_K_XL and UD-IQ1_S with
+llama.cpp, default reasoning and terminus-2. Check passed out of 113, ci_low and ci_high.
+Compare min_vram_gb with one GPU or min_unified_gb with the Apple silicon budget in decimal GB.
+These are the source estimates for 262,144 tokens with the input tables in RAM. The live
+leaderboard can use other settings. The highest pass count within this budget is shown
+separately because the local catalog packages differ. No external service sees your hardware.
 
 ### Reading a measured result
 

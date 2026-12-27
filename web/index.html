@@ -576,8 +576,8 @@
     <section class="results model-section" id="model-guide" data-view="models" aria-labelledby="guide-title" hidden>
       <div class="intro banner">
         <h1 id="guide-title" tabindex="-1">Find a model for this computer</h1>
-        <p>Choose a task. Start with a small download that fits the memory estimate,
-          then check its answers in <a href="#task-evals">Model quality</a>.</p>
+        <p>Pick a task to get a shortlist for this computer. Choose a model to open a
+          test. Nothing downloads or runs until you ask.</p>
         <svg viewBox="0 0 120 84" aria-hidden="true"><path d="m14 26 46-19 46 19-46 19zM14 42l46 19 46-19M14 58l46 19 46-19"/></svg>
       </div>
       <section class="hardware device-overview" aria-labelledby="hardware-title">
@@ -607,6 +607,13 @@
       </details>
       <div class="catalog-controls">
         <label class="catalog-filter">What do you want to do?<select id="catalog-task"><option value="">All uses</option></select></label>
+        <label class="catalog-filter">What matters most?
+          <select id="catalog-priority">
+            <option value="local">Try what I have</option>
+            <option value="speed">Shortest measured wait</option>
+            <option value="size">Smallest download</option>
+          </select>
+        </label>
         <label class="catalog-filter">Model family<select id="catalog-family"><option value="">All families</option></select></label>
         <label class="catalog-filter">Estimated fit<select id="catalog-fit"><option value="">All estimates</option>
           <option value="Good starting point">Within GPU or unified budget</option>
@@ -616,27 +623,34 @@
         </select></label>
       </div>
       <details id="coding-evidence" class="method" hidden>
-        <summary>How did related models do on real coding tasks?</summary>
-        <p>OpenEvals tested an agent fixing software problems. Each row below covers 113
-          DeepSWE tasks with the same agent (terminus-2), llama.cpp and default reasoning.
-          The ranges show the uncertainty around each pass rate (95% intervals).</p>
-        <ul>
-          <li>Qwen4 35B A3B · Q8_0 passed 58/113 (51.3%, range 42.2–60.3%).</li>
-          <li>Qwen4 35B A3B · UD-Q4_K_XL passed 60/113 (53.1%, range 43.9–62.0%).</li>
-          <li>Qwen4 35B A3B · UD-IQ1_S passed 20/113 (17.7%, range 11.8–25.8%).</li>
-        </ul>
-        <p>The first two results are close. The most compressed version here missed many
-          more tasks. The catalog uses Q4_K_M, a different file. No score here applies
-          directly to that download or predicts its speed on your computer.</p>
-        <p>Qwen3.8 27B results include modified models such as the super-adapter.
-          We leave the standard package unscored.</p>
+        <summary>Hugging Face coding results for your memory budget</summary>
+        <p id="coding-fit"></p>
+        <p>OpenEvals tested four versions of Qwen4 35B A3B on 113 DeepSWE software fixes.
+          Each used llama.cpp, the terminus-2 agent and default reasoning on an H200.
+          The ranges are 95% confidence intervals. Small differences can be noise.</p>
+        <ul id="coding-variants"></ul>
+        <p>Memory estimates assume one 262,144-token request and input tables in RAM.
+          The catalog uses a much shorter test and a different file (Q4_K_M).
+          These scores only describe the listed versions. They don’t rank our downloads.</p>
         <p class="hint">Offline sample checked 27 December 2026 ·
-          <a href="https://huggingface.co/spaces/OpenEvals/local-llm-leaderboard/blob/830f34d5170da0b822a246c21cb2948ed9b7900e/results.json"
+          <a href="https://huggingface.co/spaces/OpenEvals/local-llm-leaderboard/blob/b0427e0f2bd7b5c631e991f37bb0622cd7766869/results.json"
             target="_blank" rel="noreferrer">Source results</a> ·
           <a href="https://huggingface.co/spaces/OpenEvals/local-llm-leaderboard"
             target="_blank" rel="noreferrer">Live Hugging Face leaderboard</a></p>
       </details>
       <p id="selection-reason" class="hint notes"></p>
+      <details class="method">
+        <summary>Why these choices?</summary>
+        <p>We check your task and memory first. “Try what I have” favors installed models.
+          If two were in your latest complete quality test, we favor more full passes on
+          matching tasks. We skip errors and cutoffs. Ties go to the smaller package.</p>
+        <p>“Shortest measured wait” compares the time to the first words in saved Quick text
+          tests on matching hardware. “Smallest download” ignores local scores and times.
+          Use <a href="#history-title">History</a> to inspect timings and
+          <a href="#task-evals">Model quality</a> to review answers.</p>
+        <p>Local results require the same model fingerprint. A missing result means we
+          don’t have a comparable test. This guide works offline.</p>
+      </details>
       <div class="catalog-summary">
         <button type="button" id="all-models" class="secondary" aria-controls="catalog"
           aria-expanded="false" hidden>Show all matching models</button>

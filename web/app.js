@@ -127,6 +127,7 @@ function showView() {
     window.scrollTo(0, 0);
     byId(heading).focus({preventScroll: true});
   }
+  if (view === "models") refreshGuideScores();
   if (view === "eval") {
     if (evalProvider.value !== compatibleProvider.value && !evalProvider.disabled) {
       evalProvider.value = compatibleProvider.value;
@@ -229,19 +230,21 @@ function updateControls() {
   downloaded.hidden = pullStatus !== "complete" || ![...model.options].some((option) =>
     option.value === (catalogInstalled[pulledModel] || pulledModel));
   downloaded.disabled = busy || !ollamaOnline;
-  for (const button of byId("catalog").querySelectorAll("button")) {
+  for (const button of byId("catalog").querySelectorAll("button[data-model]")) {
     const tag = button.dataset.model;
     const present = Object.hasOwn(catalogInstalled, tag);
     const digest = catalogDigests[tag];
-    const checked = button.dataset.checkedDigest;
     const article = button.closest("article");
+    const checked = article.dataset.checkedDigest;
     const revision = article.querySelector(".catalog-revision");
     const differs = digest && !digest.startsWith(checked);
     article.dataset.fit = differs ? "Fit unknown" : article.dataset.catalogFit;
     article.querySelector(".fit-label").textContent = differs
       ? "Fit unknown" : article.dataset.fitLabel;
     article.querySelector(".fit-estimate").hidden = Boolean(differs);
-    const observed = digest?.length === 64 && savedRuns.find((run) => run.memory && run.status === "complete"
+    const observed = !differs && digest?.length === 64 && savedRuns.find((run) =>
+      run.memory && run.status === "complete" && guideHardware?.cpu &&
+      hardwareKey(run.host_hardware) === hardwareKey(guideHardware)
       && run.preset.id === "short-v1" && run.model.digest?.replace(/^sha256:/, "") === digest
       && run.summary.observed_contexts.length === 1 && run.summary.observed_contexts[0] === 2048);
     const reading = article.querySelector(".observed-memory");
@@ -252,8 +255,11 @@ function updateControls() {
     revision.textContent = differs
       ? `The installed version differs from the catalog package. Its estimate is hidden. (${digest.slice(0, 12)} vs. ${checked})`
       : "";
+    const quality = article.querySelector(".check-quality");
+    quality.hidden = !present;
+    quality.disabled = busy || !ollamaOnline;
     button.disabled = busy || !ollamaOnline || (!present && !downloadsSupported);
-    button.textContent = present ? "Use installed model"
+    button.textContent = present ? "Set up speed test"
       : !ollamaOnline ? "Connect Ollama to download"
       : !downloadsSupported ? "Update Ollama to download" : "Download model";
   }
@@ -324,10 +330,14 @@ function updateFirstRun(busy) {
   }
 }
 
-function selectModelToTest(name) {
+function selectModelToTest(name, preset = "short-v1") {
   chooseServer("ollama");
   if (![...model.options].some((option) => option.value === name)) return;
   model.value = name;
+  chosenPreset = preset;
+  const choice = presetPicker.querySelector(`[value="${preset}"]`);
+  if (choice) choice.checked = true;
+  describePreset();
   updateControls();
   if (!runButton.disabled) {
     window.location.hash = "#setup-title";
@@ -552,28 +562,138 @@ function seconds(ms) {
   return ms > 0 && ms < 5 ? "<0.01 s" : `${format.format(ms / 1000)} s`;
 }
 
+let guideHardware;
+let guideQuality = {};
+let guideRequest = 0;
+
+async function refreshGuideScores() {
+  const requestId = ++guideRequest;
+  let latest = {};
+  try {
+    latest = await request("/api/eval", {headers: {"X-LLM-Bench-View": "guide"}});
+  } catch {
+    // Recommendations still work when the last check cannot be read.
+  }
+  if (requestId !== guideRequest) return;
+  guideQuality = latest;
+  filterCatalog();
+}
+
+function showCodingReferences({pool, budget, variants}) {
+  const within = variants.filter(item => item.fits);
+  const summary = budget == null ? "We couldn’t check this memory budget."
+    : `${within.length} of ${variants.length} estimates fit your ${format.format(budget / 1e9)} GB ${pool} budget.`;
+  const best = within.sort((a, b) => b.passed - a.passed)[0];
+  byId("coding-fit").textContent = summary + (best
+    ? ` Of those, ${best.quant} passed the most tasks in this sample.` : "");
+  byId("coding-variants").replaceChildren(...variants.map(item => {
+    const fit = item.fits == null ? "Unknown" : item.fits ? "Within budget" : "Over budget";
+    return evalElement("li", `${item.quant} · ${item.gb} GB · ${fit} · ${item.passed}/113 passed` +
+      ` (${(100 * item.passed / 113).toFixed(1)}%, range ${item.low}–${item.high}%).`);
+  }));
+}
+
+function hardwareKey(hw) {
+  return JSON.stringify([hw?.cpu, hw?.architecture, hw?.ram_total_bytes, hw?.adapters]);
+}
+
+function localEvidence(card, task) {
+  const tag = card.dataset.tag;
+  const digest = catalogDigests[tag];
+  const installed = Boolean(catalogInstalled[tag] && /^[a-f0-9]{64}$/.test(digest)
+    && digest.startsWith(card.dataset.checkedDigest));
+  const grades = installed && guideQuality.scores?.[digest];
+  const group = task === "Code" ? (grades?.programs ? "programs" : "code")
+    : task === "Reasoning" ? (grades?.reasoning ? "reasoning" : "math")
+    : task === "Images and text" ? null
+    : task && !["quick", "standard", "full"].includes(guideQuality.profile) ? null : "overall";
+  const counts = grades?.[group];
+  const run = installed && guideHardware?.cpu && guideHardware.ram_total_bytes && savedRuns.find(r =>
+    r.status === "complete" && r.model.digest?.replace(/^sha256:/, "") === digest &&
+    r.ollama_version && r.preset.id === "short-v1" && r.summary.completed === 5 &&
+    r.summary.metrics.first_text_ms.n === 5 && Number.isFinite(r.summary.metrics.first_text_ms.median) &&
+    r.summary.metrics.first_text_ms.median > 0 &&
+    r.summary.observed_contexts.length === 1 && r.summary.observed_contexts[0] === 2048 &&
+    hardwareKey(r.host_hardware) === hardwareKey(guideHardware));
+  const wait = run ? run.summary.metrics.first_text_ms.median : Infinity;
+  const proof = card.querySelector(".speed-source");
+  if (proof.dataset.run !== (run?.run_id || "")) {
+    proof.dataset.run = run?.run_id || "";
+    proof.replaceChildren(...(run ? [historyLinks(run)] : []));
+  }
+  card.querySelector(".fingerprint").textContent = "Catalog · " + card.dataset.checkedDigest +
+    (installed ? " / Installed · " + digest : "");
+  const lines = [];
+  const label = [...evalProfile.options].find(o => o.value === guideQuality.profile)?.text;
+  if (counts) lines.push(`${counts[0]}/${counts[1]} full passes · ${group} · ` +
+    `${label || guideQuality.profile} · thinking ${guideQuality.think}`);
+  if (run) lines.push(`${seconds(wait)} to first words · Quick text · ${run.started_at.slice(0, 10)}`);
+  const detail = card.querySelector(".local-results");
+  detail.hidden = !installed;
+  detail.textContent = lines.join(" / ") || "No matching results yet.";
+  return {card, installed, counts, run, wait, size: Number(card.dataset.bytes)};
+}
+
 function filterCatalog() {
   const task = byId("catalog-task").value;
   const fit = byId("catalog-fit").value;
   const family = byId("catalog-family").value;
+  const priority = byId("catalog-priority").value;
   const entries = [...byId("catalog").children];
   const matches = entries.filter(({dataset: d}) => (!task || d.task === task)
     && (!fit || d.fit === fit) && (!family || d.family === family));
-  const suitable = matches.filter((entry) => entry.dataset.fit === "Good starting point");
+  const suitable = matches.filter(entry => entry.dataset.fit === "Good starting point");
   const toggle = byId("all-models");
   const expanded = toggle.getAttribute("aria-expanded") === "true";
-  const choices = suitable.length ? suitable : matches;
-  const visible = expanded ? matches : choices.slice(0, 3);
-  for (const entry of entries) entry.hidden = !visible.includes(entry);
-  toggle.hidden = matches.length <= Math.min(choices.length, 3);
+  const picks = matches.map(card => localEvidence(card, task));
+  const candidates = picks.filter(p => suitable.includes(p.card));
+  const paired = candidates.filter(p => p.counts);
+  const timed = candidates.filter(p => p.run);
+  const comparable = timed.length >= 2 && timed.every(p =>
+    p.run.ollama_version === timed[0].run.ollama_version &&
+    JSON.stringify(p.run.preset) === JSON.stringify(timed[0].run.preset));
+  let reason = "Smallest download within the memory estimate";
+  let order = p => p.size;
+  if (priority === "local" && candidates.some(p => p.installed)) {
+    order = p => Number(!p.installed);
+    reason = "Already installed and within the memory estimate";
+    if (paired.length === 2 && paired[0].counts[0] !== paired[1].counts[0]) {
+      const better = paired[0].counts[0] > paired[1].counts[0] ? paired[0] : paired[1];
+      order = p => p === better ? -1 : Number(!p.installed);
+      reason = "More full passes in your last matching comparison";
+    }
+  } else if (priority === "speed" && comparable) {
+    order = p => p.wait;
+    reason = "Shortest typical wait among matching Quick text runs";
+  }
+  candidates.sort((a, b) => order(a) - order(b) || a.size - b.size);
+  const ranked = candidates.map(p => p.card);
+  const fits = [...byId("catalog-fit").options].map(option => option.value);
+  const others = matches.filter(card => !suitable.includes(card))
+    .sort((a, b) => {
+      return fits.indexOf(a.dataset.fit) - fits.indexOf(b.dataset.fit)
+        || Number(a.dataset.bytes) - Number(b.dataset.bytes);
+    });
+  const visible = expanded ? ranked.concat(others) : (ranked.length ? ranked : others).slice(0, 3);
+  for (const entry of entries) {
+    entry.hidden = !visible.includes(entry);
+    const badge = entry.querySelector(".pick");
+    badge.hidden = entry !== ranked[0];
+    if (!badge.hidden) badge.textContent = "Try first · " + reason;
+  }
+  const shown = entries.filter(entry => !entry.hidden);
+  if (visible.some((entry, i) => shown[i] !== entry)) byId("catalog").prepend(...visible);
+  toggle.hidden = matches.length <= Math.min(ranked.length || matches.length, 3);
   toggle.textContent = expanded ? "Show fewer models" : "Show all matching models";
-  byId("clear-filters").hidden = !task && !fit && !family;
+  byId("clear-filters").hidden = !task && !fit && !family && priority === "local";
   byId("catalog-empty").hidden = !entries.length || matches.length > 0;
   byId("coding-evidence").hidden = task !== "Code" || (family !== "" && family !== "Qwen");
   byId("selection-reason").textContent = !matches.length ? ""
-    : !suitable.length ? "None of these matches is within the estimated budget or the fit is unknown. Check before downloading."
-    : expanded ? "Showing all matches. Check the memory label before downloading."
-    : "These options fit the memory estimate. Smaller downloads come first. Quality can vary.";
+    : !ranked.length ? "No clear memory fit. Review these estimates before downloading."
+    : priority === "speed" && !comparable
+    ? "Run Quick text on two matching models to compare waits. Showing smaller downloads first."
+    : expanded ? "All matches shown. Check each memory estimate before downloading."
+    : "Start with one model. You can compare two in Model quality.";
   byId("model-count").textContent = entries.length
     ? `${visible.length} of ${matches.length} matches · Sizes checked ${catalogChecked}` : "";
 }
@@ -610,7 +730,9 @@ async function refreshGuide() {
   const button = byId("refresh-hardware");
   button.disabled = true;
   try {
-    const {hardware, models, checked, context} = await request("/api/guide");
+    const {hardware, models, checked, context, coding} = await request("/api/guide");
+    guideHardware = hardware;
+    showCodingReferences(coding);
     catalog = models;
     catalogChecked = checked;
     describeInstaller(hardware.system);
@@ -657,11 +779,12 @@ async function refreshGuide() {
     fitOptions[0].text = unified ? "Within unified memory budget" : "Within GPU capacity";
     fitOptions[1].text = unified ? "Little room for macOS" : "May need the CPU";
     const fitLabels = new Map(fitOptions.map((option) => [option.value, option.text]));
-    const fitOrder = [...fitLabels.keys()];
-    const ordered = [...models].sort((a, b) =>
-      fitOrder.indexOf(a.fit) - fitOrder.indexOf(b.fit) || a.download_bytes - b.download_bytes);
-    byId("catalog").replaceChildren(...ordered.map((entry) => {
+
+    byId("catalog").replaceChildren(...models.map((entry) => {
       const article = document.createElement("article");
+      article.dataset.tag = entry.tag;
+      article.dataset.bytes = entry.download_bytes;
+      article.dataset.checkedDigest = entry.checked_digest;
       article.dataset.task = entry.task;
       article.dataset.family = catalogFamily(entry.tag);
       article.dataset.catalogFit = entry.fit;
@@ -710,7 +833,6 @@ async function refreshGuide() {
       pull.type = "button";
       pull.className = "secondary";
       pull.dataset.model = entry.tag;
-      pull.dataset.checkedDigest = entry.checked_digest;
       pull.addEventListener("click", () => {
         if (Object.hasOwn(catalogInstalled, entry.tag)) {
           selectModelToTest(catalogInstalled[entry.tag]);
@@ -720,13 +842,31 @@ async function refreshGuide() {
       information.className = "catalog-info";
       const label = document.createElement("summary");
       label.textContent = "Model sources";
-      information.append(label, links);
+      const fingerprint = evalElement("p", "", "hint fingerprint");
+      information.append(label, links, fingerprint, evalElement("div", "", "speed-source"));
       const estimate = document.createElement("div");
       estimate.className = "fit-estimate";
       estimate.append(reason, memory);
       const reading = document.createElement("p");
       reading.className = "hint observed-memory";
-      article.append(title, task, fit, estimate, revision, reading, pull, information);
+      const quality = evalElement("button", "Set up quality check", "quiet check-quality");
+      quality.type = "button";
+      if (entry.task === "Code") quality.textContent = "Set up 6 coding tasks";
+      if (entry.task === "Reasoning") quality.textContent = "Set up 24 mixed tasks";
+      if (entry.task === "Images and text") quality.textContent = "Set up image test";
+      quality.addEventListener("click", () => {
+        if (entry.task === "Images and text") {
+          selectModelToTest(catalogInstalled[entry.tag], "vision-v1");
+          return;
+        }
+        const profile = entry.task === "Code" ? "programs"
+          : entry.task === "Reasoning" ? "reasoning-intermediate" : "quick";
+        prepareQuality(catalogInstalled[entry.tag], profile);
+      });
+      const actions = evalElement("div", "", "test-actions");
+      actions.append(pull, quality);
+      article.append(evalElement("p", "", "pick"), title, task, fit, estimate, revision,
+        reading, evalElement("p", "", "hint local-results"), actions, information);
       return article;
     }));
     catalogStatus.textContent = "";
@@ -1059,8 +1199,7 @@ function showComparison() {
   const [a, b] = selected;
   const note = byId("compare-note");
   const plain = byId("compare-summary");
-  const host = (run) => JSON.stringify([run.host_hardware?.cpu, run.host_hardware?.architecture,
-    run.host_hardware?.ram_total_bytes, run.host_hardware?.adapters]);
+  const host = (run) => hardwareKey(run.host_hardware);
   const config = (run) => Object.entries(run.model.configuration_sha256 || {}).sort().toString();
   const notes = [];
   plain.hidden = true;
@@ -1197,7 +1336,11 @@ async function refreshHistory() {
       : "No saved speed tests yet. Complete a timed test to save your first report here.";
     if (savedRuns.length > 1) showComparison();
   } catch (error) {
-    if (number === historyRefresh) status.textContent = error.message;
+    if (number === historyRefresh) {
+      status.textContent = error.message;
+      savedRuns = [];
+      filterCatalog();
+    }
   } finally {
     if (number === historyRefresh) button.disabled = false;
   }
@@ -1288,10 +1431,11 @@ allModels.addEventListener("click", () => {
 const filters = ["catalog-task", "catalog-family", "catalog-fit"];
 byId("clear-filters").addEventListener("click", () => {
   for (const id of filters) byId(id).value = "";
+  byId("catalog-priority").value = "local";
   showCatalog(false);
   byId("catalog-task").focus();
 });
-for (const id of filters) byId(id).addEventListener("change", () => showCatalog(false));
+for (const id of [...filters, "catalog-priority"]) byId(id).addEventListener("change", () => showCatalog(false));
 
 async function startBenchmark(name, preset, provider) {
   starting = true;
@@ -1984,6 +2128,7 @@ async function refreshEval() {
     if (evalResults !== nextResults) {
       showEvalResults(state.results, state);
       evalResults = nextResults;
+      if (currentView === "models") refreshGuideScores();
       testedQualityModels = state.runtime && state.runtime !== "Ollama" ? [] : (state.results || []).filter(({summary, attempted, tasks}) =>
         (attempted ?? tasks.length) > summary.errors)
         .map(({model: name, digest}) => ({name, digest}));
@@ -2083,17 +2228,23 @@ byId("eval-form").addEventListener("submit", (event) => {
   event.preventDefault();
   if (!byId("eval-run").disabled) startQualityTest();
 });
-byId("run-tested-quality").addEventListener("click", () => {
+function prepareQuality(name, profile = "quick") {
   chooseServer("ollama");
   evalProvider.value = "ollama";
   syncEvalModels([...model.options].map(option => option.value).filter(Boolean));
-  evalModel.value = speedOutcome.model.name;
+  evalModel.value = name;
   evalCompare.value = "";
-  evalProfile.value = "quick";
+  if (profile === "programs" && byId("eval-more").getAttribute("aria-expanded") !== "true") {
+    byId("eval-more").click();
+  }
+  evalProfile.value = profile;
   byId("eval-reps").value = "1";
   byId("eval-think").value = "off";
   explainEvalProfile();
   window.location.hash = "#task-evals";
+}
+byId("run-tested-quality").addEventListener("click", () => {
+  prepareQuality(speedOutcome.model.name);
   startQualityTest();
 });
 byId("eval-stop").addEventListener("click", async () => {

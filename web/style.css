@@ -311,6 +311,10 @@ thead th { background: var(--subtle); color: var(--muted); }
 .catalog article { display: flex; flex-direction: column; }
 .catalog .fit-estimate { flex: 1; }
 .catalog .secondary { align-self: start; }
+.catalog .pick { font-weight: 650; color: var(--accent); margin-bottom: 8px; }
+.catalog .local-results { margin-top: 8px; overflow-wrap: anywhere; }
+.catalog .test-actions { display: flex; flex-wrap: wrap; gap: 0 8px; }
+#coding-variants li { margin-block: 8px; }
 .learn-link { display: inline-block; margin-top: 14px; color: #e4eaf6; font-weight: 600; }
 .other-engines { border-top: 1px solid var(--line); padding-top: 12px; }
 #model-memory, .observed-memory { margin-block: 10px; padding-left: 12px; border-left: 3px solid var(--accent); }

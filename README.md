@@ -55,7 +55,10 @@ the old one. A browser tab from a previous launch needs a new launcher session.
 The links above download Beta 11. This branch contains the Beta 12 release candidate.
 
 **Which model should I use?** In Models, pick your task to see up to three starting
-options. Use **Show all matching models** for the full list. If the memory estimate is
+options. **Try what I have** favors installed models and your latest matching comparison.
+Switch to **Shortest measured wait** or **Smallest download** to change the priority.
+Open a test directly from an installed model’s card. Review the setup before you run it.
+Use **Show all matching models** for the full list. If the memory estimate is
 unknown or too large, check the warning before downloading. Choose the coding task to see
 a small offline comparison from the [OpenEvals leaderboard](https://huggingface.co/spaces/OpenEvals/local-llm-leaderboard).
 Those results describe different files and never affect your local scores.

@@ -70,6 +70,46 @@ RUN_ID = re.compile(r"[a-f0-9]{32}")
 MINIMUM_PULL_VERSION = (0, 35, 0)
 
 
+def guide_scores(state: dict) -> dict:
+    """Summarize full passes for complete comparable runs without exposing answers."""
+    if state.get("status") != "complete" or state.get("runtime") != "Ollama":
+        return {}
+    results = state.get("results") or []
+    if not results or len(results) > 2 or not state.get("report"):
+        return {}
+    size = (state.get("pack") or {}).get("tasks")
+    reps = state.get("reps")
+    if not isinstance(size, int) or not isinstance(reps, int) or not state.get("profile"):
+        return {}
+    scores = {}
+    baseline = None
+    for result in results:
+        digest = (result.get("digest") or "").removeprefix("sha256:")
+        tasks = result.get("tasks") or []
+        if (not re.fullmatch("[a-f0-9]{64}", digest) or digest in scores or not tasks
+                or len(tasks) != size * reps):
+            return {}
+        keys = set()
+        groups = {}
+        for task in tasks:
+            key = (task.get("group"), task.get("id"), task.get("rep"))
+            if (not all(key) or key in keys or task.get("status") != "ok"
+                    or not isinstance(key[2], int) or not 1 <= key[2] <= reps
+                    or not isinstance(task.get("score"), (float, int))
+                    or not 0 <= task["score"] <= 1 or task.get("output_limit")):
+                return {}
+            keys.add(key)
+            for group in ("overall", key[0]):
+                counts = groups.setdefault(group, [0, 0])
+                counts[0] += int(task["score"] == 1)
+                counts[1] += 1
+        if len({key[:2] for key in keys}) != size or (baseline is not None and baseline != keys):
+            return {}
+        baseline = keys
+        scores[digest] = groups
+    return {"scores": scores, "profile": state["profile"], "think": state.get("think")}
+
+
 def ollama_installation_found() -> bool:
     """Check common install locations without starting a program."""
     if shutil.which("ollama"):
@@ -663,6 +703,9 @@ class BenchHandler(BaseHTTPRequestHandler):
         elif self.path == "/api/eval":
             with self.server.lock:
                 state = {**self.server.eval_state, "stopping": self.server.stop.is_set()}
+            if self.headers.get("X-LLM-Bench-View") == "guide":
+                self.respond_json(200, guide_scores(state))
+                return
             if self.headers.get("X-LLM-Bench-View") == "quality":
                 if state.get("report") and state["report"] == self.headers.get("X-LLM-Bench-Report"):
                     for key in ("results", "questions", "answers", "comparison", "grades"):

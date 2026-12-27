@@ -5,8 +5,11 @@ import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from playwright.sync_api import Page, expect, sync_playwright
+
+from bench_catalog import GIB, model_guide
 
 
 def check_views(page: Page) -> None:
@@ -53,6 +56,63 @@ def check_views(page: Page) -> None:
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), view
 
 
+def check_recommendations(page: Page) -> None:
+    """Use isolated browser fixtures. No grades or measurements are saved to disk."""
+    hw = dict(cpu="fixture", system="Windows", ram_total_bytes=32 * GIB,
+              adapters=[dict(name="fixture", dedicated_bytes=12 * GIB)])
+    with patch("bench_catalog.read_hardware", return_value=hw):
+        guide = model_guide()
+    tags = ["qwen2.5-coder:7b-instruct-q4_K_M", "codegemma:7b"]
+    catalog = {m["tag"]: m["checked_digest"].ljust(64, "0") for m in guide["models"]}
+    digests = {tag: catalog[tag] for tag in tags}
+    models = dict(models=tags, model_digests=digests, catalog_digests=digests,
+                  catalog_installed={t: t for t in tags})
+    scores = {digests[t]: {"programs": [i, 6]} for i, t in enumerate(tags)}
+    quality = dict(scores=scores, profile="programs", think="off")
+    runs = [dict(model=dict(name=t, digest=digests[t]), host_hardware=hw, run_id=str(i) * 32,
+                 started_at="2026-01-01", ollama_version="fixture", status="complete",
+                 preset=dict(id="short-v1", repetitions=5),
+                 summary=dict(completed=5, placement=["GPU"], observed_contexts=[2048],
+                              metrics=dict(first_text_ms=dict(n=5, median=100 + i))))
+            for i, t in enumerate(tags)]
+    page.route("**/api/guide", lambda r: r.fulfill(json=guide))
+    page.route("**/api/models", lambda r: r.fulfill(json=models))
+    page.route("**/api/history", lambda r: r.fulfill(json={"runs": runs}))
+    page.route("**/api/eval", lambda r: r.fulfill(
+        json=quality if r.request.headers.get("x-llm-bench-view") == "guide" else {"status": "idle"}
+    ))
+    page.reload()
+    find = page.locator
+    find('[data-link-view="models"]').click()
+    find("#catalog-task").select_option("Code")
+    pick = find("#catalog article:has(.pick:visible)")
+    expect(pick).to_have_attribute("data-tag", tags[1])
+    expect(pick).to_contain_text("1/6 full passes")
+    find("#catalog-priority").select_option("speed")
+    expect(pick).to_have_attribute("data-tag", tags[0])
+    expect(pick).to_contain_text("Shortest typical wait")
+    pick.locator("button[data-model]").click()
+    expect(find("#model")).to_have_value(tags[0])
+    expect(find('#preset input:checked')).to_have_value("short-v1")
+    find('[data-link-view="models"]').click()
+    find("#catalog-priority").select_option("local")
+    pick.locator(".check-quality").click()
+    expect(find("#eval-model")).to_have_value(tags[1])
+    expect(find("#eval-profile")).to_have_value("programs")
+    expect(find("#eval-size")).to_contain_text("6 task attempts")
+    digests[tags[1]] = "f" * 64
+    runs[0]["host_hardware"] = dict(hw, cpu="different")
+    page.reload()
+    find('[data-link-view="models"]').click()
+    find("#catalog-task").select_option("Code")
+    find("#catalog-priority").select_option("speed")
+    expect(find("#selection-reason")).to_contain_text("Run Quick text")
+    expect(pick).to_have_attribute("data-tag", tags[0])
+    expect(pick).not_to_contain_text("first words")
+    find("#all-models").click()
+    expect(find(f'article[data-tag="{tags[1]}"] .fit-label')).to_have_text("Fit unknown")
+
+
 def main() -> None:
     """Launch source or a packaged executable and inspect the authenticated page."""
     command = sys.argv[1:] or [sys.executable, "bench_web.py"]
@@ -71,6 +131,7 @@ def main() -> None:
                         page.goto(match[1], wait_until="commit")
                         page.wait_for_url(re.compile(r"^http://127\.0\.0\.1:\d+/$"))
                         check_views(page)
+                        check_recommendations(page)
                         assert not errors, errors
                         break
                 else:
