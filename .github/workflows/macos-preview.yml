@@ -34,6 +34,7 @@ jobs:
           app="$package/LLM Bench.app"
           codesign --verify --deep --strict "$app"
           executable="$app/Contents/MacOS/LLM Bench"
+          python check_grader.py "$executable"
           "$executable" --no-browser --port 18824 --out "$RUNNER_TEMP/reports" > "$RUNNER_TEMP/llm-bench.log" 2>&1 &
           pid=$!
           auth_config="$RUNNER_TEMP/dashboard-auth.curl"

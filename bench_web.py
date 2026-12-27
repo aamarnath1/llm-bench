@@ -842,7 +842,13 @@ def reopen_from_console(server: BenchServer, url: str) -> None:
 
 
 def main(launcher: Callable[[BenchServer, str], None] | None = None) -> int:
-    """Launch the local browser dashboard."""
+    """Handle grader subprocesses before starting either dashboard launcher."""
+    if sys.argv[1:] == ["--program-worker"]:
+        from program_grader import worker
+
+        return worker()
+
+
     parser = argparse.ArgumentParser(description=__doc__)
     bundled = getattr(sys, "frozen", False)
     output = Path("results") / "short-v1"
@@ -888,8 +894,4 @@ def main(launcher: Callable[[BenchServer, str], None] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--program-worker"]:
-        from program_grader import worker
-
-        raise SystemExit(worker())
     raise SystemExit(main())
