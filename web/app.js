@@ -337,7 +337,20 @@ function selectModelToTest(name) {
   }
 }
 
+const moreSpeed = byId("more-speed");
+function showSpeedChoices(expanded) {
+  for (const radio of presetPicker.querySelectorAll("input")) {
+    radio.parentElement.hidden = !expanded && radio.value !== "short-v1" && !radio.checked;
+  }
+  moreSpeed.setAttribute("aria-expanded", String(expanded));
+  moreSpeed.textContent = expanded ? "Show fewer tests" : "Show all speed tests";
+}
+moreSpeed.addEventListener("click", () => {
+  showSpeedChoices(moreSpeed.getAttribute("aria-expanded") !== "true");
+});
+
 function describePreset() {
+  showSpeedChoices(moreSpeed.getAttribute("aria-expanded") === "true");
   const preset = presets.find((choice) => choice.id === chosenPreset);
   if (!preset) return;
   const startup = preset.id === "cold-v1";
@@ -543,16 +556,26 @@ function filterCatalog() {
   const task = byId("catalog-task").value;
   const fit = byId("catalog-fit").value;
   const family = byId("catalog-family").value;
-  for (const entry of byId("catalog").children) {
-    entry.hidden = Boolean((task && entry.dataset.task !== task) || (fit && entry.dataset.fit !== fit)
-      || (family && entry.dataset.family !== family));
-  }
   const entries = [...byId("catalog").children];
-  const visible = entries.filter((entry) => !entry.hidden).length;
+  const matches = entries.filter(({dataset: d}) => (!task || d.task === task)
+    && (!fit || d.fit === fit) && (!family || d.family === family));
+  const suitable = matches.filter((entry) => entry.dataset.fit === "Good starting point");
+  const toggle = byId("all-models");
+  const expanded = toggle.getAttribute("aria-expanded") === "true";
+  const choices = suitable.length ? suitable : matches;
+  const visible = expanded ? matches : choices.slice(0, 3);
+  for (const entry of entries) entry.hidden = !visible.includes(entry);
+  toggle.hidden = matches.length <= Math.min(choices.length, 3);
+  toggle.textContent = expanded ? "Show fewer models" : "Show all matching models";
   byId("clear-filters").hidden = !task && !fit && !family;
-  byId("catalog-empty").hidden = !entries.length || visible > 0;
+  byId("catalog-empty").hidden = !entries.length || matches.length > 0;
+  byId("coding-evidence").hidden = task !== "Code" || (family !== "" && family !== "Qwen");
+  byId("selection-reason").textContent = !matches.length ? ""
+    : !suitable.length ? "None of these matches is within the estimated budget or the fit is unknown. Check before downloading."
+    : expanded ? "Showing all matches. Check the memory label before downloading."
+    : "These options fit the memory estimate. Smaller downloads come first. Quality can vary.";
   byId("model-count").textContent = entries.length
-    ? `${visible} of ${entries.length} models · Package sizes checked ${catalogChecked}` : "";
+    ? `${visible.length} of ${matches.length} matches · Sizes checked ${catalogChecked}` : "";
 }
 
 function catalogFamily(tag) {
@@ -621,7 +644,8 @@ async function refreshGuide() {
     const taskFilter = byId("catalog-task");
     const currentTask = taskFilter.value;
     const tasks = [...new Set(models.map((entry) => entry.task))].sort();
-    taskFilter.replaceChildren(new Option("All uses", ""), ...tasks.map((name) => new Option(name, name)));
+    taskFilter.replaceChildren(new Option("All uses", ""), ...tasks.map((name) =>
+      new Option(modelTasks[name] || name, name)));
     taskFilter.value = tasks.includes(currentTask) ? currentTask : "";
     const familyFilter = byId("catalog-family");
     const currentFamily = familyFilter.value;
@@ -1253,14 +1277,22 @@ async function downloadModel(tag) {
 }
 download.addEventListener("click", () => downloadModel(starter));
 byId("refresh-hardware").addEventListener("click", refreshGuide);
-byId("clear-filters").addEventListener("click", () => {
-  for (const id of ["catalog-task", "catalog-family", "catalog-fit"]) byId(id).value = "";
+const allModels = byId("all-models");
+function showCatalog(expanded) {
+  allModels.setAttribute("aria-expanded", String(expanded));
   filterCatalog();
+}
+allModels.addEventListener("click", () => {
+  showCatalog(allModels.getAttribute("aria-expanded") !== "true");
+});
+const filters = ["catalog-task", "catalog-family", "catalog-fit"];
+byId("clear-filters").addEventListener("click", () => {
+  for (const id of filters) byId(id).value = "";
+  showCatalog(false);
   byId("catalog-task").focus();
 });
-byId("catalog-task").addEventListener("change", filterCatalog);
-byId("catalog-family").addEventListener("change", filterCatalog);
-byId("catalog-fit").addEventListener("change", filterCatalog);
+for (const id of filters) byId(id).addEventListener("change", () => showCatalog(false));
+
 async function startBenchmark(name, preset, provider) {
   starting = true;
   actionStatus("Starting benchmark…");
@@ -1822,9 +1854,13 @@ function showEvalResults(results, settings) {
         card.append(line);
       }
     }
-    if (settings.profile === "quick") {
+    if (!summary.ifeval && tasks.length) {
       const passed = tasks.filter((task) => task.status === "ok" && task.score === 1).length;
-      card.append(evalElement("p", `Got every check right on ${passed} of ${tasks.length} attempted tasks.`));
+      card.append(evalElement("p", `Got every check right on ${passed} of ${tasks.length} attempts.`));
+    }
+    const clipped = tasks.filter((task) => task.output_limit).length;
+    if (clipped) {
+      card.append(evalElement("p", `${clipped} hit the output limit. Check for unfinished answers before comparing scores.`));
     }
     const diagnostics = evalElement("details", "", "method");
     diagnostics.append(evalElement("summary", "How reliable was this result?"));
