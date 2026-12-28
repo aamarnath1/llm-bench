@@ -183,6 +183,7 @@ class BenchServer(ThreadingHTTPServer):
         self.output = output
         self.eval_output = output.parent / "tasks"
         self.lock = Lock()
+        self.history_cache: dict[tuple[str, bytes], dict] = {}
         self.latest, self.checkpoint = self.restore()
         self.running = False
         self.stop = Event()
@@ -250,12 +251,13 @@ class BenchServer(ThreadingHTTPServer):
 
     def restore(self) -> tuple[str | None, bytes | None]:
         """Recover the newest coherent checkpoint even if Markdown was never written."""
-        for run, payload in self.saved_runs():
-            return run["run_id"], payload
+        for identifier, payload in self.checkpoints():
+            if self.validate_checkpoint(identifier, payload):
+                return identifier, payload
         return None, None
 
-    def saved_runs(self, exclude: str | None = None) -> Iterator[tuple[dict, bytes]]:
-        """Yield validated checkpoints from newest to oldest."""
+    def checkpoints(self, exclude: str | None = None) -> Iterator[tuple[str, bytes]]:
+        """Read checkpoints newest first, including changes that preserve file size."""
         candidates = []
         for path in self.output.glob("*/result.json"):
             if path.parent.name != exclude and RUN_ID.fullmatch(path.parent.name):
@@ -265,35 +267,58 @@ class BenchServer(ThreadingHTTPServer):
                     continue
         for _, path in sorted(candidates, reverse=True):
             try:
-                payload = path.read_bytes()
-                run = json.loads(payload)
-                if run["run_id"] != path.parent.name:
-                    continue
-                summary = summarize(run)
-                if summary != run["summary"]:
-                    continue
-                render(run, summary=summary)
-            except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
+                yield path.parent.name, path.read_bytes()
+            except OSError:
                 continue
-            yield run, payload
+
+    @staticmethod
+    def validate_checkpoint(identifier: str, payload: bytes) -> dict | None:
+        """Recompute the report before trusting a new or changed file."""
+        try:
+            run = json.loads(payload)
+            if run["run_id"] != identifier:
+                return None
+            summary = summarize(run)
+            if summary != run["summary"]:
+                return None
+            render(run, summary=summary)
+            return run
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
+            return None
 
     def history(self) -> list[dict]:
-        """Return saved run summaries without sending raw trial data for every run."""
+        """Return the complete history for callers without a previous snapshot."""
+        return self.history_snapshot()[1]
+
+    def history_snapshot(self) -> tuple[str, list[dict]]:
+        """Reuse only validated summaries from identical files, retaining current rows only."""
         with self.lock:
             active = self.latest if self.running else None
-        rows = []
-        for run, _ in self.saved_runs(exclude=active):
-            identifier = run["run_id"]
-            rows.append({
-                **{key: run.get(key) for key in (
-                    "run_id", "started_at", "status", "model", "ollama_version",
-                    "preset", "summary", "host_hardware",
-                )},
-                "markdown": True,
-                "memory": memory_reading(run),
-                "prompt_cache": prompt_cache_evidence(run),
-            })
-        return rows
+            prior = self.history_cache
+        current = {}
+        revision = sha256()
+        for identifier, payload in self.checkpoints(exclude=active):
+            digest = sha256(payload).digest()
+            key = (identifier, digest)
+            row = prior.get(key)
+            if row is None:
+                run = self.validate_checkpoint(identifier, payload)
+                if run is None:
+                    continue
+                row = {
+                    **{field: run.get(field) for field in (
+                        "run_id", "started_at", "status", "model", "ollama_version",
+                        "preset", "summary", "host_hardware",
+                    )},
+                    "markdown": True,
+                    "memory": memory_reading(run),
+                    "prompt_cache": prompt_cache_evidence(run),
+                }
+            current[key] = row
+            revision.update(digest)
+        with self.lock:
+            self.history_cache = current
+        return revision.hexdigest(), list(current.values())
 
     def start(self, name: str, preset_id: str = SHORT, provider: str = "compatible") -> bool:
         """Start a job unless this server already owns an active run."""
@@ -847,7 +872,11 @@ class BenchHandler(BaseHTTPRequestHandler):
                 else:
                     self.respond(200, body, "text/markdown", "task-eval-report.md")
         elif self.path == "/api/history":
-            self.respond_json(200, {"runs": self.server.history()})
+            revision, runs = self.server.history_snapshot()
+            if self.headers.get("X-LLM-Bench-History") == revision:
+                self.respond_json(200, {"unchanged": True, "revision": revision})
+            else:
+                self.respond_json(200, {"runs": runs, "revision": revision})
         elif self.path == "/api/guide":
             guide = model_guide()
             self.server.refresh_scores(guide["hardware"])

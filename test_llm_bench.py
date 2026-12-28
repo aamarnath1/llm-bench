@@ -566,6 +566,14 @@ class ReportTests(unittest.TestCase):
                         response = connection.getresponse()
                         self.assertEqual(response.status, 200)
                         self.assertIn(b"Checkpoint saved during the run", response.read())
+                        revision, rows = dashboard.history_snapshot()
+                        self.assertEqual(rows, history)
+                        connection.request("GET", "/api/history", headers={
+                            "X-LLM-Bench-Session": dashboard.credential,
+                            "X-LLM-Bench-History": revision,
+                        })
+                        self.assertEqual(json.loads(connection.getresponse().read()),
+                                         dict(unchanged=True, revision=revision))
                     finally:
                         connection.close()
                     self.assertFalse((folder / "summary.md").exists())
@@ -574,6 +582,15 @@ class ReportTests(unittest.TestCase):
                     thread.join(timeout=5)
                 dashboard.running = True
                 self.assertEqual(dashboard.history(), [])
+                dashboard.running = False
+                self.assertEqual(dashboard.history(), history)
+                checkpoint = folder / "result.json"
+                stamp = checkpoint.stat().st_mtime_ns
+                checkpoint.write_bytes(b"!" * checkpoint.stat().st_size)
+                os.utime(checkpoint, ns=(stamp, stamp))
+                new_revision, rows = dashboard.history_snapshot()
+                self.assertNotEqual(new_revision, revision)
+                self.assertEqual(rows, [])
 
 
 if __name__ == "__main__":

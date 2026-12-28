@@ -10,7 +10,7 @@
 <body>
   <header class="topbar">
     <div class="shell topbar-inner">
-      <div class="wordmark"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>LLM Bench <small class="version">Beta 12</small></div>
+      <div class="wordmark"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>LLM Bench <small class="version">Beta 13 preview</small></div>
       <div class="topbar-actions">
         <span class="connection" id="connection" data-state="checking"><i aria-hidden="true"></i><span>Checking Ollama</span></span>
         <button type="button" class="header-help" id="open-start-guide">How to start</button>
@@ -504,8 +504,7 @@
     <section id="task-evals" data-view="eval" aria-labelledby="eval-title" hidden>
       <div class="intro banner">
         <h1 id="eval-title" tabindex="-1">Model quality</h1>
-        <p>Start with five practice tasks. Open an answer to see what the model
-          got right and which instructions it missed.</p>
+        <p>Start with five tasks. Review the answers and see which instructions the model missed.</p>
         <svg viewBox="0 0 120 84" aria-hidden="true"><rect x="24" y="9" width="72" height="64" rx="12"/><path d="m37 29 5 5 9-11m-14 30 5 5 9-11M62 29h20M62 53h14"/></svg>
       </div>
       <div class="workspace">
@@ -624,9 +623,8 @@
     </section>
     <section class="results model-section" id="model-guide" data-view="models" aria-labelledby="guide-title" hidden>
       <div class="intro banner">
-        <h1 id="guide-title" tabindex="-1">Find a model for this computer</h1>
-        <p>Pick a task to get a shortlist for this computer. Choose a model to open a
-          test. Nothing downloads or runs until you ask.</p>
+        <h1 id="guide-title" tabindex="-1">Choose a model</h1>
+        <p>Pick a task to see up to three suggestions. You decide what to download or test.</p>
         <svg viewBox="0 0 120 84" aria-hidden="true"><path d="m14 26 46-19 46 19-46 19zM14 42l46 19 46-19M14 58l46 19 46-19"/></svg>
       </div>
       <section class="hardware device-overview" aria-labelledby="hardware-title">
@@ -636,24 +634,8 @@
         </div>
         <dl id="hardware-facts" class="hardware-facts"></dl>
       </section>
-      <details class="method">
-        <summary>Inspect a local GGUF model</summary>
-        <label for="gguf-file">Choose a GGUF file to read its metadata in this browser.</label>
-        <input type="file" id="gguf-file" accept=".gguf">
-        <p id="gguf-status" role="status"></p>
-      </details>
       <p class="hint" id="guide-connection" hidden>Browse freely. To download a model,
         <a href="#start">connect Ollama in Overview</a>, then return to Models.</p>
-      <details class="method">
-        <summary>How memory estimates work</summary>
-        <p class="hint" id="guide-method"></p>
-        <p class="hint">Apple silicon shares memory with macOS and apps. On PCs with discrete graphics,
-          Ollama can run some layers from system RAM, which usually slows replies. Mixture-of-experts
-          models still need memory for their stored weights.</p>
-        <p class="hint"><a href="https://github.com/aamarnath1/llm-bench/blob/main/BENCHMARK-GUIDE.md#starting-points-by-memory"
-          rel="noreferrer">Model starting points by memory</a></p>
-        <p class="hint"><a href="https://modelfit.io/llm-memory-calculator/" rel="noreferrer">Explore memory sizes on ModelFit</a> · <a href="https://ollama.com/search" rel="noreferrer">Browse the Ollama catalog</a></p>
-      </details>
       <div class="catalog-controls">
         <label class="catalog-filter">What do you want to do?<select id="catalog-task"><option value="">All uses</option></select></label>
         <label class="catalog-filter">What matters most?
@@ -693,6 +675,40 @@
         <div id="pick-info" class="hint" aria-live="polite"></div>
         <button id="pick-start" type="button" class="secondary" disabled>Review test settings</button>
       </details>
+      <p id="selection-reason" class="hint notes"></p>
+      <div class="catalog-summary">
+        <button type="button" id="all-models" class="secondary" aria-controls="catalog"
+          aria-expanded="false" hidden>Show all matching models</button>
+        <p id="model-count" class="hint" role="status"></p>
+        <button id="clear-filters" class="quiet" type="button" hidden>Clear filters</button>
+      </div>
+      <p id="catalog-empty" class="hint notes" hidden>No models match those filters.</p>
+      <p id="guide-download-status" class="hint" role="status" hidden></p>
+      <button type="button" class="secondary" id="test-downloaded-model" hidden>Test this model</button>
+      <div class="catalog" id="catalog"></div>
+      <h2 class="sources-heading">How suggestions work</h2>
+      <details class="method">
+        <summary>Why these choices?</summary>
+        <p>We check your task and memory first. “Try what I have” favors installed models.
+          If two were in your latest complete quality test, we favor more full passes on
+          matching tasks. We skip errors and cutoffs. Ties go to the smaller package.</p>
+        <p>“Shortest measured wait” compares the time to the first words in saved Quick text
+          tests on matching hardware. “Smallest download” ignores local scores and times.
+          Use <a href="#history-title">History</a> to inspect timings and
+          <a href="#task-evals">Model quality</a> to review answers.</p>
+        <p>Local results require the same model fingerprint. A missing result means we
+          don’t have a comparable test. This guide works offline.</p>
+      </details>
+      <details class="method">
+        <summary>How memory estimates work</summary>
+        <p class="hint" id="guide-method"></p>
+        <p class="hint">Apple silicon shares memory with macOS and apps. On PCs with discrete graphics,
+          Ollama can run some layers from system RAM, which usually slows replies. Mixture-of-experts
+          models still need memory for their stored weights.</p>
+        <p class="hint"><a href="https://github.com/aamarnath1/llm-bench/blob/main/BENCHMARK-GUIDE.md#starting-points-by-memory"
+          rel="noreferrer">Model starting points by memory</a></p>
+        <p class="hint"><a href="https://modelfit.io/llm-memory-calculator/" rel="noreferrer">Explore memory sizes on ModelFit</a> · <a href="https://ollama.com/search" rel="noreferrer">Browse the Ollama catalog</a></p>
+      </details>
       <details id="coding-evidence" class="method" hidden>
         <summary>Hugging Face coding results for your memory budget</summary>
         <p id="coding-fit"></p>
@@ -731,29 +747,12 @@
             · MATH-500 pass@1 · 83.9%</li>
         </ul>
       </details>
-      <p id="selection-reason" class="hint notes"></p>
       <details class="method">
-        <summary>Why these choices?</summary>
-        <p>We check your task and memory first. “Try what I have” favors installed models.
-          If two were in your latest complete quality test, we favor more full passes on
-          matching tasks. We skip errors and cutoffs. Ties go to the smaller package.</p>
-        <p>“Shortest measured wait” compares the time to the first words in saved Quick text
-          tests on matching hardware. “Smallest download” ignores local scores and times.
-          Use <a href="#history-title">History</a> to inspect timings and
-          <a href="#task-evals">Model quality</a> to review answers.</p>
-        <p>Local results require the same model fingerprint. A missing result means we
-          don’t have a comparable test. This guide works offline.</p>
+        <summary>Inspect a local GGUF model</summary>
+        <label for="gguf-file">Choose a GGUF file to read its metadata in this browser.</label>
+        <input type="file" id="gguf-file" accept=".gguf">
+        <p id="gguf-status" role="status"></p>
       </details>
-      <div class="catalog-summary">
-        <button type="button" id="all-models" class="secondary" aria-controls="catalog"
-          aria-expanded="false" hidden>Show all matching models</button>
-        <p id="model-count" class="hint" role="status"></p>
-        <button id="clear-filters" class="quiet" type="button" hidden>Clear filters</button>
-      </div>
-      <p id="catalog-empty" class="hint notes" hidden>No models match those filters.</p>
-      <p id="guide-download-status" class="hint" role="status" hidden></p>
-      <button type="button" class="secondary" id="test-downloaded-model" hidden>Test this model</button>
-      <div class="catalog" id="catalog"></div>
       <p class="hint catalog-browse">Looking for other models? Browse Hugging Face for <a href="https://huggingface.co/models?pipeline_tag=text-generation" rel="noreferrer">text generation</a>, <a href="https://huggingface.co/models?pipeline_tag=image-text-to-text" rel="noreferrer">image understanding</a>, <a href="https://huggingface.co/models?pipeline_tag=text-to-image" rel="noreferrer">image generation</a>, or <a href="https://huggingface.co/models?search=abliterated" rel="noreferrer">models with modified refusal behavior</a>. Image generation requires separate software.</p>
       <p id="catalog-status" class="hint notes" role="status">Reading model estimates…</p>
 
@@ -761,9 +760,9 @@
     </section>
     <div data-view="history" hidden>
     <div class="intro banner">
-      <h1 id="history-title" tabindex="-1">Run history</h1>
-      <p>Compare the same test on two models. Start with the wait for the first words. For scores,
-        open <a href="#task-evals">Model quality</a>.</p>
+      <h1 id="history-title" tabindex="-1">Speed test history</h1>
+      <p>Compare saved runs on this computer. For answers and scores, open
+        <a href="#task-evals">Model quality</a>.</p>
       <svg viewBox="0 0 120 84" aria-hidden="true"><path d="M24 42a34 34 0 1 1 9 24M10 29l14 14 14-14M59 20v23l17 10"/></svg>
     </div>
     <section class="results" aria-labelledby="saved-title">
@@ -775,16 +774,17 @@
       <a href="#speed-test" id="history-start" hidden>Run a speed test →</a>
       <div id="single-run" class="hint notes" hidden></div>
       <div id="comparison" hidden>
-        <p class="hint notes">Choose two runs of the same test. Change one thing at a time, such as the model, so you can tell what made a difference.</p>
         <div class="run-pickers">
-          <label>Run A<select id="run-a"></select></label>
-          <label>Run B<select id="run-b"></select></label>
+          <label>First run · A<select id="run-a"></select></label>
+          <label>Compare with · B<select id="run-b"></select></label>
         </div>
+        <div class="run-snapshots" id="run-snapshots"></div>
         <p id="compare-summary" class="compare-summary" hidden></p>
         <details id="compare-details" class="method" hidden>
           <summary>What changed between these runs?</summary>
           <ul id="compare-note" class="hint"></ul>
         </details>
+        <h3 class="detail-title">Measurements and reports</h3>
         <p class="hint">Numbers in parentheses show how many trials supplied each measurement.</p>
         <div class="table-scroll" tabindex="0" role="region" aria-label="Run comparison table">
           <table>

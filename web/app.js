@@ -70,6 +70,7 @@ let savedRuns = [];
 let lastSavedRun = null;
 let lastRunModel = null;
 let historyRefresh = 0;
+let historyRevision = "";
 let presets = [];
 let chosenPreset = "short-v1";
 let auxiliaryBusy = false;
@@ -128,6 +129,7 @@ function showView() {
     byId(heading).focus({preventScroll: true});
   }
   if (view === "models") refreshGuideScores();
+  if ((view === "models" || view === "history") && !historyRefresh) refreshHistory();
   if (view === "eval") {
     if (evalProvider.value !== compatibleProvider.value && !evalProvider.disabled) {
       evalProvider.value = compatibleProvider.value;
@@ -250,6 +252,7 @@ function updateCatalogControls(busy) {
     const digest = catalogDigests[tag];
     const article = button.closest("article");
     const checked = article.dataset.checkedDigest;
+    article.querySelector(".availability").textContent = present ? "Installed" : "Download";
     const revision = article.querySelector(".catalog-revision");
     const differs = digest && !digest.startsWith(checked);
     article.dataset.fit = differs ? "Fit unknown" : article.dataset.catalogFit;
@@ -590,6 +593,7 @@ async function refreshGuideScores() {
     // Recommendations still work when the last check cannot be read.
   }
   if (requestId !== guideRequest) return;
+  if (JSON.stringify(guideQuality) === JSON.stringify(latest)) return;
   guideQuality = latest;
   if (byId("guided").open) updatePicker();
   filterCatalog();
@@ -888,7 +892,7 @@ function filterCatalog() {
     : priority === "speed" && !comparable
     ? "Run Quick text on two matching models to compare waits. Showing smaller downloads first."
     : expanded ? "All matches shown. Check each memory estimate before downloading."
-    : "Start with one model. You can compare two in Model quality.";
+    : "Estimates are for short tests. Check longer documents separately.";
   byId("model-count").textContent = entries.length
     ? `${visible.length} of ${matches.length} matches · Sizes checked ${catalogChecked}` : "";
 }
@@ -927,7 +931,7 @@ async function refreshGuide() {
   try {
     const {hardware, models, checked, context, coding, references} = await request("/api/guide");
     guideHardware = hardware;
-    refreshGuideScores();
+    if (currentView === "models") refreshGuideScores();
     guideBudget = coding.budget;
     if (references) {
       showReferences(references);
@@ -1003,7 +1007,9 @@ async function refreshGuide() {
       publisher.textContent = "Publisher model card";
       links.append(source, " · ", publisher);
       const task = document.createElement("p");
-      task.textContent = `${modelTasks[entry.task] || entry.task} · ${format.format(entry.download_bytes / 1e9)} GB download`;
+      task.className = "package-line";
+      task.append(evalElement("span", "", "availability"),
+        ` · ${format.format(entry.download_bytes / 1e9)} GB · ${modelTasks[entry.task] || entry.task}`);
       if (entry.minimum_ollama_version) task.append(` · Ollama ${entry.minimum_ollama_version}+`);
       const fit = document.createElement("p");
       fit.className = "fit-label";
@@ -1406,6 +1412,19 @@ function showComparison() {
   const selected = ["run-a", "run-b"].map((id) =>
     savedRuns.find((run) => run.run_id === byId(id).value));
   const [a, b] = selected;
+  byId("run-snapshots").replaceChildren(...selected.map((run, index) => {
+    const card = evalElement("section", "", "run-snapshot");
+    const label = index ? "B" : "A";
+    card.append(evalElement("h3", label + " · " + (run?.model.name || "Choose a run")));
+    if (!run) return card;
+    const wait = run.summary.metrics.first_text_ms;
+    card.append(evalElement("p", testName(run) + " · " + runtimeName(run), "hint"),
+      evalElement("strong", wait?.n ? seconds(wait.median) : "Unavailable"),
+      evalElement("span", " typical wait for first words"),
+      evalElement("p", run.summary.completed + " of " + run.preset.repetitions +
+        " trials finished · " + (run.summary.placement.join(" / ") || "Placement unknown"), "hint"));
+    return card;
+  }));
   const note = byId("compare-note");
   const plain = byId("compare-summary");
   const host = (run) => hardwareKey(run.host_hardware);
@@ -1506,22 +1525,30 @@ async function refreshHistory() {
   const button = byId("refresh-history");
   button.disabled = true;
   try {
-    const {runs} = await request("/api/history");
-    if (number !== historyRefresh) return;
+    const headers = historyRevision ? {"X-LLM-Bench-History": historyRevision} : {};
+    const {runs, revision, unchanged} = await request("/api/history", {headers});
+    if (number !== historyRefresh || unchanged) return;
+    historyRevision = revision || "";
     savedRuns = runs;
     updateControls();
     const dates = new Intl.DateTimeFormat(undefined, {dateStyle: "short", timeStyle: "short"});
+    const labels = savedRuns.map(run => {
+      const date = Date.parse(run.started_at);
+      return [run.model.name, runtimeName(run), testName(run),
+        Number.isFinite(date) && dates.format(date),
+        run.status === "running" ? "interrupted" : run.status].filter(Boolean).join(" · ");
+    });
     for (const [index, id] of ["run-a", "run-b"].entries()) {
       const select = byId(id);
       const previous = select.value;
-      select.replaceChildren(new Option("Choose a saved run", ""), ...savedRuns.map((run) => {
-        const date = Date.parse(run.started_at);
-        const label = [run.model.name, runtimeName(run), testName(run), Number.isFinite(date) && dates.format(date),
-          run.status === "running" ? "interrupted" : run.status].filter(Boolean).join(" · ");
-        return new Option(label, run.run_id);
-      }));
-      select.value = savedRuns.some((run) => run.run_id === previous)
-        ? previous : savedRuns[index]?.run_id ?? "";
+      select.replaceChildren(new Option("Choose a saved run", ""),
+        ...savedRuns.map((run, i) => new Option(labels[i], run.run_id)));
+      const first = savedRuns.find(run => run.run_id === byId("run-a").value);
+      const match = index && first && savedRuns.find(run => run !== first &&
+        run.status === "complete" && runtimeName(run) === runtimeName(first) &&
+        JSON.stringify(run.preset) === JSON.stringify(first.preset));
+      select.value = savedRuns.some(run => run.run_id === previous)
+        ? previous : (match || savedRuns[index])?.run_id || "";
     }
     byId("history-start").hidden = savedRuns.length !== 0;
     const single = byId("single-run");
@@ -1540,7 +1567,7 @@ async function refreshHistory() {
       single.append(historyLinks(savedRuns[0]));
     }
     byId("comparison").hidden = savedRuns.length < 2;
-    status.textContent = savedRuns.length > 1 ? "Open a timing label in the table to learn what it measures."
+    status.textContent = savedRuns.length > 1 ? `${savedRuns.length} saved runs. Pick the same test on both sides for a fair comparison.`
       : savedRuns.length ? "Run another test to compare results."
       : "No saved speed tests yet. Complete a timed test to save your first report here.";
     if (savedRuns.length > 1) showComparison();
@@ -1548,6 +1575,8 @@ async function refreshHistory() {
     if (number === historyRefresh) {
       status.textContent = error.message;
       savedRuns = [];
+      historyRevision = "";
+      byId("comparison").hidden = byId("single-run").hidden = true;
       filterCatalog();
     }
   } finally {
@@ -2049,6 +2078,12 @@ function questionReview(results, settings) {
   }
   const filter = evalElement("select");
   filter.setAttribute("aria-label", "Filter questions");
+  const search = evalElement("input");
+  search.type = "search";
+  search.placeholder = "Find a question by name";
+  search.setAttribute("aria-label", "Find a question by name");
+  const toolbar = evalElement("div", "", "review-toolbar");
+  toolbar.append(filter, search);
   const choices = {all: "All questions", flags: "Reliability warnings", misses: "Missed checks"};
   if (comparison) Object.assign(choices, outcomes);
   for (const [value, label] of Object.entries(choices)) filter.add(new Option(label, value));
@@ -2062,7 +2097,10 @@ function questionReview(results, settings) {
   function draw() {
     list.replaceChildren();
     const choice = filter.value;
+    const query = search.value.trim().toLowerCase().replaceAll("-", " ");
     matches = rows.filter(row => {
+      if (query && !(row.group + " " + row.id).toLowerCase().replaceAll("-", " ")
+        .includes(query)) return false;
       if (choice === "all" || choice === row.outcome) return true;
       const sides = [row.baseline, row.candidate].filter(Boolean);
       if (choice === "flags") return sides.some(item => warningLabels(item).length);
@@ -2106,7 +2144,7 @@ function questionReview(results, settings) {
     const shown = list.childElementCount;
     total.textContent = matches.length
       ? `Showing ${shown} of ${matches.length} · ${rows.length} attempts in this report`
-      : "No matching attempts. Choose a different filter.";
+      : "No matches. Clear the search or change the filter.";
     more.hidden = shown === matches.length;
     all.hidden = shown + batch >= matches.length;
     if (start) list.children[start].querySelector("summary").focus();
@@ -2118,7 +2156,8 @@ function questionReview(results, settings) {
     button.classList.add("review-action");
   }
   filter.addEventListener("change", draw);
-  section.append(filter, total, list, more, all);
+  search.addEventListener("input", draw);
+  section.append(toolbar, total, list, more, all);
   draw();
   return section;
 }
@@ -2199,6 +2238,10 @@ function showEvalResults(results, settings) {
   const profiles = {quick: "Quick check", standard: "Standard", full: "Full pack"};
   const profile = {agents: "Agent decisions", programs: "Restricted programs",
     ...profiles}[settings.profile] || settings.pack.name;
+  const title = evalElement("p", profile + " · " + settings.pack.tasks +
+    " tasks per model · " + settings.reps + (settings.reps === 1 ? " pass" : " passes"),
+    "report-context");
+  container.prepend(title);
   const context = [settings.runtime || "Ollama", profile, `${settings.pack.tasks} task${settings.pack.tasks === 1 ? "" : "s"} per model`, `${settings.reps} run${settings.reps === 1 ? "" : "s"} per task`,
     `Thinking: ${settings.think}`, `Pack ${settings.pack.sha256.slice(0, 12)}`];
   if (settings.pack.options?.num_predict) {
@@ -2229,7 +2272,9 @@ function showEvalResults(results, settings) {
       const explanation = summary.overall == null
         ? "No task groups scored yet."
         : `The task groups averaged ${Math.round(summary.overall * 100)}% credit. Each group counts equally.`;
-      card.append(evalElement("p", score, "eval-score"), evalElement("p", explanation));
+      const credit = evalElement("p", score, "eval-score");
+      credit.append(evalElement("span", " Group score"));
+      card.append(credit, evalElement("p", explanation, "hint"));
     }
     if (settings.profile?.startsWith("reasoning")) {
       for (const [group, grade] of Object.entries(summary.groups || {})) {
@@ -2244,7 +2289,7 @@ function showEvalResults(results, settings) {
     }
     if (!summary.ifeval && tasks.length) {
       const passed = tasks.filter((task) => task.status === "ok" && task.score === 1).length;
-      card.append(evalElement("p", `Got every check right on ${passed} of ${tasks.length} attempts.`));
+      card.append(evalElement("p", `${passed} of ${tasks.length} attempts fully correct`, "full-passes"));
     }
     const clipped = tasks.filter((task) => task.output_limit).length;
     if (clipped) {
@@ -2253,7 +2298,7 @@ function showEvalResults(results, settings) {
     const diagnostics = evalElement("details", "", "method");
     diagnostics.append(evalElement("summary", "How reliable was this result?"));
     if (!settings.runtime || settings.runtime === "Ollama") {
-      const panel = settings.profile === "quick" ? diagnostics : card;
+      const panel = diagnostics;
       panel.append(evalElement("p", `${speed} generation speed · ${wait} to first output after load`));
     }
     const coverage = (result.attempted ?? tasks.length) + "/" + settings.pack.tasks * settings.reps;
@@ -2678,5 +2723,4 @@ showView();
 refreshModels();
 loadPresets();
 refreshGuide();
-refreshHistory();
 poll();
