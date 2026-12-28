@@ -17,9 +17,10 @@ jobs:
           - os: windows-2025
             archive: llm-bench-windows-x64.zip
             digest: 2c9b4d9a0ff134a5df59cc1dbf65d18522228b3cc1256baa0025416b5d0c5fd4
-          - os: macos-26
+          - os: macos-15
             archive: llm-bench-macos-arm64.zip
             digest: 874942aaa85ef8aa7d96d622e87713b4ddeccc3513df0c9a58e41ad8813260c0
+    name: First launch on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     env:
@@ -36,6 +37,7 @@ jobs:
           if ((Get-FileHash $zip).Hash -ne $env:DIGEST) { throw 'Checksum mismatch' }
           if (Get-Command ollama -ErrorAction SilentlyContinue) { throw 'Ollama already installed' }
           if ($IsMacOS) {
+            if ((uname -m) -ne "arm64") { throw "Apple Silicon required" }
             ditto -x -k $zip $dir
             $bundle = "$dir/LLM Bench/LLM Bench.app"
             codesign --verify --deep --strict $bundle
