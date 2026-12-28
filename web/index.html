@@ -118,6 +118,24 @@
           <a href="#basalt">Basalt</a> or <a href="#compatible">another local server</a>?</p>
       </section>
       </div>
+      <section id="recent" class="recent" aria-label="Recent activity">
+        <div id="latest-speed" hidden>
+          <h2>Latest speed test</h2>
+          <p id="recent-name"></p>
+          <p class="hint" id="recent-time"></p>
+          <a href="#history-title">Compare speed tests</a>
+        </div>
+        <div>
+          <h2>What do you want to try?</h2>
+          <p class="hint">See suggestions for this computer. You decide what to download.</p>
+          <div class="goals">
+            <a href="#model-guide" data-goal="General text">Writing</a>
+            <a href="#model-guide" data-goal="Code">Coding</a>
+            <a href="#model-guide" data-goal="Reasoning">Reasoning</a>
+            <a href="#model-guide" data-goal="Images and text">Images</a>
+          </div>
+        </div>
+      </section>
       <section class="overview-destinations" aria-labelledby="destinations-title">
         <h2 id="destinations-title">Explore your options</h2>
         <div class="start-cards">
@@ -210,7 +228,7 @@
       </ol>
       <div class="learn-grid">
         <section>
-          <h2>What are tokens per second?</h2>
+          <h2 id="learn-speed" tabindex="-1">What are tokens per second?</h2>
           <p>Writing speed tells you how many tokens the model generates each second.
             At 20 tokens per second (tok/s), another 100 tokens take about 5 seconds.
             This can include thinking you don’t see.</p>
@@ -265,7 +283,7 @@
             <p class="hint">This counts only the numbers. File overhead and working memory
               add to the total. Use Models for a download estimate.</p>
           </figure>
-          <details open><summary>How much memory do I need?</summary>
+          <details open id="learn-memory"><summary tabindex="0">How much memory do I need?</summary>
             <p>Download size is disk space. RAM is working memory. VRAM is memory on a
               graphics card. Apple silicon shares one pool. A CPU is the main processor. A GPU is a processor
               built for many calculations at once. When a model splits work between
@@ -284,7 +302,7 @@
             <p>After a test, compare the estimate with Ollama’s loaded model reading.
               Other apps and the runtime need space too. Leave room for them.</p>
           </details>
-          <details><summary>How do I check quality?</summary>
+          <details id="learn-quality"><summary tabindex="0">How do I check quality?</summary>
             <p>Try asking for exactly three bullets with no introduction. Count the
               bullets, then check the facts separately. A format check can pass even
               when the answer is wrong. <a href="#task-evals">Try five checks</a>.</p>
@@ -333,7 +351,9 @@
       <div id="preset" class="test-choices"></div>
       <button type="button" id="more-speed" class="quiet" aria-expanded="false"
         aria-controls="preset">Show all speed tests</button>
+      <button type="button" id="quick-reset" class="quiet" hidden>Use Quick text</button>
       <p id="preset-description" class="hint" aria-live="polite">Loading test options…</p>
+      <a class="hint" href="#learn-speed">What do these timings mean?</a>
     </fieldset>
     </div>
     <div class="workspace">
@@ -557,6 +577,7 @@
                 <option value="ifeval-full">IFEval full · 541 prompts</option>
               </optgroup>
             </select>
+            <a class="hint" href="#learn-quality">How should I judge an answer?</a>
             <p class="hint" id="eval-profile-help"></p>
             <button type="button" class="secondary" aria-expanded="false"
               aria-controls="eval-profile" id="eval-more">Show all test sets</button>
@@ -684,6 +705,8 @@
         <div id="pick-info" class="hint" aria-live="polite"></div>
         <button id="pick-start" type="button" class="secondary" disabled>Review test settings</button>
       </details>
+      <h2 id="shortlist-title">Suggested models</h2>
+      <a class="hint" href="#learn-memory">How much memory will a model need?</a>
       <p id="selection-reason" class="hint notes"></p>
       <div class="catalog-summary">
         <button type="button" id="all-models" class="secondary" aria-controls="catalog"
@@ -770,10 +793,26 @@
     <div data-view="history" hidden>
     <div class="intro banner">
       <h1 id="history-title" tabindex="-1">Results</h1>
-      <p>Compare saved speed tests on this computer. For answers and scores, open
-        <a href="#task-evals">Model quality</a>.</p>
+      <p>Review saved tests on this computer. Each report keeps its own settings and results.</p>
       <svg viewBox="0 0 120 84" aria-hidden="true"><path d="M24 42a34 34 0 1 1 9 24M10 29l14 14 14-14M59 20v23l17 10"/></svg>
     </div>
+    <div class="result-switch" role="group" aria-label="Saved tests">
+      <button id="speed-tab" aria-pressed="true" aria-controls="speed-archive">Speed tests</button>
+      <button id="quality-tab" aria-pressed="false" aria-controls="quality-archive">Quality reports</button>
+    </div>
+    <section class="results" id="quality-archive" aria-labelledby="archive-title" hidden>
+      <div class="result-header">
+        <h2 id="archive-title">Saved quality reports</h2>
+        <button class="quiet" id="reload-archive">Refresh reports</button>
+      </div>
+      <p id="archive-status" role="status" class="hint"></p>
+      <label for="archive-choice" id="archive-label" hidden>Report by last saved time</label>
+      <select id="archive-choice" hidden></select>
+      <a id="archive-download" hidden>Download report</a>
+      <div id="archive-content" class="eval-results"></div>
+      <a href="#task-evals">Open Model quality</a>
+    </section>
+    <div id="speed-archive">
     <section class="results" aria-labelledby="saved-title">
       <div class="result-header">
         <h2 id="saved-title">Saved speed tests</h2>
@@ -813,6 +852,7 @@
       <p class="hint">Network delay and server load affect cloud replies. Different models
         split text into different tokens, so tokens per second alone can mislead.</p>
     </section>
+    </div>
     </div>
     <dialog id="handoff-dialog" aria-labelledby="handoff-dialog-title">
       <form method="dialog"><button class="quiet" aria-label="Close model setup">Close</button></form>

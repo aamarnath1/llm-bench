@@ -125,7 +125,8 @@ function showConnection(state, label) {
 
 function showView() {
   const hash = window.location.hash;
-  const view = {"#learn": "learn", "#basalt": "benchmark", "#model-guide": "models", "#history-title": "history", "#task-evals": "eval",
+  const topic = ["#learn-speed", "#learn-memory", "#learn-quality"].includes(hash);
+  const view = topic ? "learn" : {"#learn": "learn", "#basalt": "benchmark", "#model-guide": "models", "#history-title": "history", "#task-evals": "eval",
     "#speed-test": "benchmark", "#setup-title": "benchmark", "#lm-studio": "benchmark",
     "#compatible": "benchmark"}[hash] || "home";
   currentView = view;
@@ -142,6 +143,13 @@ function showView() {
     window.scrollTo(0, 0);
     byId(heading).focus({preventScroll: true});
   }
+  if (topic) {
+    const lesson = byId(hash.slice(1));
+    if (lesson.tagName === "DETAILS") lesson.open = true;
+    (lesson.querySelector("summary") || lesson).focus({preventScroll: true});
+    lesson.scrollIntoView({block: "start"});
+  }
+  if (view === "history" && !byId("quality-archive").hidden) loadArchive();
   if (view === "models") refreshGuideScores();
   if ((view === "models" || view === "history") && !historyRefresh) refreshHistory();
   if (view === "eval") {
@@ -322,6 +330,8 @@ function updateFirstRun(busy) {
   }
   const entry = matching.find((item) => catalogInstalled[item.tag] === firstModel.value);
   const inventoryReady = !checkingFirstRun && ollamaOnline;
+  byId("first-run-title").textContent = !inventoryReady ? "Connect to Ollama"
+    : !names.length ? "Get your first model" : "Try an installed model";
   const action = byId("first-run-button");
   action.hidden = !inventoryReady || !names.length;
   action.disabled = busy || !firstModel.value || !presets.some(({id}) => id === "answer-v1");
@@ -395,6 +405,7 @@ function describePreset() {
   showSpeedChoices(moreSpeed.getAttribute("aria-expanded") === "true");
   const preset = presets.find((choice) => choice.id === chosenPreset);
   if (!preset) return;
+  byId("quick-reset").hidden = preset.id === "short-v1";
   const startup = preset.id === "cold-v1";
   const first = startup ? "1 startup request" : "1 warm-up";
   byId("preset-description").textContent = `${testChoices[preset.id][2]} ${first} · ${preset.repetitions} measured trials.`;
@@ -886,6 +897,8 @@ function filterCatalog() {
       return fits.indexOf(a.dataset.fit) - fits.indexOf(b.dataset.fit)
         || Number(a.dataset.bytes) - Number(b.dataset.bytes);
     });
+  byId("shortlist-title").textContent = expanded ? "All matching models"
+    : ranked.length ? "Suggestions for this computer" : "Models to review";
   const visible = expanded ? ranked.concat(others) : (ranked.length ? ranked : others).slice(0, 3);
   for (const entry of entries) {
     entry.hidden = !visible.includes(entry);
@@ -982,7 +995,8 @@ async function refreshGuide() {
       "We compare against one GPU’s total memory or installed RAM minus 4 GiB or 10%, " +
       "whichever reserve is larger. On Apple silicon we reserve 2 GiB or 25%, whichever is larger.";
     const taskFilter = byId("catalog-task");
-    const currentTask = taskFilter.value;
+    const currentTask = taskFilter.dataset.pending || taskFilter.value;
+    delete taskFilter.dataset.pending;
     const tasks = [...new Set(models.map((entry) => entry.task))].sort();
     taskFilter.replaceChildren(new Option("All uses", ""), ...tasks.map((name) =>
       new Option(name, name)));
@@ -1119,6 +1133,17 @@ function showRun({running: active, stopping: stopPending, result, memory, error,
   qualityRunning = quality_running === true;
   qualityStopping = quality_stopping === true;
   stopping = stopPending;
+  const latest = byId("latest-speed");
+  latest.hidden = !result || active || Boolean(error);
+  if (!latest.hidden) {
+    const wait = result.summary.metrics.first_text_ms;
+    byId("recent-name").textContent = [result.model.name, testName(result), runtimeName(result)]
+      .join(" · ");
+    byId("recent-time").textContent = result.status === "complete"
+      ? wait.n ? "Typical wait for first words " + comparisonTime(wait.median)
+        : "No visible reply was measured."
+      : "Incomplete test. Review the saved trials before comparing.";
+  }
   const lmStudio = result?.preset.id === lmPreset;
   const compatible = result?.preset.id === compatiblePreset;
   const runtime = compatible ? result.preset.runtime || "Compatible" : lmStudio ? "LM Studio" : "";
@@ -1540,6 +1565,65 @@ function showComparison() {
   setRows("compare-rows", rows);
 }
 
+let archiveRequest = 0;
+const archive = byId("archive-choice");
+const archiveStatus = byId("archive-status");
+const archiveContent = byId("archive-content");
+const archiveDownload = byId("archive-download");
+
+async function loadArchive(refresh = true) {
+  const requestId = ++archiveRequest;
+  archiveDownload.hidden = true;
+  archiveContent.replaceChildren();
+  archiveStatus.textContent = "Loading saved reports…";
+  try {
+    if (refresh) {
+      const previous = archive.value;
+      archive.hidden = byId("archive-label").hidden = true;
+      const {reports} = await request("/api/quality-history");
+      if (requestId !== archiveRequest) return;
+      archive.replaceChildren(...reports.map(item => {
+        const saved = new Date(item.modified * 1000).toLocaleString();
+        return new Option([saved, item.models.join(" vs "), item.profile, item.runtime,
+          item.status].filter(Boolean).join(" · "), item.id);
+      }));
+      if (!reports.length) {
+        archiveStatus.textContent = "No saved quality reports yet. Run a quick check to get started.";
+        return;
+      }
+      if (reports.some(item => item.id === previous)) archive.value = previous;
+      archive.hidden = byId("archive-label").hidden = false;
+    }
+    const id = archive.value;
+    const state = await request("/api/quality-history/" + id);
+    if (requestId !== archiveRequest) return;
+    if (state.report !== "/eval-reports/" + id + "/report.md") throw Error("Mismatched report");
+    showEvalResults(state.results, state, archiveContent);
+    archiveDownload.href = archiveDownload.dataset.reportPath = state.report;
+    archiveDownload.dataset.reportName = "quality-report.md";
+    archiveDownload.hidden = false;
+    archiveStatus.textContent = state.status === "complete" ? "Saved report · Read only"
+      : "Incomplete report · Check errors and missing attempts before comparing.";
+  } catch {
+    if (requestId !== archiveRequest) return;
+    archiveContent.replaceChildren();
+    archiveStatus.textContent = "Could not open this report. Refresh the list or choose another.";
+  }
+}
+archiveDownload.addEventListener("click", downloadReport);
+archive.addEventListener("change", () => loadArchive(false));
+byId("reload-archive").addEventListener("click", () => loadArchive());
+for (const kind of ["speed", "quality"]) {
+  byId(kind + "-tab").addEventListener("click", () => {
+    for (const name of ["speed", "quality"]) {
+      byId(name + "-tab").setAttribute("aria-pressed", String(name === kind));
+      byId(name + "-archive").hidden = name !== kind;
+    }
+    if (kind === "quality") loadArchive();
+    else refreshHistory();
+  });
+}
+
 async function refreshHistory() {
   const number = ++historyRefresh;
   const status = byId("history-status");
@@ -1679,6 +1763,22 @@ async function downloadModel(tag) {
 }
 download.addEventListener("click", () => downloadModel(starter));
 byId("refresh-hardware").addEventListener("click", refreshGuide);
+for (const link of document.querySelectorAll("[data-goal]")) {
+  link.addEventListener("click", () => {
+    const select = byId("catalog-task");
+    for (const id of filters) byId(id).value = "";
+    select.value = link.dataset.goal;
+    if (!select.value) select.dataset.pending = link.dataset.goal;
+    showCatalog(false);
+  });
+}
+byId("quick-reset").addEventListener("click", () => {
+  const radio = presetPicker.querySelector('[value="short-v1"]');
+  if (!radio || radio.disabled) return;
+  radio.click();
+  showSpeedChoices(false);
+  radio.focus();
+});
 const allModels = byId("all-models");
 function showCatalog(expanded) {
   allModels.setAttribute("aria-expanded", String(expanded));
@@ -2251,8 +2351,7 @@ function qualityDiagnostics(card, result, settings) {
 }
 
 
-function showEvalResults(results, settings) {
-  const container = byId("eval-results");
+function showEvalResults(results, settings, container = byId("eval-results")) {
   container.replaceChildren();
   if (!results?.length) return;
   showDecision(container, settings);
@@ -2310,7 +2409,12 @@ function showEvalResults(results, settings) {
     }
     if (!summary.ifeval && tasks.length) {
       const passed = tasks.filter((task) => task.status === "ok" && task.score === 1).length;
-      card.append(evalElement("p", `${passed} of ${tasks.length} attempts fully correct`, "full-passes"));
+      const passes = evalElement("progress", "", "pass-meter");
+      passes.max = tasks.length;
+      passes.value = passed;
+      passes.setAttribute("aria-label", "Fully correct attempts");
+      card.append(evalElement("p", `${passed} of ${tasks.length} attempts fully correct`,
+        "full-passes"), passes);
     }
     const clipped = tasks.filter((task) => task.output_limit).length;
     if (clipped) {

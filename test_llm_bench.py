@@ -101,6 +101,31 @@ class ReportTests(unittest.TestCase):
         trial["residency"] = {}
         self.assertIsNone(memory_reading(run))
 
+    def test_saved_quality_is_separate_from_running_job(self) -> None:
+        """Only list readable, correctly associated reports without returning replies."""
+        with TemporaryDirectory() as temp, BenchServer(0, 0, Path(temp) / "speed") as server:
+            server.eval_state = {"status": "running"}
+            identifier = "a" * 32
+            folder = server.eval_output / identifier
+            folder.mkdir(parents=True)
+            path = folder / "dashboard.json"
+            report = dict(status="stopped", pack=dict(sha256="f" * 64), profile="quick",
+                          report=f"/eval-reports/{identifier}/report.md",
+                          results=[dict(model="demo", summary={}, tasks=[dict(text="private")])])
+            path.write_text(json.dumps(report), encoding="utf8")
+            self.assertEqual(server.saved_quality(identifier), report)
+            items = server.quality_history()
+            self.assertEqual(items[0]["models"], ["demo"])
+            self.assertNotIn("private", json.dumps(items))
+            self.assertIsNone(server.saved_quality("../escape"))
+            for change in ({"status": "running"}, {"report": "/elsewhere"}, {"results": []}):
+                path.write_text(json.dumps({**report, **change}), encoding="utf8")
+                self.assertEqual(server.quality_history(), [])
+            path.write_bytes(b"{")
+            self.assertEqual(server.quality_history(), [])
+            self.assertEqual(server.restore_eval(), {"status": "idle"})
+            self.assertEqual(server.eval_state, {"status": "running"})
+
     def test_basalt_discovery_uses_selected_loopback_port(self) -> None:
         with TemporaryDirectory() as directory, BenchServer(0, 0, Path(directory)) as server:
             worker = Thread(target=server.serve_forever, daemon=True)

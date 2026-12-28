@@ -733,3 +733,36 @@ h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus { outline: none; }
   #theme { position: fixed; bottom: 14px; left: 14px; z-index: 4; }
   main.shell { padding-bottom: 82px; }
 }
+
+.recent {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(355px, 100%), 1fr));
+  gap: 16px;
+  margin-top: 20px;
+}
+.recent > div {
+  background: var(--panel);
+  padding: 18px 22px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.recent h2 { font-size: 1.1rem; margin-bottom: 6px; }
+.recent a { display: inline-block; margin-top: 10px; }
+.goals, .result-switch { display: flex; flex-wrap: wrap; gap: 8px; }
+.goals a, .result-switch button {
+  padding: 8px 14px;
+  color: var(--accent);
+  background: var(--subtle);
+  border-radius: 8px;
+  font-size: .92rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+.goals a:hover, .result-switch button:hover { text-decoration: underline; }
+.result-switch { margin: 16px 0; }
+.result-switch button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+#archive-choice { width: 100%; margin-bottom: 12px; }
+#archive-content { overflow-wrap: anywhere; margin-bottom: 20px; }
+#shortlist-title { margin-top: 20px; font-size: 1.2rem; }
+.pass-meter { display: block; width: 100%; accent-color: var(--accent); margin: 5px 0; }

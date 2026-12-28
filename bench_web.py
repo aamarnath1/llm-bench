@@ -370,11 +370,56 @@ class BenchServer(ThreadingHTTPServer):
                     if RUN_ID.fullmatch(report.parent.name):
                         saved = read_object(report.read_bytes())
                         yield saved
-                except (OSError, BenchError):
+                except (OSError, BenchError, ValueError):
                     continue
         except OSError:
             pass
 
+
+    def saved_quality(self, identifier: str) -> dict | None:
+        """Read a finished dashboard without changing the active job or its exports."""
+        if not RUN_ID.fullmatch(identifier):
+            return None
+        folder = self.eval_output / identifier
+        try:
+            path = folder / "dashboard.json"
+            if path.resolve().parent != self.eval_output.resolve() / identifier:
+                return None
+            state = json.loads(path.read_bytes())
+            if not isinstance(state, dict):
+                return None
+            prefix = f"/eval-reports/{identifier}"
+            rows = state.get("results")
+            if (state.get("report") != f"{prefix}/report.md"
+                    or state.get("status") not in ("complete", "failed", "stopped")
+                    or not isinstance(state.get("pack"), dict)
+                    or not isinstance(state["pack"].get("sha256"), str)
+                    or not isinstance(rows, list) or not rows
+                    or not all(isinstance(row, dict) and isinstance(row.get("model"), str)
+                               and isinstance(row.get("summary"), dict)
+                               and isinstance(row.get("tasks"), list) for row in rows)):
+                return None
+            if state.get("evidence") != f"{prefix}/evidence.zip":
+                state.pop("evidence", None)
+            return state
+        except (OSError, ValueError, RuntimeError):
+            return None
+
+    def quality_history(self) -> list[dict]:
+        """List saved reports newest first. Leave answers out of the picker response."""
+        items = []
+        for path in self.eval_output.glob("*/dashboard.json"):
+            identifier = path.parent.name
+            try:
+                modified = path.stat().st_mtime
+            except OSError:
+                continue
+            state = self.saved_quality(identifier)
+            if state:
+                items.append(dict(id=identifier, modified=modified, status=state["status"],
+                                  profile=state.get("profile"), runtime=state.get("runtime"),
+                                  models=[row["model"] for row in state["results"]]))
+        return sorted(items, key=lambda item: item["modified"], reverse=True)
 
     def refresh_scores(self, hardware: dict) -> None:
         """Keep long-document evidence separate from the latest comparable task scores."""
@@ -871,6 +916,14 @@ class BenchHandler(BaseHTTPRequestHandler):
                     self.respond(200, body, "application/zip", "task-evidence.zip")
                 else:
                     self.respond(200, body, "text/markdown", "task-eval-report.md")
+        elif self.path == "/api/quality-history":
+            self.respond_json(200, {"reports": self.server.quality_history()})
+        elif match := re.fullmatch(r"/api/quality-history/([a-f0-9]{32})", self.path):
+            state = self.server.saved_quality(match[1])
+            if state is None:
+                self.respond_json(404, {"error": "Saved quality report unavailable."})
+            else:
+                self.respond_json(200, state)
         elif self.path == "/api/history":
             revision, runs = self.server.history_snapshot()
             if self.headers.get("X-LLM-Bench-History") == revision:
