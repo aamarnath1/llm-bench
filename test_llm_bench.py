@@ -191,10 +191,18 @@ class ReportTests(unittest.TestCase):
             view = {"X-LLM-Bench-View": "quality"}
             self.assertEqual(fetch("br, gzip", view)["results"][0]["tasks"][0],
                              {"text": task["text"]})
+            cached = server.quality_cache
+            self.assertIsNotNone(cached)
+            self.assertEqual(fetch("gzip", view), fetch("identity", view))
+            self.assertIs(server.quality_cache, cached)
             known = {**view, "X-LLM-Bench-Report": "/first"}
             self.assertNotIn("results", fetch("gzip", known))
             server.eval_state["report"] = "/next"
-            self.assertIn("results", fetch("gzip", known))
+            server.eval_state["results"] = [{"tasks": [dict(task, text="new answer")]}]
+            changed = fetch("gzip", known)
+            self.assertEqual(changed["results"][0]["tasks"][0]["text"], "new answer")
+            self.assertEqual(changed["report"], "/next")
+            task = server.eval_state["results"][0]["tasks"][0]
             self.assertEqual(fetch("gzip;q=0", {})["results"][0]["tasks"][0], task)
             server.publish(b'{}')
             rev = server.snapshot()["checkpoint"]
@@ -558,6 +566,14 @@ class ReportTests(unittest.TestCase):
                         response = connection.getresponse()
                         self.assertEqual(response.status, 200)
                         self.assertIn(b"Checkpoint saved during the run", response.read())
+                        revision, rows = dashboard.history_snapshot()
+                        self.assertEqual(rows, history)
+                        connection.request("GET", "/api/history", headers={
+                            "X-LLM-Bench-Session": dashboard.credential,
+                            "X-LLM-Bench-History": revision,
+                        })
+                        self.assertEqual(json.loads(connection.getresponse().read()),
+                                         dict(unchanged=True, revision=revision))
                     finally:
                         connection.close()
                     self.assertFalse((folder / "summary.md").exists())
@@ -566,6 +582,15 @@ class ReportTests(unittest.TestCase):
                     thread.join(timeout=5)
                 dashboard.running = True
                 self.assertEqual(dashboard.history(), [])
+                dashboard.running = False
+                self.assertEqual(dashboard.history(), history)
+                checkpoint = folder / "result.json"
+                stamp = checkpoint.stat().st_mtime_ns
+                checkpoint.write_bytes(b"!" * checkpoint.stat().st_size)
+                os.utime(checkpoint, ns=(stamp, stamp))
+                new_revision, rows = dashboard.history_snapshot()
+                self.assertNotEqual(new_revision, revision)
+                self.assertEqual(rows, [])
 
 
 if __name__ == "__main__":

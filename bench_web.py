@@ -183,6 +183,7 @@ class BenchServer(ThreadingHTTPServer):
         self.output = output
         self.eval_output = output.parent / "tasks"
         self.lock = Lock()
+        self.history_cache: dict[tuple[str, bytes], dict] = {}
         self.latest, self.checkpoint = self.restore()
         self.running = False
         self.stop = Event()
@@ -190,6 +191,7 @@ class BenchServer(ThreadingHTTPServer):
         self.pull = {"status": "idle"}
         self.references = References(output.parent / "references")
         self.eval_state = self.restore_eval()
+        self.quality_cache: tuple[str, bytes] | None = None
         self.guide_key = None
         self.guide = {}
         self.compatible_running = False
@@ -249,12 +251,13 @@ class BenchServer(ThreadingHTTPServer):
 
     def restore(self) -> tuple[str | None, bytes | None]:
         """Recover the newest coherent checkpoint even if Markdown was never written."""
-        for run, payload in self.saved_runs():
-            return run["run_id"], payload
+        for identifier, payload in self.checkpoints():
+            if self.validate_checkpoint(identifier, payload):
+                return identifier, payload
         return None, None
 
-    def saved_runs(self, exclude: str | None = None) -> Iterator[tuple[dict, bytes]]:
-        """Yield validated checkpoints from newest to oldest."""
+    def checkpoints(self, exclude: str | None = None) -> Iterator[tuple[str, bytes]]:
+        """Read checkpoints newest first, including changes that preserve file size."""
         candidates = []
         for path in self.output.glob("*/result.json"):
             if path.parent.name != exclude and RUN_ID.fullmatch(path.parent.name):
@@ -264,35 +267,58 @@ class BenchServer(ThreadingHTTPServer):
                     continue
         for _, path in sorted(candidates, reverse=True):
             try:
-                payload = path.read_bytes()
-                run = json.loads(payload)
-                if run["run_id"] != path.parent.name:
-                    continue
-                summary = summarize(run)
-                if summary != run["summary"]:
-                    continue
-                render(run, summary=summary)
-            except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
+                yield path.parent.name, path.read_bytes()
+            except OSError:
                 continue
-            yield run, payload
+
+    @staticmethod
+    def validate_checkpoint(identifier: str, payload: bytes) -> dict | None:
+        """Recompute the report before trusting a new or changed file."""
+        try:
+            run = json.loads(payload)
+            if run["run_id"] != identifier:
+                return None
+            summary = summarize(run)
+            if summary != run["summary"]:
+                return None
+            render(run, summary=summary)
+            return run
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
+            return None
 
     def history(self) -> list[dict]:
-        """Return saved run summaries without sending raw trial data for every run."""
+        """Return the complete history for callers without a previous snapshot."""
+        return self.history_snapshot()[1]
+
+    def history_snapshot(self) -> tuple[str, list[dict]]:
+        """Reuse only validated summaries from identical files, retaining current rows only."""
         with self.lock:
             active = self.latest if self.running else None
-        rows = []
-        for run, _ in self.saved_runs(exclude=active):
-            identifier = run["run_id"]
-            rows.append({
-                **{key: run.get(key) for key in (
-                    "run_id", "started_at", "status", "model", "ollama_version",
-                    "preset", "summary", "host_hardware",
-                )},
-                "markdown": True,
-                "memory": memory_reading(run),
-                "prompt_cache": prompt_cache_evidence(run),
-            })
-        return rows
+            prior = self.history_cache
+        current = {}
+        revision = sha256()
+        for identifier, payload in self.checkpoints(exclude=active):
+            digest = sha256(payload).digest()
+            key = (identifier, digest)
+            row = prior.get(key)
+            if row is None:
+                run = self.validate_checkpoint(identifier, payload)
+                if run is None:
+                    continue
+                row = {
+                    **{field: run.get(field) for field in (
+                        "run_id", "started_at", "status", "model", "ollama_version",
+                        "preset", "summary", "host_hardware",
+                    )},
+                    "markdown": True,
+                    "memory": memory_reading(run),
+                    "prompt_cache": prompt_cache_evidence(run),
+                }
+            current[key] = row
+            revision.update(digest)
+        with self.lock:
+            self.history_cache = current
+        return revision.hexdigest(), list(current.values())
 
     def start(self, name: str, preset_id: str = SHORT, provider: str = "compatible") -> bool:
         """Start a job unless this server already owns an active run."""
@@ -392,6 +418,7 @@ class BenchServer(ThreadingHTTPServer):
                            or self.eval_state.get("plan") != plan):
                 return False
             self.stop.clear()
+            self.quality_cache = None
             self.eval_state = {"status": "running", "done": 0, "total": None,
                                "profile": profile, "reps": reps, "think": think, "plan": plan}
             Thread(target=self.eval_work, args=(names, profile, reps, think, provider, resume),
@@ -671,17 +698,22 @@ class BenchHandler(BaseHTTPRequestHandler):
                 and not self.path.startswith("/bootstrap/"):
             super().log_message(format, *args)
 
+    def accepts_gzip(self) -> bool:
+        """Only use gzip when explicitly accepted without restrictions."""
+        return "gzip" in self.headers.get("Accept-Encoding", "").lower().replace(" ", "").split(",")
+
     def respond(self, status: int, body: bytes, mime: str, filename: str = "",
-                content_security_policy: str = "default-src 'self'; frame-ancestors 'none'") -> None:
+                content_security_policy: str = "default-src 'self'; frame-ancestors 'none'",
+                *, compressed: bool = False) -> None:
         """Return an uncached response with no external resource permissions."""
         compress = (len(body) >= 4096 and not filename and mime in {
             "application/json", "text/html", "text/css", "text/javascript",
             "application/javascript"} and not self.path.startswith("/bootstrap/")
-            and "gzip" in self.headers.get("Accept-Encoding", "").lower().replace(" ", "").split(","))
+            and self.accepts_gzip() and not compressed)
         if compress:
             body = gzip.compress(body, compresslevel=3)
         self.send_response(status)
-        if compress:
+        if compress or compressed:
             self.send_header("Content-Encoding", "gzip")
             self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Type", f"{mime}; charset=utf-8")
@@ -803,6 +835,14 @@ class BenchHandler(BaseHTTPRequestHandler):
                     for key in ("results", "questions", "answers", "comparison", "grades"):
                         state.pop(key, None)
                 elif state.get("results"):
+                    # Only immutable, completed reports can reuse the compressed view.
+                    report = state.get("report")
+                    cacheable = (report and state["status"] == "complete"
+                                 and not state["stopping"] and self.accepts_gzip())
+                    cached = self.server.quality_cache
+                    if cacheable and cached and cached[0] == report:
+                        self.respond(200, cached[1], "application/json", compressed=True)
+                        return
                     # Full measurements remain in the raw API and downloadable evidence.
                     omit = {"turn_evidence", "requested", "residency", "started_at",
                             "answered_at", "gpu_mem_mb", "thinking_chars"}
@@ -812,6 +852,13 @@ class BenchHandler(BaseHTTPRequestHandler):
                             for task in result["tasks"]
                         ]} for result in state["results"]
                     ]
+                    if cacheable:
+                        body = gzip.compress(json.dumps(state).encode(), compresslevel=3)
+                        with self.server.lock:
+                            if self.server.eval_state.get("report") == report:
+                                self.server.quality_cache = (report, body)
+                        self.respond(200, body, "application/json", compressed=True)
+                        return
             self.respond_json(200, state)
         elif match := re.fullmatch(r"/eval-reports/([a-f0-9]{32})/(report\.md|evidence\.zip)", self.path):
             folder = self.server.eval_output / match[1]
@@ -825,7 +872,11 @@ class BenchHandler(BaseHTTPRequestHandler):
                 else:
                     self.respond(200, body, "text/markdown", "task-eval-report.md")
         elif self.path == "/api/history":
-            self.respond_json(200, {"runs": self.server.history()})
+            revision, runs = self.server.history_snapshot()
+            if self.headers.get("X-LLM-Bench-History") == revision:
+                self.respond_json(200, {"unchanged": True, "revision": revision})
+            else:
+                self.respond_json(200, {"runs": runs, "revision": revision})
         elif self.path == "/api/guide":
             guide = model_guide()
             self.server.refresh_scores(guide["hardware"])

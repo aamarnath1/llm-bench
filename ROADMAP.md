@@ -117,6 +117,33 @@ attempts. The encoded body fell from 570,984 to 31,007 bytes on a full fetch and
 These are local observations during inference. Full navigation through paint remains
 unmeasured. The browser speed goal remains open.
 
+### Windows dashboard follow-up
+
+Compared Beta 12 (fd83fd4) with 12-row first batches, catalog work limited to Models,
+and one compressed view cached per completed report. The underlying data is unchanged.
+Filter and Show all work across all rows. The time to display every row is a separate
+workload from displaying the initial screen.
+
+Headless Edge on one Windows computer at 1400 × 900. Two passes in opposite order,
+30 observations per action per version per pass, after two warm-ups. Median / p95 in
+milliseconds, through two animation frames as a proxy for a paint opportunity.
+
+| Action | Beta 12 | Revised |
+| --- | ---: | ---: |
+| Saved 96 questions × two passes × two models, empty report cache | 39.00 / 67.60 | 25.75 / 32.30 |
+| Same saved report, warm server cache | 48.90 / 70.50 | 20.75 / 24.70 |
+| Return to the saved report | 26.65 / 42.10 | 9.10 / 11.70 |
+| Filter saved attempts | 16.35 / 27.30 | 8.40 / 8.60 |
+| Open one saved answer | 8.30 / 8.50 | 8.40 / 8.60 |
+| 541-row fixture, warm server cache | 70.35 / 98.70 | 15.70 / 22.70 |
+| Return to the 541-row fixture | 46.85 / 62.90 | 8.50 / 11.50 |
+| Filter the 541-row fixture | 32.75 / 69.90 | 8.40 / 8.70 |
+
+The 541-row layout uses published IFEval identifiers and simulated results. It measures
+UI cost only. Its median synchronous filter work dropped from 7.45 to 0.50 ms.
+The end-to-end 10× goal is still open. Returning to a report checks for changes in
+the background. No inference was timed. Apple Silicon performance remains unmeasured.
+
 ## Where we are
 
 Beta 12 adds guided comparisons and optional long-document checks. See the [comparison, limitations and catalog checks](docs/beta-12.md).
