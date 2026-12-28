@@ -98,3 +98,28 @@ groups. This replay checks deterministic task packs only. IFEval and model-judge
 grades require their respective evaluation methods. The audit replays scores and checks
 recorded timing and counter totals. Checksums detect changes relative to a trusted copy.
 Neither a checksum nor a replay authenticates the origin of measurements.
+
+## Guided comparisons
+
+The default checks five tasks once per installed Ollama model. Compare only the paired
+run. The chosen measure is either full passes, median first output (which can include
+thinking and tool calls), or the largest model size observed after a task. Loaded size
+excludes other application memory. A tie stays a tie. Errors, clipped answers, mismatched
+settings or missing evidence can leave the comparison undecided. Small samples and close
+timings warrant another test. The evidence ZIP includes decision.json and SHA256SUMS.
+
+Optional 8K through 256K checks use three retrieval positions and a two-fact sum.
+The requested window is an allocation. Tokenizers differ, so we report prompt counts
+and require 65% of the requested size through the window minus 64 reply tokens,
+plus the matching loaded context on every attempt. A pass covers only those prompts.
+For supported dense layouts the estimate adds FP16 keys and values plus a runtime
+allowance of 25% of file size or 1 GiB, whichever is greater. Other layouts can be unknown.
+After extracting the evidence ZIP, replay a 64K check from the source directory with
+`python task_eval.py audit --pack context-64k path/to/runs`. Use the name in profile.txt.
+
+Local guide summaries match hardware, model digest and pack. A completed single-pass
+context check updates that length separately. A failed run leaves previous checks available.
+The dated publisher examples are static. The optional OpenEvals update checks eight exact
+DeepSWE configurations, once daily while open or manually. It checks revision, file size,
+Git blob identity and scoring fields before saving. It sends no local benchmark data.
+Public scores are never added to local grades.

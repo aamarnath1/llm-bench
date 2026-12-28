@@ -491,6 +491,14 @@
                 <option value="standard">Standard · 14 tasks</option>
                 <option value="reasoning-intermediate">Intermediate · 24 tasks</option>
               </optgroup>
+              <optgroup data-extra hidden label="Long documents · Ollama only">
+                <option value="context-8k">8K context · 4 tasks</option>
+                <option value="context-16k">16K context · 4 tasks</option>
+                <option value="context-32k">32K context · 4 tasks</option>
+                <option value="context-64k">64K context · 4 tasks</option>
+                <option value="context-128k">128K context · 4 tasks</option>
+                <option value="context-256k">256K context · 4 tasks</option>
+              </optgroup>
               <optgroup data-extra hidden label="Longer tests">
                 <option value="full">Full practice pack · 17 tasks</option>
                 <option value="reasoning-advanced">Advanced · 48 tasks</option>
@@ -531,6 +539,13 @@
               Both models are the same. Under Compare models, choose a different model
               or select “No second model” to test just one.
             </p>
+            <label id="priority-label" hidden>Choose the winner by
+              <select id="pair-priority">
+                <option value="passes">Most tasks fully correct</option>
+                <option value="wait">Shortest median wait for first output</option>
+                <option value="memory">Lowest observed loaded size</option>
+              </select>
+            </label>
             <p class="hint" id="eval-size" aria-live="polite"></p>
             <button class="primary" id="eval-run" disabled>Run quality test</button>
           </form>
@@ -622,21 +637,65 @@
           <option value="Probably too large">Over memory budget</option>
         </select></label>
       </div>
+      <details id="guided" class="method">
+        <summary>Compare two models or check a long document</summary>
+        <p>Use one or two installed Ollama models. Choose a missing model to see its download size.</p>
+        <div class="catalog-controls">
+          <label class="catalog-filter">First model<select id="pick-a"></select></label>
+          <label class="catalog-filter">Alternative<select id="pick-b"></select></label>
+          <label class="catalog-filter">What should we test?
+            <select id="pick-test">
+              <option value="quick">Quick check · 5 tasks</option>
+              <option value="programs">Coding · 6 tasks</option>
+                <option value="context-8k">8K context · 4 tasks</option>
+                <option value="context-16k">16K context · 4 tasks</option>
+                <option value="context-32k">32K context · 4 tasks</option>
+                <option value="context-64k">64K context · 4 tasks</option>
+                <option value="context-128k">128K context · 4 tasks</option>
+                <option value="context-256k">256K context · 4 tasks</option>
+            </select>
+          </label>
+        </div>
+        <div id="pick-info" class="hint" aria-live="polite"></div>
+        <button id="pick-start" type="button" class="secondary" disabled>Review test settings</button>
+      </details>
       <details id="coding-evidence" class="method" hidden>
         <summary>Hugging Face coding results for your memory budget</summary>
         <p id="coding-fit"></p>
         <p>OpenEvals tested four versions of Qwen4 35B A3B on 113 DeepSWE software fixes.
-          Each used llama.cpp, the terminus-2 agent and default reasoning on an H200.
+          Each used llama.cpp, the terminus-2 agent and high reasoning on an H200.
           The ranges are 95% confidence intervals. Small differences can be noise.</p>
         <ul id="coding-variants"></ul>
         <p>Memory estimates assume one 262,144-token request and input tables in RAM.
           The catalog uses a much shorter test and a different file (Q4_K_M).
           These scores only describe the listed versions. They don’t rank our downloads.</p>
-        <p class="hint">Offline sample checked 27 December 2026 ·
-          <a href="https://huggingface.co/spaces/OpenEvals/local-llm-leaderboard/blob/b0427e0f2bd7b5c631e991f37bb0622cd7766869/results.json"
+        <h3>Other coding tests</h3>
+        <p>Different agents and thinking settings can change the result. Compare within
+          the same setup only. A missing model has no score.</p>
+        <ul id="other-variants"></ul>
+        <p class="hint"><span id="source-date"></span> ·
+          <a id="source-results" href="https://huggingface.co/spaces/OpenEvals/local-llm-leaderboard"
             target="_blank" rel="noreferrer">Source results</a> ·
           <a href="https://huggingface.co/spaces/OpenEvals/local-llm-leaderboard"
             target="_blank" rel="noreferrer">Live Hugging Face leaderboard</a></p>
+      </details>
+      <details class="method">
+        <summary>Benchmark sources and automatic updates</summary>
+        <p>Local results update automatically. Public coding data comes from OpenEvals.
+          Updating contacts Hugging Face without sending hardware, models or results.</p>
+        <label><input id="online" type="checkbox"> Check OpenEvals daily while open</label>
+        <button id="update-data" class="quiet" type="button">Update now</button>
+        <p class="hint" id="update-status" role="status"></p>
+        <p>These publisher results use different tasks. They describe the original models,
+          not your downloaded files. They never decide the winner. Checked 28 December 2026.</p>
+        <ul>
+          <li><a href="https://gemma.ai/models/gemma-3/" rel="noreferrer">Google Gemma 3 4B IT</a>
+            · Global-MMLU-Lite, zero-shot · 54.5%</li>
+          <li><a href="https://huggingface.co/mistralai/Ministral-3-3B-Instruct-2512/blob/d07744a1b69c36ce86636d90ac03c7ca710d40d4/README.md" rel="noreferrer">Ministral 3 3B Instruct</a>
+            · MATH Maj@1 · 0.830</li>
+          <li><a href="https://huggingface.co/deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B/blob/ad9f0ae0864d7fbcd1cd905e3c6c5b069cc8b562/README.md" rel="noreferrer">DeepSeek R1 Distill Qwen 1.5B</a>
+            · MATH-500 pass@1 · 83.9%</li>
+        </ul>
       </details>
       <p id="selection-reason" class="hint notes"></p>
       <details class="method">

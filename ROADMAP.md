@@ -5,9 +5,9 @@
 Help someone find a local AI model their computer is likely to run, try it on a task they care
 about, and take the tested model into their editor or coding tool.
 
-## Next steps for personalized recommendations
+## Personalized recommendations
 
-These are proposed changes. Keep the default check at five tasks and one pass.
+The feature branch implements the following checks. Keep the default check at five tasks and one pass.
 Use the existing Models, Model quality and History views. Keep the longer suites optional.
 
 ### 1. Compare two choices from Models
@@ -60,7 +60,7 @@ Use the existing Models, Model quality and History views. Keep the longer suites
 ### 3. Expand the external evidence
 
 - Start with Gemma, DeepSeek, Mistral and small models that run on modest hardware.
-  Check the [OpenEvals snapshot](https://huggingface.co/spaces/OpenEvals/local-llm-leaderboard/blob/b0427e0f2bd7b5c631e991f37bb0622cd7766869/results.json)
+  Check the [OpenEvals snapshot](https://huggingface.co/spaces/OpenEvals/local-llm-leaderboard/blob/3a18b206d139ffcaee5dc5ca5b55ea4bb63e4241/results.json)
   and other primary sources for redistribution rights and reproducible task results.
   Keep only a compact offline snapshot of verified facts with source links.
 - Record model revision, quantization, runtime, agent, benchmark version, task count,

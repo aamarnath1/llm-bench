@@ -29,6 +29,7 @@ import bench_compatible
 from bench_presets import thinking_request
 from bench_ifeval import load_ifeval, summarize_ifeval
 from bench_runtime import BenchError, replace_checkpoint
+from bench_choices import WINDOWS, context_pack
 from llm_bench import local_job, ollama_request
 from task_audit import BUDGETS, SHUFFLED_PACKS, verify_run, wilson95
 from task_pack import PackError, load_pack
@@ -393,8 +394,9 @@ def run_model(client: Ollama, pack: dict, name: str, folder: Path, args, *,
             if stop is not None and stop.is_set():
                 break
             row = {"id": task["id"], "group": task["group"], "rep": rep, "status": "ok"}
-            if expanded:
+            if native or expanded:
                 row["requested"] = task["options"]
+            if expanded:
                 row["started_at"] = datetime.now(timezone.utc).isoformat()
             try:
                 output = (run_task(client, model["name"], task, think) if native
@@ -918,7 +920,8 @@ def command_compare(args: argparse.Namespace) -> int:
 def command_audit(args: argparse.Namespace) -> int:
     """Replay grades, validate measurements and flag questions for review."""
     try:
-        pack = load_pack(args.pack, args.groups, args.tasks)
+        pack = (context_pack(str(args.pack)) if str(args.pack) in WINDOWS
+                else load_pack(args.pack, args.groups, args.tasks))
         runs = [run for path in args.paths for run in load_runs([path])]
         reports = [verify_run(pack, run) for run in runs]
         result = {"runs": reports}

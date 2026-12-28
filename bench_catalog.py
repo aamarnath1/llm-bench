@@ -168,8 +168,8 @@ def model_fit(size: int, hardware: dict) -> tuple[str, int]:
     return fit, estimate
 
 
-# OpenEvals results.json at b0427e0f2bd7b5c631e991f37bb0622cd7766869.
-# Standard Qwen4-35B-A3B, llama.cpp, terminus-2, default reasoning, 113 DeepSWE tasks.
+# OpenEvals results.json at 3a18b206d139ffcaee5dc5ca5b55ea4bb63e4241.
+# Standard Qwen4-35B-A3B, llama.cpp, terminus-2, high reasoning, 113 DeepSWE tasks.
 # Quantization, passes, source 95% interval, GPU and unified estimates in GB.
 OPENEVALS = (
     ("Q8_0", 58, 42.2, 60.3, 44.9, 67.2),

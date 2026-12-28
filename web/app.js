@@ -186,13 +186,19 @@ function updateControls() {
     (evalCompare.value ? "2 models" : "1 model") + " · " + reps +
     (reps === 1 ? " pass" : " passes") + warning : "";
   byId("eval-resume").disabled = busy;
-  const duplicate = Boolean(evalModel.value) && evalModel.value === evalCompare.value;
+  const longCheck = profile.value.startsWith("context-");
+  const duplicate = Boolean(evalCompare.value) && (evalModel.value === evalCompare.value ||
+    !external && installedDigests[evalModel.value] &&
+    installedDigests[evalModel.value] === installedDigests[evalCompare.value]);
+  byId("priority-label").hidden = external || !evalCompare.value;
+  byId("pair-priority").disabled = busy;
   byId("eval-duplicate").hidden = !duplicate;
-  byId("eval-run").disabled = busy || !evalModel.value || duplicate;
+  byId("eval-run").disabled = busy || !evalModel.value || duplicate || external && longCheck;
   for (const id of ["eval-model", "eval-compare", "eval-profile", "eval-reps", "eval-think"]) {
     byId(id).disabled = busy || id === "eval-reps" && byId("eval-profile").value.startsWith("ifeval-");
   }
   byId("eval-think").hidden = external;
+  if (longCheck) byId("eval-think").disabled = true;
   document.querySelector('label[for="eval-think"]').hidden = external;
   byId("compatible-run").disabled = busy || !compatibleModel.value;
   compatibleModel.disabled = busy;
@@ -267,6 +273,11 @@ function updateControls() {
     : starting ? "Starting…" : testChoices[chosenPreset][1];
   stopButton.hidden = !running || stopping;
   stopButton.disabled = sendingStop;
+  inventoryChoices();
+  byId("pick-start").disabled = busy || !Object.keys(pickedInfo).length;
+  for (const button of byId("pick-info").querySelectorAll("button")) {
+    button.disabled = busy || !ollamaOnline || !downloadsSupported;
+  }
   filterCatalog();
 }
 
@@ -576,6 +587,7 @@ async function refreshGuideScores() {
   }
   if (requestId !== guideRequest) return;
   guideQuality = latest;
+  if (byId("guided").open) updatePicker();
   filterCatalog();
 }
 
@@ -592,6 +604,183 @@ function showCodingReferences({pool, budget, variants}) {
     return evalElement("li", `${item.quant} · ${item.gb} GB · ${fit} · ${item.passed}/113 passed` +
       ` (${(100 * item.passed / 113).toFixed(1)}%, range ${item.low}–${item.high}%).`);
   }));
+}
+
+let guideBudget;
+let pickerKey = "";
+let pickedInfo = {};
+let pickSerial = 0;
+const picks = [byId("pick-a"), byId("pick-b")];
+
+function inventoryChoices() {
+  const names = Object.keys(installedDigests);
+  const missing = catalog.filter(m => !catalogInstalled[m.tag]);
+  const key = JSON.stringify([installedDigests, missing.map(m => m.tag)]);
+  if (pickerKey === key) return;
+  pickerKey = key;
+  for (const [index, field] of picks.entries()) {
+    const current = catalogInstalled[field.value] || field.value;
+    field.replaceChildren(new Option(index ? "No second model" : "Choose a model", ""),
+      ...names.map(name => new Option(name, name)),
+      ...missing.map(m => new Option(m.name + " · download", m.tag)));
+    field.value = current;
+    if (!field.value) field.value = "";
+  }
+  updatePicker();
+}
+
+async function updatePicker() {
+  const serial = ++pickSerial;
+  const names = picks.map(field => field.value).filter(Boolean);
+  const profile = byId("pick-test").value;
+  const panel = byId("pick-info");
+  panel.replaceChildren();
+  const review = byId("pick-start");
+  review.disabled = true;
+  pickedInfo = {};
+  let ready = Boolean(picks[0].value);
+  for (const name of new Set(names)) {
+    if (installedDigests[name]) continue;
+    ready = false;
+    const entry = catalog.find(m => m.tag === name);
+    if (!entry) continue;
+    if (!(entry.download_bytes > 0)) {
+      panel.append(evalElement("p", entry.name + " · Download size unknown."));
+      continue;
+    }
+    const button = evalElement("button",
+      `Download ${entry.name} · ${format.format(entry.download_bytes / 1e9)} GB`, "secondary");
+    button.type = "button";
+    button.disabled = !ollamaOnline || !downloadsSupported;
+    button.onclick = () => downloadModel(name);
+    panel.append(button);
+  }
+  if (!ready) return;
+  if (names.length === 2 && installedDigests[names[0]] === installedDigests[names[1]]) {
+    panel.textContent = "Both names refer to the same model. Choose another.";
+    return;
+  }
+  if (profile.startsWith("context-")) {
+    panel.textContent = "Reading model limits…";
+    try {
+      const info = await postModelTest("/api/context", {models: names, profile});
+      if (serial !== pickSerial) return;
+      panel.replaceChildren();
+      const size = parseInt(profile.slice(8)) * 1024;
+      for (const name of names) {
+        const row = info[name];
+        if (row.digest?.replace(/^sha256:/, "") !== installedDigests[name]) {
+          panel.textContent = "The model changed. Refresh the installed models.";
+          return;
+        }
+        const supported = row.limit >= size;
+        ready = ready && supported;
+        const fit = row.estimate == null ? "Memory estimate unavailable for this layout."
+          : `Estimated ${gib(row.estimate)} (${gib(row.weights)} weights, ${gib(row.cache)} context, ${gib(row.allowance)} overhead). ` +
+            (guideBudget == null ? "Memory budget unknown." :
+              row.estimate <= guideBudget ? "Within the memory estimate." : "May exceed memory.");
+        const past = guideQuality.contexts?.[size]?.[installedDigests[name]];
+        const proof = past?.requested === size ? (past.passed
+          ? "All four checks passed at this setting." : "Last check did not verify this setting.")
+          : "No matching check yet.";
+        panel.append(evalElement("p", name + " · Reported limit " +
+          (row.limit ? format.format(row.limit) : "unknown") + ". " +
+          (supported ? fit + " " + proof : "Choose a shorter supported length.")));
+      }
+      panel.append(evalElement("p", "Long checks may take minutes or exhaust memory. " +
+        "Use a shorter length first. The 2K card estimates below are for Quick text."));
+    } catch (error) {
+      if (serial === pickSerial) panel.textContent = error.message;
+      return;
+    }
+  }
+  if (!ready) return;
+  pickedInfo = Object.fromEntries(names.map(n => [n, installedDigests[n]]));
+  review.disabled = byId("eval-more").disabled;
+}
+
+for (const field of [...picks, byId("pick-test")]) field.onchange = updatePicker;
+byId("pick-start").onclick = () => {
+  if (Object.keys(pickedInfo).some(n => pickedInfo[n] !== installedDigests[n])) return;
+  prepareQuality(picks[0].value, byId("pick-test").value, picks[1].value);
+};
+
+function showReferences(refs) {
+  byId("online").checked = refs.enabled;
+  byId("source-date").textContent = "Source revision " + refs.date;
+  byId("source-results").href = "https://huggingface.co/spaces/OpenEvals/local-llm-leaderboard/blob/" +
+    refs.revision + "/results.json";
+  byId("update-status").textContent = "OpenEvals data dated " + refs.date +
+    (refs.checked ? " · Last checked " + new Date(refs.checked * 1000).toLocaleString() : " · Bundled");
+  const pool = guideHardware.memory_kind === "unified" ? "unified" : "GPU";
+  const variants = refs.rows.map(([base, agent, effort, quant, passed, low, high, gpu, unified]) => {
+    const gb = pool === "GPU" ? gpu : unified;
+    return {base, agent, effort, quant, passed, low, high, gb,
+      fits: guideBudget == null ? null : gb * 1e9 <= guideBudget};
+  });
+  showCodingReferences({pool, budget: guideBudget, variants: variants.slice(0, 4)});
+  byId("other-variants").replaceChildren(...variants.slice(4).map(v => evalElement("li",
+    `${v.base} · ${v.quant} · ${v.agent}, ${v.effort} · ${v.passed}/113 · ` +
+    `95% interval ${v.low}–${v.high}% · ${v.gb} GB ${pool} estimate`)));
+}
+
+async function updateReferences(action) {
+  const button = byId("update-data");
+  const online = byId("online");
+  if (button.disabled) return;
+  button.disabled = online.disabled = true;
+  byId("update-status").textContent = "Checking reference settings…";
+  try {
+    showReferences(await postModelTest("/api/references", {action}));
+  } catch (error) {
+    byId("update-status").textContent = error.message + " " + byId("source-date").textContent;
+  } finally {
+    button.disabled = online.disabled = false;
+  }
+}
+byId("online").onchange = event => updateReferences(event.target.checked ? "enable" : "disable");
+byId("update-data").onclick = () => updateReferences("manual");
+setInterval(() => {
+  if (byId("online").checked) updateReferences("auto");
+}, 3600000);
+
+function showDecision(container, state) {
+  const d = state.verdict;
+  if (state.reference_revision) {
+    const link = evalElement("a", "OpenEvals reference at run time (separate from local scores)");
+    link.href = "https://huggingface.co/spaces/OpenEvals/local-llm-leaderboard/blob/" +
+      state.reference_revision + "/results.json";
+    link.target = "_blank";
+    container.append(link);
+  }
+  if (d) {
+    const by = {passes: "full passes", wait: "time to first output", memory: "loaded size"};
+    const headline = d.status === "winner" ? "Winner on this test · " + d.winner
+      : d.status === "tie" ? "Tie on this test" : "No reliable winner";
+    container.append(evalElement("h3", headline),
+      evalElement("p", "Priority · " + by[d.priority] + ". " + (d.status === "inconclusive"
+        ? "Check coverage, model settings, cutoffs and missing measurements."
+        : "This result applies to these tasks and settings only.")));
+    for (const v of d.values || []) {
+      container.append(evalElement("p", `${v.model} · ${v.passes}/${v.total} full passes · ` +
+        (v.wait == null ? "wait unavailable" : `${format.format(v.wait)} s median to first output`) +
+        " · " + (v.memory == null ? "size unavailable" : gib(v.memory) + " loaded")));
+    }
+    if (d.values) container.append(evalElement("p",
+      "First output can include thinking or tool calls. Loaded size is the highest model " +
+      "size reported after a task. Close timings may vary on another run.", "hint"));
+  }
+  for (const [index, w] of (state.windows || []).entries()) {
+    const tokens = w.tokens.filter(Number.isFinite);
+    const observed = [...new Set(w.observed.map(v => v || "unknown"))].join(", ");
+    container.append(evalElement("h3", state.results[index].model + " · " +
+      (w.passed ? "Passed at this setting" : w.matched ? "Some checks missed" : "Length unverified")),
+      evalElement("p", `Requested ${w.requested} · observed ${observed} · prompt tokens ` +
+        (tokens.length ? Math.min(...tokens) + " to " + Math.max(...tokens) : "unknown")),
+      evalElement("p", "Retrieval " + w.groups.retrieve.join("/") +
+        " · Combining two facts " + w.groups.combine.join("/") +
+        ". This tests the prompts shown, not every token in the window.", "hint"));
+  }
 }
 
 function hardwareKey(hw) {
@@ -688,7 +877,8 @@ function filterCatalog() {
   toggle.textContent = expanded ? "Show fewer models" : "Show all matching models";
   byId("clear-filters").hidden = !task && !fit && !family && priority === "local";
   byId("catalog-empty").hidden = !entries.length || matches.length > 0;
-  byId("coding-evidence").hidden = task !== "Code" || (family !== "" && family !== "Qwen");
+  byId("coding-evidence").hidden = task !== "Code" ||
+    Boolean(family && !["Qwen", "DeepSeek", "LFM", "Inkling", "Flint"].includes(family));
   byId("selection-reason").textContent = !matches.length ? ""
     : !ranked.length ? "No clear memory fit. Review these estimates before downloading."
     : priority === "speed" && !comparable
@@ -731,9 +921,14 @@ async function refreshGuide() {
   const button = byId("refresh-hardware");
   button.disabled = true;
   try {
-    const {hardware, models, checked, context, coding} = await request("/api/guide");
+    const {hardware, models, checked, context, coding, references} = await request("/api/guide");
     guideHardware = hardware;
-    showCodingReferences(coding);
+    refreshGuideScores();
+    guideBudget = coding.budget;
+    if (references) {
+      showReferences(references);
+      if (references.enabled) updateReferences("auto");
+    } else showCodingReferences(coding);
     catalog = models;
     catalogChecked = checked;
     describeInstaller(hardware.system);
@@ -865,7 +1060,16 @@ async function refreshGuide() {
         prepareQuality(catalogInstalled[entry.tag], profile);
       });
       const actions = evalElement("div", "", "test-actions");
-      actions.append(pull, quality);
+      const compare = evalElement("button", "Compare", "quiet");
+      compare.type = "button";
+      compare.onclick = () => {
+        const name = catalogInstalled[entry.tag] || entry.tag;
+        picks[picks[0].value && picks[0].value !== name ? 1 : 0].value = name;
+        byId("guided").open = true;
+        updatePicker();
+        byId("guided").scrollIntoView({block: "center"});
+      };
+      actions.append(pull, quality, compare);
       article.append(evalElement("p", "", "pick"), title, task, fit, estimate, revision,
         reading, evalElement("p", "", "hint local-results"), actions, information);
       return article;
@@ -1953,6 +2157,7 @@ function showEvalResults(results, settings) {
   const container = byId("eval-results");
   container.replaceChildren();
   if (!results?.length) return;
+  showDecision(container, settings);
   const profiles = {quick: "Quick check", standard: "Standard", full: "Full pack"};
   const profile = {agents: "Agent decisions", programs: "Restricted programs",
     ...profiles}[settings.profile] || settings.pack.name;
@@ -2054,6 +2259,8 @@ function showEvalResults(results, settings) {
   const share = evalElement("button", "Export scores JSON", "secondary");
   share.addEventListener("click", () => {
     const data = {profile: settings.profile, pack: settings.pack, reps: settings.reps,
+      verdict: settings.verdict, windows: settings.windows,
+      reference_revision: settings.reference_revision,
       runtime: settings.runtime, think: settings.think, comparison: settings.comparison,
       results: results.map(({model, summary, quantization, digest}) => ({
         model, digest, quantization, groups: summary.groups, overall: summary.overall,
@@ -2169,6 +2376,7 @@ for (const field of [evalModel, evalCompare, compatibleModel]) {
 }
 const evalProfile = byId("eval-profile");
 function explainEvalProfile() {
+  if (evalProfile.value.startsWith("context-")) byId("eval-think").value = "off";
   const reasoning = evalProfile.value.startsWith("reasoning");
   const think = byId("eval-think");
   think.querySelector('[value="off-matched"]').hidden = !reasoning;
@@ -2184,7 +2392,10 @@ function explainEvalProfile() {
     : reasoning
     ? " On Ollama, On and matched Off both allow 4,096 output tokens. Regular Off allows 512."
     : "";
-  byId("eval-profile-help").textContent = evalProfiles[evalProfile.value] + note;
+  byId("eval-profile-help").textContent = evalProfile.value.startsWith("context-")
+    ? "Ollama only, thinking off. Find three details and combine two facts. " +
+      "Large windows may exhaust memory. Check model limits in Models before starting."
+    : evalProfiles[evalProfile.value] + note;
   if (evalProfile.value.startsWith("ifeval-")) byId("eval-reps").value = "1";
   updateControls();
 }
@@ -2213,6 +2424,7 @@ async function startQualityTest(checkpoint = null) {
   try {
     await postModelTest("/api/eval", checkpoint || {
       provider: evalProvider.value, profile: evalProfile.value,
+      priority: byId("pair-priority").value,
       models: [evalModel.value, evalCompare.value].filter(Boolean),
       reps: Number(byId("eval-reps").value), think: byId("eval-think").value,
     });
@@ -2229,13 +2441,15 @@ byId("eval-form").addEventListener("submit", (event) => {
   event.preventDefault();
   if (!byId("eval-run").disabled) startQualityTest();
 });
-function prepareQuality(name, profile = "quick") {
+function prepareQuality(name, profile = "quick", second = "") {
   chooseServer("ollama");
   evalProvider.value = "ollama";
   syncEvalModels([...model.options].map(option => option.value).filter(Boolean));
   evalModel.value = name;
-  evalCompare.value = "";
-  if (profile === "programs" && byId("eval-more").getAttribute("aria-expanded") !== "true") {
+  evalCompare.value = second;
+  evalCompare.closest("details").open = Boolean(second);
+  byId("pair-priority").value = "passes";
+  if ((profile === "programs" || profile.startsWith("context-")) && byId("eval-more").getAttribute("aria-expanded") !== "true") {
     byId("eval-more").click();
   }
   evalProfile.value = profile;
@@ -2376,7 +2590,13 @@ byId("compatible-run").addEventListener("click", async () => {
   }
 });
 
+let nextInventory = 0;
 async function poll() {
+  if (currentView === "models" && ollamaOnline && !document.hidden && Date.now() > nextInventory
+      && !byId("eval-more").disabled) {
+    nextInventory = Date.now() + 30000;
+    refreshModels(null, true);
+  }
   await refreshRun();
   if (evalActive || auxiliaryBusy && window.location.hash === "#task-evals") await refreshEval();
   if (!ollamaOnline && !document.hidden && !running && !downloading

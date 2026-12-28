@@ -162,9 +162,9 @@ match the full installed fingerprint. The guide uses these rules after filtering
 - **Smallest download** uses package bytes. This also breaks ties and supplies the
   fallback when measured waits cannot be compared.
 
-For coding, compare the [pinned OpenEvals results](https://huggingface.co/spaces/OpenEvals/local-llm-leaderboard/blob/b0427e0f2bd7b5c631e991f37bb0622cd7766869/results.json).
+For coding, compare the [pinned OpenEvals results](https://huggingface.co/spaces/OpenEvals/local-llm-leaderboard/blob/3a18b206d139ffcaee5dc5ca5b55ea4bb63e4241/results.json).
 Use the four standard Qwen4 rows named Q8_0, UD-Q4_K_XL, UD-Q2_K_XL and UD-IQ1_S with
-llama.cpp, default reasoning and terminus-2. Check passed out of 113, ci_low and ci_high.
+llama.cpp, high reasoning and terminus-2. Check passed out of 113, ci_low and ci_high.
 Compare min_vram_gb with one GPU or min_unified_gb with the Apple silicon budget in decimal GB.
 These are the source estimates for 262,144 tokens with the input tables in RAM. The live
 leaderboard can use other settings. The highest pass count within this budget is shown

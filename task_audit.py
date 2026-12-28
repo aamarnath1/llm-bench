@@ -112,6 +112,8 @@ def verify_run(pack: dict, run: dict) -> dict:
     wall, decoded = [], []
     for row in run["results"]:
         key = row["group"], row["id"]
+        if pack["name"].startswith("context-") and row.get("requested") != pack["options"]:
+            raise BenchError("Context request differs from the selected test")
         rep = row["rep"]
         if (key not in tasks or (key, rep) in seen or type(rep) is not int
                 or not 1 <= rep <= reps):

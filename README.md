@@ -62,6 +62,13 @@ Use **Show all matching models** for the full list. If the memory estimate is
 unknown or too large, check the warning before downloading. Choose the coding task to see
 a small offline comparison from the [OpenEvals leaderboard](https://huggingface.co/spaces/OpenEvals/local-llm-leaderboard).
 Those results describe different files and never affect your local scores.
+Local results refresh automatically. **Benchmark sources and automatic updates** lets
+you check Hugging Face once or enable daily checks. This is off by default.
+
+In **Models**, select **Compare** on two cards and review the test before starting.
+A missing model needs a separate download click. Choose full passes, first output
+or loaded size to decide the winner. For long documents, start with the 8K check.
+The 2K speed test measures short replies. Larger checks use more memory.
 
 **Want more depth?** Use **Show all speed tests** for longer inputs, images or startup
 timing. In Model quality, try Intermediate for 24 tasks or **Show all test sets** for
