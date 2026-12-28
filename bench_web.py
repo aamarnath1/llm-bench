@@ -190,6 +190,7 @@ class BenchServer(ThreadingHTTPServer):
         self.pull = {"status": "idle"}
         self.references = References(output.parent / "references")
         self.eval_state = self.restore_eval()
+        self.quality_cache: tuple[str, bytes] | None = None
         self.guide_key = None
         self.guide = {}
         self.compatible_running = False
@@ -392,6 +393,7 @@ class BenchServer(ThreadingHTTPServer):
                            or self.eval_state.get("plan") != plan):
                 return False
             self.stop.clear()
+            self.quality_cache = None
             self.eval_state = {"status": "running", "done": 0, "total": None,
                                "profile": profile, "reps": reps, "think": think, "plan": plan}
             Thread(target=self.eval_work, args=(names, profile, reps, think, provider, resume),
@@ -671,17 +673,22 @@ class BenchHandler(BaseHTTPRequestHandler):
                 and not self.path.startswith("/bootstrap/"):
             super().log_message(format, *args)
 
+    def accepts_gzip(self) -> bool:
+        """Only use gzip when explicitly accepted without restrictions."""
+        return "gzip" in self.headers.get("Accept-Encoding", "").lower().replace(" ", "").split(",")
+
     def respond(self, status: int, body: bytes, mime: str, filename: str = "",
-                content_security_policy: str = "default-src 'self'; frame-ancestors 'none'") -> None:
+                content_security_policy: str = "default-src 'self'; frame-ancestors 'none'",
+                *, compressed: bool = False) -> None:
         """Return an uncached response with no external resource permissions."""
         compress = (len(body) >= 4096 and not filename and mime in {
             "application/json", "text/html", "text/css", "text/javascript",
             "application/javascript"} and not self.path.startswith("/bootstrap/")
-            and "gzip" in self.headers.get("Accept-Encoding", "").lower().replace(" ", "").split(","))
+            and self.accepts_gzip() and not compressed)
         if compress:
             body = gzip.compress(body, compresslevel=3)
         self.send_response(status)
-        if compress:
+        if compress or compressed:
             self.send_header("Content-Encoding", "gzip")
             self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Type", f"{mime}; charset=utf-8")
@@ -803,6 +810,14 @@ class BenchHandler(BaseHTTPRequestHandler):
                     for key in ("results", "questions", "answers", "comparison", "grades"):
                         state.pop(key, None)
                 elif state.get("results"):
+                    # Only immutable, completed reports can reuse the compressed view.
+                    report = state.get("report")
+                    cacheable = (report and state["status"] == "complete"
+                                 and not state["stopping"] and self.accepts_gzip())
+                    cached = self.server.quality_cache
+                    if cacheable and cached and cached[0] == report:
+                        self.respond(200, cached[1], "application/json", compressed=True)
+                        return
                     # Full measurements remain in the raw API and downloadable evidence.
                     omit = {"turn_evidence", "requested", "residency", "started_at",
                             "answered_at", "gpu_mem_mb", "thinking_chars"}
@@ -812,6 +827,13 @@ class BenchHandler(BaseHTTPRequestHandler):
                             for task in result["tasks"]
                         ]} for result in state["results"]
                     ]
+                    if cacheable:
+                        body = gzip.compress(json.dumps(state).encode(), compresslevel=3)
+                        with self.server.lock:
+                            if self.server.eval_state.get("report") == report:
+                                self.server.quality_cache = (report, body)
+                        self.respond(200, body, "application/json", compressed=True)
+                        return
             self.respond_json(200, state)
         elif match := re.fullmatch(r"/eval-reports/([a-f0-9]{32})/(report\.md|evidence\.zip)", self.path):
             folder = self.server.eval_output / match[1]

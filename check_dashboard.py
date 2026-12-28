@@ -159,6 +159,40 @@ def check_recommendations(page: Page) -> None:
     expect(find(f'article[data-tag="{tags[1]}"] .fit-label')).to_have_text("Fit unknown")
 
 
+def check_review(page: Page) -> None:
+    """Exercise the local feedback file and filtering outside the initial visible batch."""
+    find = page.locator
+    find('[data-link-view="home"]').click()
+    find("#feedback summary").click()
+    find("#feedback-outcome").select_option(index=2)
+    find("#feedback-note").fill("Where do I find the report?")
+    with page.expect_download() as feedback:
+        find("#save-feedback").click()
+    lines = feedback.value.path().read_text(encoding="utf8").splitlines()
+    assert lines == [find(".version").inner_text(), find("#feedback-outcome").input_value(),
+                     "Where do I find the report?"]
+    tasks = [dict(id=f"example-{i}", group="demo", rep=1, status="ok", text="answer",
+                  checks=[], score=int(i != 29)) for i in range(30)]
+    result = dict(model="example", tasks=tasks, summary=dict(overall=29 / 30, errors=0, others=[]))
+    data = dict(status="complete", runtime="Ollama", profile="quick", reps=1, think="off",
+                results=[result], report="/eval-reports/" + "a" * 32 + "/report.md",
+                pack=dict(tasks=30, sha256="f" * 64, name="example"))
+    page.route("**/api/eval", lambda route: route.fulfill(json=data))
+    find('[data-link-view="eval"]').click()
+    rows = find(".question-review summary")
+    expect(rows).to_have_count(12)
+    find(".question-review .review-action").first.click()
+    expect(rows).to_have_count(24)
+    find(".question-review select").select_option("misses")
+    expect(rows).to_have_count(1)
+    expect(rows.first).to_contain_text("example 29")
+    rows.first.click()
+    expect(find(".question-review .eval-grid")).to_contain_text("answer")
+    find(".question-review select").select_option("all")
+    find(".question-review .review-action").last.click()
+    expect(rows).to_have_count(30)
+
+
 def main() -> None:
     """Launch source or a packaged executable and inspect the authenticated page."""
     command = sys.argv[1:] or [sys.executable, "bench_web.py"]
@@ -188,6 +222,8 @@ def main() -> None:
                             expect(page.locator("#online")).not_to_be_checked()
                         check_views(page)
                         check_recommendations(page)
+                        if not isolated:
+                            check_review(page)
                         assert not errors, errors
                         break
                 else:

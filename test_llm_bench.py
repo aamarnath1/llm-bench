@@ -191,10 +191,18 @@ class ReportTests(unittest.TestCase):
             view = {"X-LLM-Bench-View": "quality"}
             self.assertEqual(fetch("br, gzip", view)["results"][0]["tasks"][0],
                              {"text": task["text"]})
+            cached = server.quality_cache
+            self.assertIsNotNone(cached)
+            self.assertEqual(fetch("gzip", view), fetch("identity", view))
+            self.assertIs(server.quality_cache, cached)
             known = {**view, "X-LLM-Bench-Report": "/first"}
             self.assertNotIn("results", fetch("gzip", known))
             server.eval_state["report"] = "/next"
-            self.assertIn("results", fetch("gzip", known))
+            server.eval_state["results"] = [{"tasks": [dict(task, text="new answer")]}]
+            changed = fetch("gzip", known)
+            self.assertEqual(changed["results"][0]["tasks"][0]["text"], "new answer")
+            self.assertEqual(changed["report"], "/next")
+            task = server.eval_state["results"][0]["tasks"][0]
             self.assertEqual(fetch("gzip;q=0", {})["results"][0]["tasks"][0], task)
             server.publish(b'{}')
             rev = server.snapshot()["checkpoint"]

@@ -76,9 +76,9 @@
     <section class="overview" id="start" data-view="home" aria-labelledby="welcome-title">
       <div class="overview-hero">
         <div class="overview-intro">
-          <h1 id="welcome-title" tabindex="-1">Try local AI on this computer</h1>
-          <p>Run a language model on your computer. See how quickly it replies and
-            whether it follows your instructions.</p>
+          <h1 id="welcome-title" tabindex="-1">Test local AI on your computer</h1>
+          <p>Measure how soon a reply appears. Then check whether the model
+            follows five everyday instructions.</p>
           <details class="local-path">
             <summary>How does a local test work?</summary>
             <ol>
@@ -91,7 +91,7 @@
           <a class="learn-link" href="#learn">New to local AI? Learn the basics →</a>
         </div>
       <section id="first-run" class="first-run" aria-labelledby="first-run-title">
-        <h2 id="first-run-title">Try a short speed test</h2>
+        <h2 id="first-run-title">Start with a speed test</h2>
         <p id="first-run-message" role="status">Looking for Ollama on this computer.</p>
         <label for="first-run-model" id="first-run-label" hidden>Model to try</label>
         <select id="first-run-model" hidden></select>
@@ -110,19 +110,53 @@
       </section>
       </div>
       <section class="overview-destinations" aria-labelledby="destinations-title">
-        <h2 id="destinations-title">What would you like to do?</h2>
+        <h2 id="destinations-title">Explore your options</h2>
         <div class="start-cards">
-          <a href="#speed-test"><strong>How fast is my model?</strong>
+          <a href="#speed-test">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 19a10 10 0 1 1 18 0H3Zm9-5 5-6M7 11h.1M12 7h.1"/>
+            </svg>
+            <strong>How fast is my model?</strong>
             <span>Time a short reply and see how long you wait for the first words.</span>
             <span class="card-arrow" aria-hidden="true">&rarr;</span></a>
-          <a href="#task-evals"><strong>How well does it answer?</strong>
+          <a href="#task-evals">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 3h12v18H6z M9 9l2 2 4-4M9 15h6"/>
+            </svg>
+            <strong>How well does it answer?</strong>
             <span>Try five tasks. See the answers and what each one missed.</span>
             <span class="card-arrow" aria-hidden="true">&rarr;</span></a>
-          <a href="#model-guide"><strong>Which model should I use?</strong>
+          <a href="#model-guide">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/>
+            </svg>
+            <strong>Which model should I use?</strong>
             <span>Pick a task and find a few options that may fit your computer.</span>
             <span class="card-arrow" aria-hidden="true">&rarr;</span></a>
         </div>
       </section>
+      <details class="method feedback" id="feedback">
+        <summary>How was your first test? Give feedback</summary>
+        <p>Even if you stopped early, tell us where you got stuck.
+          Leave out personal details, prompts and reports.</p>
+        <label for="feedback-outcome">How far did you get?</label>
+        <select id="feedback-outcome">
+          <option>I stopped during setup</option>
+          <option>I chose a model but couldn’t finish a test</option>
+          <option>I got results but needed help understanding them</option>
+          <option>I finished and understood my results</option>
+        </select>
+        <label for="feedback-note">What did you expect, and what happened?</label>
+        <textarea id="feedback-note" rows="3" maxlength="1500"
+          placeholder="One thing that helped or got in the way"></textarea>
+        <div class="result-actions">
+          <button type="button" id="save-feedback" class="secondary">Save feedback as text</button>
+          <a href="https://github.com/aamarnath1/llm-bench/issues/new?title=First%20test%20feedback"
+             target="_blank" rel="noopener noreferrer">Open a public GitHub issue ↗</a>
+        </div>
+        <p class="hint">Nothing is sent automatically. Share your text with the person running
+          the test or paste it into GitHub. Anyone can read a submitted issue.</p>
+      </details>
     </section>
     <section id="learn" data-view="learn" aria-labelledby="learn-title" hidden>
       <div class="intro banner">
@@ -642,7 +676,7 @@
         <p>Use one or two installed Ollama models. Choose a missing model to see its download size.</p>
         <div class="catalog-controls">
           <label class="catalog-filter">First model<select id="pick-a"></select></label>
-          <label class="catalog-filter">Alternative<select id="pick-b"></select></label>
+          <label class="catalog-filter">Second model (optional)<select id="pick-b"></select></label>
           <label class="catalog-filter">What should we test?
             <select id="pick-test">
               <option value="quick">Quick check · 5 tasks</option>

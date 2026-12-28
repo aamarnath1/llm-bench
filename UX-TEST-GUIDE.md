@@ -67,6 +67,36 @@ priority finding. So is any point where the person believes the benchmark typed 
   button disabled. Choose “No second model” and check that the message disappears and
   the button works again.
 
+## First-time feedback session
+
+Invite three first-time users per platform. Let each person work independently. Ask
+permission before taking notes. Use participant numbers instead of names. Skip screen
+recording and private prompts. The participant decides whether to share their answers.
+
+> Can you find a model you would try on your computer, tell me what it would download,
+> and check how well it follows instructions? Stop before any download you do not want.
+> What does the result tell you? What are you still unsure about?
+
+Do not coach someone through a stuck step until you have noted their first attempt.
+Use a five-minute time limit for finding the test. Record download and inference time
+separately. A decision to decline a download is different from a setup failure.
+
+After the task, open **Overview → How was your first test?** and offer the text download.
+A tester can hand you that file directly. GitHub issues are public and optional.
+On Beta 12, ask the two questions below verbally because its dashboard predates the form.
+
+- How far did you get? Setup, picked a model, saw results with help, or understood results alone?
+- What did you expect, and what happened?
+
+Record one row per participant. Leave unknown fields blank.
+
+| ID | OS | First click | Found test unaided | Time to find | Knew download size | Explained a result | First obstacle |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+
+Report counts alongside the number of people who attempted each step. Keep tests of
+the software separate from observations of people. Fix unintended transfers or
+misleading results first. Recheck recurring points of confusion with new participants.
+
 ## Patterns to look at
 
 - **Local-Bench** puts two actual model answers side by side. Try the same idea in History so a

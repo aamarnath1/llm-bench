@@ -236,6 +236,14 @@ function updateControls() {
   downloaded.hidden = pullStatus !== "complete" || ![...model.options].some((option) =>
     option.value === (catalogInstalled[pulledModel] || pulledModel));
   downloaded.disabled = busy || !ollamaOnline;
+  byId("run-label").textContent = running ? (stopping ? "Stopping…" : "Benchmark running…")
+    : starting ? "Starting…" : testChoices[chosenPreset][1];
+  stopButton.hidden = !running || stopping;
+  stopButton.disabled = sendingStop;
+  if (currentView === "models") updateCatalogControls(busy);
+}
+
+function updateCatalogControls(busy) {
   for (const button of byId("catalog").querySelectorAll("button[data-model]")) {
     const tag = button.dataset.model;
     const present = Object.hasOwn(catalogInstalled, tag);
@@ -269,10 +277,6 @@ function updateControls() {
       : !ollamaOnline ? "Connect Ollama to download"
       : !downloadsSupported ? "Update Ollama to download" : "Download model";
   }
-  byId("run-label").textContent = running ? (stopping ? "Stopping…" : "Benchmark running…")
-    : starting ? "Starting…" : testChoices[chosenPreset][1];
-  stopButton.hidden = !running || stopping;
-  stopButton.disabled = sendingStop;
   inventoryChoices();
   byId("pick-start").disabled = busy || !Object.keys(pickedInfo).length;
   for (const button of byId("pick-info").querySelectorAll("button")) {
@@ -1670,6 +1674,16 @@ function runAnswerTest(name) {
   startBenchmark(name, chosenPreset);
 }
 
+byId("save-feedback").addEventListener("click", () => {
+  const text = [document.querySelector(".version").textContent,
+    byId("feedback-outcome").value, byId("feedback-note").value.trim()].join("\n");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([text], {type: "text/plain;charset=utf-8"}));
+  link.download = "first-test-feedback.txt";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+});
+
 firstModel.addEventListener("change", updateControls);
 byId("first-run-refresh").addEventListener("click", () => refreshModels());
 byId("first-run-download").addEventListener("click", () => downloadModel(starter));
@@ -2041,14 +2055,26 @@ function questionReview(results, settings) {
   const list = evalElement("div");
   const total = evalElement("p", "", "hint");
   total.setAttribute("role", "status");
+  const more = evalElement("button", "Show more", "secondary");
+  const all = evalElement("button", "Show all", "quiet");
+  const batch = 12;
+  let matches;
   function draw() {
     list.replaceChildren();
-    for (const row of rows) {
+    const choice = filter.value;
+    matches = rows.filter(row => {
+      if (choice === "all" || choice === row.outcome) return true;
       const sides = [row.baseline, row.candidate].filter(Boolean);
-      const warnings = sides.some(item => warningLabels(item).length);
-      const miss = sides.some(item => item.status === "ok" && item.score != null && item.score < 1);
-      if (!(filter.value === "all" || filter.value === row.outcome ||
-            filter.value === "flags" && warnings || filter.value === "misses" && miss)) continue;
+      if (choice === "flags") return sides.some(item => warningLabels(item).length);
+      return choice === "misses" && sides.some(item =>
+        item.status === "ok" && item.score != null && item.score < 1);
+    });
+    reveal(batch);
+  }
+  function reveal(count) {
+    const start = list.childElementCount;
+    for (const row of matches.slice(start, start + count)) {
+      const warnings = [row.baseline, row.candidate].some(item => item && warningLabels(item).length);
       const detail = evalElement("details", "", "eval-row");
       const title = evalElement("summary");
       const label = row.group + " / " + row.id.replaceAll("-", " ") +
@@ -2077,10 +2103,22 @@ function questionReview(results, settings) {
       });
       list.append(detail);
     }
-    total.textContent = list.childElementCount + " of " + rows.length + " attempts shown";
+    const shown = list.childElementCount;
+    total.textContent = matches.length
+      ? `Showing ${shown} of ${matches.length} · ${rows.length} attempts in this report`
+      : "No matching attempts. Choose a different filter.";
+    more.hidden = shown === matches.length;
+    all.hidden = shown + batch >= matches.length;
+    if (start) list.children[start].querySelector("summary").focus();
+  }
+  more.onclick = () => reveal(batch);
+  all.onclick = () => reveal(matches.length);
+  for (const button of [more, all]) {
+    button.type = "button";
+    button.classList.add("review-action");
   }
   filter.addEventListener("change", draw);
-  section.append(filter, total, list);
+  section.append(filter, total, list, more, all);
   draw();
   return section;
 }
