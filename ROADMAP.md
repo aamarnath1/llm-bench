@@ -12,8 +12,11 @@ Use the existing Models, Model quality and History views. Keep the longer suites
 
 ### 1. Compare two choices from Models
 
-- Select two installed Ollama models from the shortlist. Detect aliases of the same
+- Select two Ollama models from the shortlist. Detect aliases of the same
   revision and explain why comparing them would repeat the same test.
+  For each missing model, show the package size and require an explicit Download
+  click. If the size is unavailable, say so. Keep the selection while downloading.
+  Wait for the user to start the test after both models are ready.
 - Open the existing quality form with both selected. Preview five tasks per model,
   ten attempts total, thinking off where supported. Offer the six programming tasks
   for coding. Show the total before the user starts. Never download a second model
@@ -23,14 +26,26 @@ Use the existing Models, Model quality and History views. Keep the longer suites
 - Show full passes, time to first visible text when measured, and failures separately.
   Link the questions where results differed and the evidence export. If only time to
   first output is available, label it precisely. Never count thinking as visible text.
-- **Acceptance**. Test ties, one missing model, incompatible settings, stopped runs,
+- State the user's priority before running. Default to full passes for the chosen
+  task. Name a winner for this test only when the evidence supports one. Show the
+  alternative beside it, including any advantage in wait time or memory. Show ties
+  and insufficient evidence explicitly. No hidden composite or brand preference.
+- **Acceptance**. Reversing the model order must preserve the verdict for the same
+  evidence. Test ties, missing models, incompatible settings, stopped runs,
   timeouts, clipping and a quality versus speed trade-off. No winner for incomplete
   or incompatible runs. A five-task result describes this sample only.
 
 ### 2. Match the recommendation to conversation length
 
-- Offer short chat (2K), longer conversation (8K) and large document (32K).
-  Keep the existing 2K estimate as the default. Show the number of tokens in details.
+- Separate the quick speed baseline (2K) from the user's intended workload. Offer
+  8K, 16K, 32K, 64K and 128K, plus 256K or longer when model and runtime support
+  can be verified. Explain why a length is unavailable or unverified.
+- Keep long tests opt-in. The full practice pack already requests 32K and 128K
+  retrieval checks. Add a 64K checkpoint and let users test one selected length
+  without running the entire pack. Check retrieval at multiple positions and include
+  a task requiring facts from different sections. Report retrieval and reasoning
+  separately. Show actual prompt tokens when available alongside the configured
+  window. A large allocation alone does not demonstrate usable context.
 - Separate the model weights, context cache and runtime allowance. Use architecture
   and cache information specific to that revision where available. Avoid scaling the
   entire model size with context. Show unknown when the inputs are insufficient.
@@ -54,6 +69,21 @@ Use the existing Models, Model quality and History views. Keep the longer suites
 - **Acceptance**. Verify each imported row against its pinned source. Test exact matches,
   related variants, conflicting configurations and missing coverage. A related result
   can explain a trade-off. It cannot score another package. Missing evidence stays unknown.
+
+### Automatic updates
+
+- Refresh local recommendations after a completed test, model revision change or
+  hardware refresh. Reuse saved evidence without rerunning models. Keep completed
+  history available after a failed or partial run. Match by revision, hardware,
+  task pack, context and settings before reusing a result for a comparison.
+- Keep public reference data separate. Automatically refresh versioned snapshots
+  when online updates are enabled, with a manual refresh and an offline option.
+  Fetch the same public data for everyone. Never upload model lists, hardware,
+  prompts or answers. Validate source, schema, version and integrity before replacing
+  the last good snapshot. Display the source date and preserve prior report versions.
+- **Acceptance**. Verify that a completed local run updates the shortlist offline.
+  A stale, malformed or interrupted external update must preserve local evidence
+  and the last valid snapshot. No model downloads or inference during refresh.
 
 ### Verification before handoff
 
