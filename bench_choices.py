@@ -2,6 +2,7 @@
 
 from hashlib import sha256
 import json
+import math
 from statistics import median
 
 from bench_runtime import BenchError
@@ -98,7 +99,8 @@ def verdict(runs: list[dict], priority: str) -> dict:
     """Compare a single paired test, with no model-family or ordering preference."""
     unavailable = dict(priority=priority, status="inconclusive")
     left, right = runs
-    if (left["model"].get("digest") == right["model"].get("digest")
+    digests = {(r["model"].get("digest") or "").removeprefix("sha256:") for r in runs}
+    if (len(digests) != 2 or "" in digests
             or left["pack"] != right["pack"] or left["settings"] != right["settings"]
             or left.get("ollama_version") != right.get("ollama_version")):
         return unavailable
@@ -123,9 +125,11 @@ def verdict(runs: list[dict], priority: str) -> dict:
             return unavailable
         waits = [r["metrics"].get("ttft_s") for r in rows]
         memory = [r["residency"].get("size") for r in rows]
+        timed = all(type(t) in (int, float) and math.isfinite(t) and t > 0 for t in waits)
+        sized = all(type(size) is int and size > 0 for size in memory)
         values.append(dict(model=run["model"]["name"], passes=sum(r["score"] == 1 for r in rows),
-                           total=len(rows), wait=median(waits) if all(waits) else None,
-                           memory=max(memory) if all(memory) else None))
+                           total=len(rows), wait=median(waits) if timed else None,
+                           memory=max(memory) if sized else None))
     if keys[0] != keys[1]:
         return unavailable
     a, b = [v[priority] for v in values]

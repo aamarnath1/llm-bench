@@ -4,11 +4,9 @@
 helps you choose a model for your hardware, understand how it responds on your device, and take
 the tested setup into your coding tool.
 
-**[Download for Windows x64](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.11/llm-bench-windows-x64.zip)** · **[Download for Apple Silicon](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.11/llm-bench-macos-arm64.zip)** · [Beta.11 release notes](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.11)
+**[Download for Windows x64](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.12/llm-bench-windows-x64.zip)** · **[Download for Apple Silicon](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.12/llm-bench-macos-arm64.zip)** · [Beta 12 release notes](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.12)
 
 ## Try it in three steps
-
-The screenshots show the Beta 12 candidate. The download links above are for Beta 11.
 
 ![Overview with a starter model ready to test](docs/overview.png)
 
@@ -50,9 +48,7 @@ the new executable and checked History. Default Windows reports stay under
 Keep your existing runtime and models. To roll back, close the new launcher and reopen
 the old one. A browser tab from a previous launch needs a new launcher session.
 
-## Runtime support in this checkout
-
-The links above download Beta 11. This branch contains the Beta 12 release candidate.
+## Choosing a model in Beta 12
 
 **Which model should I use?** In Models, pick your task to see up to three starting
 options. **Try what I have** favors installed models and your latest matching comparison.

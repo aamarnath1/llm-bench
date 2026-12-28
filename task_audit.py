@@ -51,6 +51,13 @@ def verify_turns(row: dict) -> None:
             if value is not None and (type(value) is not int or value < 0):
                 raise BenchError(f"Invalid {name} for {row['id']}")
     metrics = row["metrics"]
+    load_ns = turns[0]["counters"]["load_duration"]
+    load = load_ns / 1e9 if load_ns is not None else None
+    first = turns[0]["first_s"]
+    wait = None if first is None or load is None else round(max(0, first - load), 3)
+    if (metrics.get("ttft_s") != wait
+            or metrics.get("load_s") != (None if load is None else round(load, 2))):
+        raise BenchError(f"Inconsistent first output or load time for {row['id']}")
     for key, counter in (("prompt_tokens", "prompt_eval_count"), ("decode_tokens", "eval_count")):
         counts = [turn["counters"][counter] for turn in turns]
         total = sum(counts) if None not in counts else None

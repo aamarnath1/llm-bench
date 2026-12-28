@@ -13,6 +13,10 @@ such as Continue have their own trust and data settings.
 The Continue handoff gives you text to review and paste. It does not change your editor,
 credentials, or tools.
 
+The optional public benchmark refresh contacts Hugging Face for OpenEvals metadata and
+results. Automatic checks are off by default. They send no model list, hardware, prompts
+or answers. Use Models to turn off daily checks or request a single update.
+
 Review files before sharing. Speed JSON can include hardware details, model identifiers,
 configuration fingerprints, errors and an answer excerpt. Quality run files can include full
 answers, mock tool calls and other loaded model names. Markdown can include model names,

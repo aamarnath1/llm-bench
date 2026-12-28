@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 from unittest.mock import patch
 
-from playwright.sync_api import Page, expect, sync_playwright
+from playwright.sync_api import Page, Route, expect, sync_playwright
 
 from bench_catalog import GIB, model_guide
 
@@ -76,12 +76,24 @@ def check_recommendations(page: Page) -> None:
                  summary=dict(completed=5, placement=["GPU"], observed_contexts=[2048],
                               metrics=dict(first_text_ms=dict(n=5, median=100 + i))))
             for i, t in enumerate(tags)]
+    unexpected = []
+
+    def guard(route: Route) -> None:
+        """Block side effects during setup and record any unexpected attempts."""
+        if route.request.method == "POST":
+            unexpected.append(route.request.url)
+            route.abort()
+        else:
+            route.fallback()
+
     page.route("**/api/guide", lambda r: r.fulfill(json=guide))
     page.route("**/api/models", lambda r: r.fulfill(json=models))
     page.route("**/api/history", lambda r: r.fulfill(json={"runs": runs}))
     page.route("**/api/eval", lambda r: r.fulfill(
         json=quality if r.request.headers.get("x-llm-bench-view") == "guide" else {"status": "idle"}
     ))
+    for endpoint in ("pull", "run", "references", "eval"):
+        page.route(f"**/api/{endpoint}", guard)
     page.reload(wait_until="domcontentloaded")
     find = page.locator
     find('[data-link-view="models"]').click()
@@ -109,16 +121,24 @@ def check_recommendations(page: Page) -> None:
     missing = next(t for t in catalog if t not in tags)
     find("#pick-b").select_option(missing)
     expect(find("#pick-info button")).to_contain_text("GB")
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.set_viewport_size({"width": 1400, "height": 850})
     expect(find("#pick-start")).to_be_disabled()
     find("#pick-b").select_option(tags[0])
     find("#pick-test").select_option("context-64k")
     expect(find("#pick-info")).to_contain_text("No matching check")
+    find("#pick-test").select_option("context-256k")
+    expect(find("#pick-info")).to_contain_text("Choose a shorter")
+    expect(find("#pick-start")).to_be_disabled()
+    find("#pick-test").select_option("context-64k")
     find("#pick-start").click()
     expect(find("#eval-profile")).to_have_value("context-64k")
     expect(find("#eval-compare")).to_have_value(tags[0])
     expect(find("#eval-size")).to_contain_text("8 task attempts")
     expect(find("#eval-think")).to_be_disabled()
     find("#pair-priority").select_option("wait")
+    assert not unexpected, unexpected
     find('[data-link-view="models"]').click()
     pick.locator(".check-quality").click()
     expect(find("#eval-model")).to_have_value(tags[1])

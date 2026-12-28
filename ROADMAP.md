@@ -7,7 +7,7 @@ about, and take the tested model into their editor or coding tool.
 
 ## Personalized recommendations
 
-The feature branch implements the following checks. Keep the default check at five tasks and one pass.
+Beta 12 includes the following checks. Keep the default check at five tasks and one pass.
 Use the existing Models, Model quality and History views. Keep the longer suites optional.
 
 ### 1. Compare two choices from Models
@@ -92,7 +92,6 @@ Test the packaged launchers, narrow screens, offline startup and exports. Replay
 comparisons and check both archives against the source. Label fixtures separately from
 live measurements. Use installed Qwen 3.5 9B and Gemma 4 12B for the first Windows trial
 if available. Record Mac inference separately from Mac build and browser checks.
-Keep main and the public Beta 11 release unchanged.
 
 ## Dashboard performance
 
@@ -120,9 +119,9 @@ unmeasured. The browser speed goal remains open.
 
 ## Where we are
 
-Beta 12 is in local testing. See the [comparison, limitations and catalog checks](docs/beta-12.md).
+Beta 12 adds guided comparisons and optional long-document checks. See the [comparison, limitations and catalog checks](docs/beta-12.md).
 
-[Beta.11](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.11) is public for Windows
+[Beta 12](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.12) is available for Windows
 x64 and Apple Silicon. It guides Ollama setup, recommends a starter model, shows estimated memory
 fit, and reports measured performance with an answer excerpt. Beta.10 expands the catalog to
 14 builds and adds memory and offload guidance to both packages. The Windows flow was tested from
@@ -198,5 +197,5 @@ The major number is for breaking changes, the minor number for compatible featur
 patch number for compatible fixes. While the project is at major version zero, its interface
 can still change as it matures.
 
-The public tag is `v0.1.0-beta.11`. The candidate targets `v0.1.0-beta.12`.
+The Beta 12 tag is `v0.1.0-beta.12`.
 A new feature milestone can begin at `v0.2.0-beta.1`.

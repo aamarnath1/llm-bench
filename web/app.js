@@ -763,7 +763,7 @@ function showDecision(container, state) {
         : "This result applies to these tasks and settings only.")));
     for (const v of d.values || []) {
       container.append(evalElement("p", `${v.model} · ${v.passes}/${v.total} full passes · ` +
-        (v.wait == null ? "wait unavailable" : `${format.format(v.wait)} s median to first output`) +
+        (v.wait == null ? "wait unavailable" : `${format.format(v.wait)} s median to first output after load`) +
         " · " + (v.memory == null ? "size unavailable" : gib(v.memory) + " loaded")));
     }
     if (d.values) container.append(evalElement("p",

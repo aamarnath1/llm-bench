@@ -39,6 +39,17 @@ class Choices(TestCase):
             bad["results"][0].update(change)
             self.assertEqual(verdict([a, bad], "wait")["status"], "inconclusive")
 
+    def test_invalid_measurements(self) -> None:
+        """Bad measurements cannot win a speed or size comparison."""
+        a, b = sample("A", 1, 2), sample("B", 0, 1)
+        for value in (-1, True, float("inf")):
+            a["results"][0]["metrics"]["ttft_s"] = value
+            a["results"][0]["residency"]["size"] = value
+            for metric in ("wait", "memory"):
+                self.assertEqual(verdict([a, b], metric)["status"], "inconclusive")
+        b["model"]["digest"] = "sha256:A"
+        self.assertEqual(verdict([a, b], "passes")["status"], "inconclusive")
+
     def test_context(self) -> None:
         """A configured window alone cannot qualify an answer."""
         for profile, size in WINDOWS.items():

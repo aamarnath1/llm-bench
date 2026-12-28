@@ -163,6 +163,12 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(reliability(self.run_data)["empty_replies"], 1)
         self.assertTrue(next(iter(attempt_index(self.run_data).values()))["empty_reply"])
 
+    def test_audit_rejects_changed_wait_or_load(self) -> None:
+        """Recompute the warm first output from the original first turn."""
+        for key in ("ttft_s", "load_s"):
+            with patch.dict(self.row["metrics"], {key: 0.001}), self.assertRaises(BenchError):
+                verify_run(self.pack, self.run_data)
+
     def test_audit_rejects_inflated_speed(self) -> None:
         with patch.dict(self.row["metrics"], decode_tps=10000), self.assertRaises(BenchError):
             verify_run(self.pack, self.run_data)
