@@ -168,7 +168,9 @@ def main() -> None:
             tools.chromium.launch(channel="msedge" if sys.platform == "win32" else "chrome")
         )
         args = ["--port", "0", "--out", str(Path(temp) / "speed"), "--no-browser"]
-        with subprocess.Popen(command + args, stderr=subprocess.PIPE, text=True) as proc:
+        isolated = "--ollama-port" in command
+        with subprocess.Popen(command + args, stderr=subprocess.PIPE, text=True,
+                              cwd=temp if isolated else None) as proc:
             try:
                 for line in proc.stderr:
                     if match := re.search(r"Open (file:.*)", line):
@@ -178,6 +180,12 @@ def main() -> None:
                         page.on("pageerror", lambda error: errors.append(error))
                         page.goto(match[1], wait_until="commit")
                         page.wait_for_url(re.compile(r"^http://127\.0\.0\.1:\d+/$"))
+                        if isolated:
+                            expect(page.locator("#first-run-message")).to_contain_text(
+                                "connection", timeout=15000)
+                            expect(page.locator("#first-run-button")).to_be_hidden()
+                            expect(page.locator("#eval-run")).to_be_disabled()
+                            expect(page.locator("#online")).not_to_be_checked()
                         check_views(page)
                         check_recommendations(page)
                         assert not errors, errors

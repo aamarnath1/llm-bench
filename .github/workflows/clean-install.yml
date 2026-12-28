@@ -1,0 +1,60 @@
+name: Check published desktop downloads
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/clean-install.yml
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            archive: llm-bench-windows-x64.zip
+            digest: 2c9b4d9a0ff134a5df59cc1dbf65d18522228b3cc1256baa0025416b5d0c5fd4
+          - os: macos-26
+            archive: llm-bench-macos-arm64.zip
+            digest: 874942aaa85ef8aa7d96d622e87713b4ddeccc3513df0c9a58e41ad8813260c0
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    env:
+      ARCHIVE: ${{ matrix.archive }}
+      DIGEST: ${{ matrix.digest }}
+    steps:
+      - name: Download and extract the public Beta 12 ZIP before checking out any source
+        shell: pwsh
+        run: |
+          $url = "https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.12"
+          $zip = Join-Path $env:RUNNER_TEMP $env:ARCHIVE
+          $dir = Join-Path $env:RUNNER_TEMP "Fresh install"
+          Invoke-WebRequest "$url/$env:ARCHIVE" -OutFile $zip
+          if ((Get-FileHash $zip).Hash -ne $env:DIGEST) { throw 'Checksum mismatch' }
+          if (Get-Command ollama -ErrorAction SilentlyContinue) { throw 'Ollama already installed' }
+          if ($IsMacOS) {
+            ditto -x -k $zip $dir
+            $bundle = "$dir/LLM Bench/LLM Bench.app"
+            codesign --verify --deep --strict $bundle
+            if ($LASTEXITCODE) { throw 'Signature check failed' }
+            $exe = "$bundle/Contents/MacOS/LLM Bench"
+          } else {
+            Expand-Archive $zip $dir
+            $exe = "$dir/LLM Bench/LLM Bench.exe"
+          }
+          if (!(Test-Path -LiteralPath $exe)) { throw 'Launcher missing' }
+          "LAUNCHER=$exe" >> $env:GITHUB_ENV
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13'
+      - name: Exercise first launch without Ollama and reopen the extracted app
+        shell: bash
+        run: |
+          python -m pip install playwright==1.58.0
+          if [ "$RUNNER_OS" = "macOS" ]; then python -m playwright install webkit; fi
+          python check_dashboard.py "$LAUNCHER" --ollama-port 49172
+          python check_dashboard.py "$LAUNCHER" --ollama-port 49172
