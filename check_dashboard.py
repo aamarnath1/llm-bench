@@ -49,7 +49,13 @@ def check_views(page: Page) -> None:
     expect(find("#coding-evidence")).to_be_hidden()
     find("#clear-filters").click()
     expect(cards.first).to_be_visible()
-    for width in (390, 1400):
+    if find("#theme").count():
+        before = find("#theme").get_attribute("aria-label")
+        find("#theme").press("Enter")
+        expect(find("#theme")).not_to_have_attribute("aria-label", before)
+        page.reload(wait_until="domcontentloaded")
+        expect(find("#theme")).not_to_have_attribute("aria-label", before)
+    for width in (390, 1160, 1400):
         page.set_viewport_size({"width": width, "height": 850})
         for view in ("home", "models", "history", "learn", "eval", "benchmark"):
             find(f'[data-link-view="{view}"]').click()
@@ -149,6 +155,12 @@ def check_recommendations(page: Page) -> None:
     find("#eval-refresh").click()
     find('[data-link-view="history"]').click()
     find("#refresh-history").click()
+    if find("#run-evidence").count():
+        expect(find("#run-snapshots")).to_contain_text("100 ms")
+        expect(find("#run-snapshots")).to_contain_text("101 ms")
+        expect(find("#compare-rows tr").first).to_be_hidden()
+        find("#run-evidence > summary").click()
+        expect(find("#compare-rows tr").first).to_be_visible()
     find('[data-link-view="models"]').click()
     find("#catalog-task").select_option("Code")
     find("#catalog-priority").select_option("speed")

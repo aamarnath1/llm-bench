@@ -2,6 +2,20 @@
 
 const byId = (id) => document.getElementById(id);
 const credential = sessionStorage.getItem("llm-bench-credential");
+const themeButton = byId("theme");
+function applyTheme(dark) {
+  document.documentElement.classList.toggle("dark", dark);
+  themeButton.title = dark ? "Switch to light mode" : "Switch to dark mode";
+  themeButton.setAttribute("aria-label", themeButton.title);
+}
+const savedTheme = sessionStorage.getItem("llm-bench-theme");
+applyTheme(savedTheme ? savedTheme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches);
+themeButton.addEventListener("click", () => {
+  const dark = !document.documentElement.classList.contains("dark");
+  applyTheme(dark);
+  sessionStorage.setItem("llm-bench-theme", dark ? "dark" : "light");
+});
+
 const model = byId("model");
 const runButton = byId("run");
 const stopButton = byId("stop");
@@ -1408,6 +1422,10 @@ function metricHelp(label, explanation) {
   return info;
 }
 
+function comparisonTime(ms) {
+  return ms < 1000 ? (ms > 0 && ms < 0.01 ? "<0.01 ms" : format.format(ms) + " ms") : seconds(ms);
+}
+
 function showComparison() {
   const selected = ["run-a", "run-b"].map((id) =>
     savedRuns.find((run) => run.run_id === byId(id).value));
@@ -1417,11 +1435,14 @@ function showComparison() {
     const label = index ? "B" : "A";
     card.append(evalElement("h3", label + " · " + (run?.model.name || "Choose a run")));
     if (!run) return card;
-    const wait = run.summary.metrics.first_text_ms;
+    const {first_text_ms: wait, wall_ms: total} = run.summary.metrics;
     card.append(evalElement("p", testName(run) + " · " + runtimeName(run), "hint"),
-      evalElement("strong", wait?.n ? seconds(wait.median) : "Unavailable"),
-      evalElement("span", " typical wait for first words"),
-      evalElement("p", run.summary.completed + " of " + run.preset.repetitions +
+      evalElement("strong", wait?.n ? comparisonTime(wait.median) : "Unavailable"),
+      evalElement("span", " typical wait for first words"));
+    if (total?.n) {
+      card.append(evalElement("p", "Typical time to finish: " + comparisonTime(total.median)));
+    }
+    card.append(evalElement("p", run.summary.completed + " of " + run.preset.repetitions +
         " trials finished · " + (run.summary.placement.join(" / ") || "Placement unknown"), "hint"));
     return card;
   }));
@@ -1463,8 +1484,8 @@ function showComparison() {
         const delta = waitB.median - waitA.median;
         const overlap = waitA.min <= waitB.max && waitB.min <= waitA.max;
         plain.textContent = overlap
-          ? `Typical wait was ${seconds(waitA.median)} for A and ${seconds(waitB.median)} for B. The ranges overlap.`
-          : `In these runs, B’s typical wait was ${seconds(Math.abs(delta))} ${delta < 0 ? "shorter" : "longer"} than A’s.`;
+          ? `Typical wait was ${comparisonTime(waitA.median)} for A and ${comparisonTime(waitB.median)} for B. The ranges overlap.`
+          : `In these runs, B’s typical wait was ${comparisonTime(Math.abs(delta))} ${delta < 0 ? "shorter" : "longer"} than A’s.`;
       } else {
         plain.hidden = true;
       }

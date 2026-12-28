@@ -11,22 +11,31 @@
   <header class="topbar">
     <div class="shell topbar-inner">
       <div class="wordmark"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>LLM Bench <small class="version">Beta 13 preview</small></div>
+      <nav class="section-nav" aria-label="LLM Bench">
+        <a href="#start" data-link-view="home" aria-current="page">Overview</a>
+        <a href="#model-guide" data-link-view="models">Models</a>
+        <a href="#speed-test" data-link-view="benchmark">Speed test</a>
+        <a href="#task-evals" data-link-view="eval">Model quality</a>
+        <a href="#history-title" data-link-view="history">Results</a>
+        <a href="#learn" data-link-view="learn">Learn</a>
+        <button class="prompt-link" id="open-prompts" type="button">Agent prompts</button>
+      </nav>
       <div class="topbar-actions">
-        <span class="connection" id="connection" data-state="checking"><i aria-hidden="true"></i><span>Checking Ollama</span></span>
         <button type="button" class="header-help" id="open-start-guide">How to start</button>
+      </div>
+      <div class="sidebar-foot">
+        <span class="connection" id="connection" data-state="checking"><i aria-hidden="true"></i><span>Checking Ollama</span></span>
+        <button id="theme" type="button" aria-label="Switch to dark mode">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path class="moon" d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/>
+            <path class="sun" d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2
+              M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>
+          </svg>
+        </button>
       </div>
     </div>
   </header>
   <main class="shell">
-    <nav class="section-nav" aria-label="LLM Bench">
-      <a href="#start" data-link-view="home" aria-current="page">Overview</a>
-      <a href="#speed-test" data-link-view="benchmark">Speed test</a>
-      <a href="#task-evals" data-link-view="eval">Model quality</a>
-      <a href="#model-guide" data-link-view="models">Models</a>
-      <a href="#history-title" data-link-view="history">History</a>
-      <a href="#learn" data-link-view="learn">Learn</a>
-      <button class="prompt-link" id="open-prompts" type="button">Agent prompts</button>
-    </nav>
     <dialog id="prompts" aria-labelledby="prompts-title">
       <form method="dialog"><button class="quiet">Close</button></form>
       <h2 id="prompts-title">Agent prompts</h2>
@@ -760,8 +769,8 @@
     </section>
     <div data-view="history" hidden>
     <div class="intro banner">
-      <h1 id="history-title" tabindex="-1">Speed test history</h1>
-      <p>Compare saved runs on this computer. For answers and scores, open
+      <h1 id="history-title" tabindex="-1">Results</h1>
+      <p>Compare saved speed tests on this computer. For answers and scores, open
         <a href="#task-evals">Model quality</a>.</p>
       <svg viewBox="0 0 120 84" aria-hidden="true"><path d="M24 42a34 34 0 1 1 9 24M10 29l14 14 14-14M59 20v23l17 10"/></svg>
     </div>
@@ -784,14 +793,16 @@
           <summary>What changed between these runs?</summary>
           <ul id="compare-note" class="hint"></ul>
         </details>
-        <h3 class="detail-title">Measurements and reports</h3>
-        <p class="hint">Numbers in parentheses show how many trials supplied each measurement.</p>
-        <div class="table-scroll" tabindex="0" role="region" aria-label="Run comparison table">
-          <table>
-            <thead><tr><th scope="col">Measurement</th><th scope="col">Run A</th><th scope="col">Run B</th></tr></thead>
-            <tbody id="compare-rows"></tbody>
-          </table>
-        </div>
+        <details class="method" id="run-evidence">
+          <summary>All measurements and reports</summary>
+          <p class="hint">Numbers in parentheses show how many trials supplied each measurement.</p>
+          <div class="table-scroll" tabindex="0" role="region" aria-label="Run comparison table">
+            <table>
+              <thead><tr><th scope="col">Measurement</th><th scope="col">Run A</th><th scope="col">Run B</th></tr></thead>
+              <tbody id="compare-rows"></tbody>
+            </table>
+          </div>
+        </details>
       </div>
     </section>
     <section class="results history cloud-reference" aria-labelledby="cloud-title">
