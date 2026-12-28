@@ -121,7 +121,7 @@ def sample(page: Page, server: BenchServer, output: Path) -> dict:
           await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
           return performance.now();
         }""")
-        page.wait_for_function("ollamaOnline")
+        page.locator('#connection[data-state="online"]').wait_for()
         if i >= 2:
             data["overview"].append(dict(elapsed=elapsed))
     page.evaluate("performance.setResourceTimingBufferSize(3000)")
