@@ -125,7 +125,7 @@ function showConnection(state, label) {
 
 function showView() {
   const hash = window.location.hash;
-  const topic = ["#learn-speed", "#learn-memory", "#learn-quality"].includes(hash);
+  const topic = /^#learn-(tokens|speed|context|size|memory|quality)$/.test(hash);
   const view = topic ? "learn" : {"#learn": "learn", "#basalt": "benchmark", "#model-guide": "models", "#history-title": "history", "#task-evals": "eval",
     "#speed-test": "benchmark", "#setup-title": "benchmark", "#lm-studio": "benchmark",
     "#compatible": "benchmark"}[hash] || "home";
@@ -145,8 +145,7 @@ function showView() {
   }
   if (topic) {
     const lesson = byId(hash.slice(1));
-    if (lesson.tagName === "DETAILS") lesson.open = true;
-    (lesson.querySelector("summary") || lesson).focus({preventScroll: true});
+    lesson.focus({preventScroll: true});
     lesson.scrollIntoView({block: "start"});
   }
   if (view === "history" && !byId("quality-archive").hidden) loadArchive();
@@ -2813,6 +2812,38 @@ async function poll() {
 }
 
 const rate = byId("token-rate");
+// Offline examples verified with tiktoken.get_encoding("cl100k_base").encode(text).
+const tokenExamples = [
+  [["Write", 8144], [" a", 264], [" poem", 33894], [" about", 922], [" rain", 11422], [".", 13]],
+  [["un", 359], ["belie", 32898], ["vable", 24694]],
+  [["rain", 30193]],
+  [[" rain", 11422]],
+  [["It", 2181], [" is", 374], [" raining", 84353], ["!", 0]],
+  [["It", 2181], [" is", 374], [" raining", 84353], ["!!", 3001]],
+  [["print", 1374], ["('", 493], ["rain", 30193], ["')", 873]],
+];
+const example = byId("token-example");
+for (const pieces of tokenExamples) {
+  const text = pieces.map(([piece]) => piece).join("");
+  example.add(new Option(text.startsWith(" ") ? "rain with a leading space" : text, text));
+}
+function illustrateTokens() {
+  const pieces = tokenExamples[example.selectedIndex];
+  byId("token-input").textContent = "“" + example.value + "”";
+  byId("token-pieces").replaceChildren(...pieces.map(([piece, id]) => {
+    const chip = evalElement("span", piece.replaceAll(" ", "·"));
+    chip.append(evalElement("small", String(id)));
+    return chip;
+  }));
+  const count = pieces.length;
+  const note = count === 1 ? "Compare rain with and without the leading space."
+    : example.value.startsWith("It ") ? "One and two exclamation marks have different IDs."
+    : "Read each piece from left to right to recover the original text.";
+  byId("token-count").textContent = count + (count === 1 ? " token. " : " tokens. ") + note;
+}
+example.addEventListener("change", illustrateTokens);
+illustrateTokens();
+
 function illustrateSpeed() {
   const duration = 100 / rate.valueAsNumber;
   byId("rate-label").textContent = `${rate.value} tok/s`;

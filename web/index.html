@@ -13,11 +13,11 @@
       <div class="wordmark"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>LLM Bench <small class="version">Beta 13 preview</small></div>
       <nav class="section-nav" aria-label="LLM Bench">
         <a href="#start" data-link-view="home" aria-current="page">Overview</a>
+        <a href="#learn" data-link-view="learn">Learn</a>
         <a href="#model-guide" data-link-view="models">Models</a>
         <a href="#speed-test" data-link-view="benchmark">Speed test</a>
         <a href="#task-evals" data-link-view="eval">Model quality</a>
         <a href="#history-title" data-link-view="history">Results</a>
-        <a href="#learn" data-link-view="learn">Learn</a>
         <button class="prompt-link" id="open-prompts" type="button">Agent prompts</button>
       </nav>
       <div class="topbar-actions">
@@ -88,15 +88,15 @@
           <h1 id="welcome-title" tabindex="-1">Test local AI on your computer</h1>
           <p>Measure how soon a reply appears. Then check whether the model
             follows five everyday instructions.</p>
-          <details class="local-path">
-            <summary>How does a local test work?</summary>
+          <section class="local-path">
+            <h2>How does a local test work?</h2>
             <ol>
               <li><strong>LLM Bench</strong> sends a sample task.</li>
               <li><strong>Your model server</strong> loads a downloaded model into memory.</li>
-              <li><strong>Your CPU or GPU</strong> runs the model to generate a reply.</li>
+              <li><strong>The CPU or GPU</strong> generates a reply on the host computer.</li>
               <li><strong>LLM Bench</strong> times the reply or checks it against the task.</li>
             </ol>
-          </details>
+          </section>
           <a class="learn-link" href="#learn">New to local AI? Learn the basics →</a>
         </div>
       <section id="first-run" class="first-run" aria-labelledby="first-run-title">
@@ -192,82 +192,88 @@
         <p>Start with a sentence. Follow it through a model, then try changing how fast
           the answer arrives. You can explore this page without installing anything.</p>
       </div>
-      <details class="method">
-        <summary>How do I choose between two models?</summary>
-        <p>Find two options in <a href="#model-guide">Models</a>. Run the same
-          <a href="#speed-test">speed test</a> on each and compare them in
-          <a href="#history-title">History</a>. Then try the same
-          <a href="#task-evals">five tasks</a>. Read a missed answer before deciding.</p>
-        <p>A leaderboard measures a particular task and model version. Even a different
-          compression setting can change the answer. Try a task you actually care about.</p>
-      </details>
+      <nav class="lesson-links" aria-label="Learn topics">
+        <a href="#learn-tokens">Tokens</a><a href="#learn-speed">Speed</a>
+        <a href="#learn-context">Context</a><a href="#learn-size">Model size</a>
+        <a href="#learn-memory">Memory</a><a href="#learn-quality">Quality</a>
+      </nav>
       <section class="primer">
         <div>
-          <h2>What is a model?</h2>
-          <p>A language model is a computer program trained to predict what comes next
-            in text. Its learned patterns are stored as numbers in files you can download.
-            A runtime, such as Ollama, opens those files and runs the model on your computer.</p>
-          <p>Your message is called a <strong>prompt</strong>. The model reads it in
-            small pieces called <strong>tokens</strong>. Each new token becomes part of
-            the text it uses to predict the next one.</p>
+          <h2 id="learn-tokens" tabindex="-1">How does a model read a sentence?</h2>
+          <p>Ask for a poem about rain. That request is your <strong>prompt</strong>.
+            A tokenizer splits it into pieces called <strong>tokens</strong> and gives
+            each piece a number.</p>
+          <p>A token can include a space, a word fragment or punctuation. Try
+            <strong>unbelievable</strong> to see one word become three pieces.</p>
+          <p>A language model learns patterns in text during training. It uses those
+            patterns and the tokens so far to predict what could come next.</p>
         </div>
         <figure class="tokens">
-          <figcaption>One possible way to split a prompt</figcaption>
-          <div aria-label="Write a poem about rain.">
-            <span>Write</span><span>a</span><span>poem</span><span>about</span><span>rain</span><span>.</span>
-          </div>
-          <p class="hint">Five words, six tokens in this example. A token can include
-            a space, part of a word or punctuation. Different models split text differently.</p>
+          <figcaption>From text to token IDs</figcaption>
+          <label for="token-example">Try an example</label>
+          <select id="token-example"></select>
+          <p id="token-input"></p>
+          <div id="token-pieces"></div>
+          <p id="token-count" aria-live="polite"></p>
+          <p class="hint">Each dot (·) marks a space. The number under a piece is its ID.
+            Examples use OpenAI’s cl100k_base tokenizer. Your model may split text differently.</p>
         </figure>
       </section>
-      <ol class="flow" aria-label="A local request from start to finish">
-        <li><strong>1 · You ask</strong>“Write a poem about rain.”</li>
-        <li><strong>2 · The runtime reads</strong>It converts tokens into numbers.</li>
-        <li><strong>3 · The model predicts</strong>Your processor or graphics card does the math.</li>
-        <li><strong>4 · You see a reply</strong>“Rain taps the window…”</li>
+      <ol class="flow" aria-label="How a reply takes shape">
+        <li><strong>1. Read the prompt</strong>“Write a poem about rain.”</li>
+        <li><strong>2. Connect the clues</strong>Attention helps the model use both “poem”
+          and “rain” when choosing a word.</li>
+        <li><strong>3. Pick a token</strong>One possible start is “Rain”. That token
+          joins the text the model sees.</li>
+        <li><strong>4. Repeat</strong>“Rain taps the window.” Each new piece changes
+          what might come next.</li>
       </ol>
-      <div class="learn-grid">
-        <section>
-          <h2 id="learn-speed" tabindex="-1">What are tokens per second?</h2>
-          <p>Writing speed tells you how many tokens the model generates each second.
-            At 20 tokens per second (tok/s), another 100 tokens take about 5 seconds.
-            This can include thinking you don’t see.</p>
-          <div class="speed-example">
+      <section class="primer">
+        <div>
+          <h2 id="learn-speed" tabindex="-1">Why can a fast model still feel slow?</h2>
+          <p>You might wait two seconds for the first words, then see the rest appear
+            quickly. For chat, check the <strong>wait for first words</strong>. For a long
+            draft, compare <strong>time to finish</strong> at similar reply lengths.</p>
+          <p>Writing speed counts generated tokens per second. It can include hidden
+            thinking. Move the slider to see what happens when only writing speed changes.</p>
+          <a href="#speed-test">Try a speed test</a>
+        </div>
+        <div class="speed-example">
             <label for="token-rate">Try a speed <output id="rate-label" for="token-rate"></output></label>
             <input id="token-rate" type="range" min="5" max="100" step="5" value="20">
             <div class="example-time" aria-hidden="true">
               <span>2 s</span><span id="write-time"></span>
             </div>
             <p id="example-total" aria-live="polite"></p>
-            <p class="hint">Illustration only. The light bar is a fixed wait for the first
-              words. The dark bar is the time to generate 100 more tokens.</p>
-          </div>
-          <details open><summary>What should I compare?</summary>
-            <p>For chat, look at the wait for the first visible words. For a long draft,
-              compare time to finish with similar answer lengths. For a long document,
-              check how quickly the model reads text it hasn’t processed before.</p>
-            <p>Run the same test on both models. The median is the middle result when you
-              sort the trials. A missing value means there wasn’t enough evidence.</p>
-          </details>
-          <details><summary>How much can a model remember?</summary>
-            <p>Context is the space for instructions, conversation and output. Longer
-              conversations can need more memory to store earlier work in a cache.
-              The same space holds both your question and the answer.</p>
-            <label for="context-used">Tokens already used out of 4,000</label>
+          <p class="hint">Example with a fixed two-second wait and 100 more tokens.</p>
+        </div>
+      </section>
+      <section class="primer">
+        <div>
+          <h2 id="learn-context" tabindex="-1">How much can the model read at once?</h2>
+          <p>The <strong>context window</strong> is the space for your instructions,
+            conversation, documents and reply. A long document leaves less room for an answer.</p>
+          <p>The 4,000-token example is deliberately small. You can check larger windows,
+            including 64K and 128K, in <a href="#model-guide">Models</a>.
+            Longer inputs can require more memory.</p>
+        </div>
+        <div class="speed-example">
+          <label for="context-used">Tokens already used out of 4,000</label>
             <input id="context-used" type="range" min="0" max="4000" step="100" value="3000">
             <output for="context-used" id="context-left"></output>
-          </details>
-          <a href="#speed-test">Try a speed test →</a>
-        </section>
-        <section>
-          <h2>What does 7B Q4 mean?</h2>
-          <p>A <strong>parameter</strong> is a number the model learned during training.
-            Think of a dial that affects which token it predicts. A 7B model has about
-            seven billion of these numbers. More parameters alone can’t guarantee a better reply.</p>
-          <p>A <strong>bit</strong> is a single 0 or 1. Eight bits make a byte.
-            Using fewer bits to store each number saves space but can lose precision.
-            This is called <strong>quantization</strong>.</p>
-          <figure class="bits">
+        </div>
+      </section>
+      <section class="primer">
+        <div>
+          <h2 id="learn-size" tabindex="-1">What does 7B Q4 mean?</h2>
+          <p><strong>7B</strong> means about seven billion learned numbers, called
+            parameters. Think of each as a dial that influences the next prediction.
+            More parameters alone cannot guarantee a better answer.</p>
+          <p><strong>Q4</strong> means many of those numbers use roughly four bits each.
+            A bit is a zero or a one. Eight bits make a byte. Storing numbers with fewer
+            bits saves space but can lose precision. This is called quantization.</p>
+        </div>
+        <figure class="bits">
             <figcaption>Space for one number</figcaption>
             <div><span>4 bits</span><code>0101</code></div>
             <div><span>8 bits</span><code>01011001</code></div>
@@ -283,47 +289,66 @@
             <p class="hint">This counts only the numbers. File overhead and working memory
               add to the total. Use Models for a download estimate.</p>
           </figure>
-          <details open id="learn-memory"><summary tabindex="0">How much memory do I need?</summary>
-            <p>Download size is disk space. RAM is working memory. VRAM is memory on a
-              graphics card. Apple silicon shares one pool. A CPU is the main processor. A GPU is a processor
-              built for many calculations at once. When a model splits work between
-              them, some layers stay in RAM and others use VRAM. Moving part of the
-              work to the graphics card is called GPU offloading.</p>
-            <p>For example, if Ollama reports 3 GiB loaded and 2 GiB on the GPU,
-              the remaining 1 GiB is outside the GPU. Your system can use more than this.
-              A GiB is a unit of memory, about 1.07 GB.</p>
-            <figure class="memory-split">
+      </section>
+      <section class="primer">
+        <div>
+          <h2 id="learn-memory" tabindex="-1">Will it fit on my computer?</h2>
+          <p>The download occupies disk space. Running the model takes working memory.
+            Your CPU uses system RAM. A separate graphics card has its own memory, called
+            VRAM. Apple silicon shares one pool.</p>
+          <p>Moving some work to the GPU is called offloading. If 2 GiB of a 3 GiB model
+            are on the GPU, 1 GiB remains outside it. One GiB is about 1.07 GB.</p>
+          <p>Leave room for other apps and the conversation. Compare the
+            <a href="#model-guide">memory estimate</a> with what Ollama reports after a run.</p>
+        </div>
+        <figure class="memory-split">
               <figcaption>Example · 3 GiB loaded</figcaption>
               <label for="gpu-share">Change how much is on the graphics card</label>
               <input id="gpu-share" type="range" min="0" max="3" step="0.5" value="2">
               <div aria-hidden="true"><span></span><span></span></div>
               <output for="gpu-share" id="memory-placement"></output>
             </figure>
-            <p>After a test, compare the estimate with Ollama’s loaded model reading.
-              Other apps and the runtime need space too. Leave room for them.</p>
-          </details>
-          <details id="learn-quality"><summary tabindex="0">How do I check quality?</summary>
-            <p>Try asking for exactly three bullets with no introduction. Count the
-              bullets, then check the facts separately. A format check can pass even
-              when the answer is wrong. <a href="#task-evals">Try five checks</a>.</p>
-          </details>
-          <details><summary>Which tools do I need?</summary>
-            <p>A runtime is the app that runs a model. You only need one. Ollama includes guided downloads here. LM Studio has a
-              desktop model browser. Basalt, llama.cpp, Jan and vLLM can serve a local
-              chat API, a way for apps to talk to a model.</p>
-            <p>An agent like Aider can use a model to help edit files. Start in a
-              read-only mode and check one suggestion before allowing changes.</p>
-          </details>
-          <details><summary>What do the report numbers mean?</summary>
-            <p>1,000 milliseconds (ms) equal one second. A 250 ms wait means the first
-              words appeared in a quarter of a second. Writing speed uses tokens per
-              second (tok/s). Higher rates mean more text pieces in the same time.</p>
-            <p>One timed request is a trial. A warm-up gives the model a practice run.
-              If five replies take 2, 3, 3, 4 and 9 seconds, the median is 3 seconds.</p>
-          </details>
-          <a href="#model-guide">Find a model →</a>
-        </section>
-      </div>
+      </section>
+      <section class="primer">
+        <div>
+          <h2 id="learn-quality" tabindex="-1">How do I know which model to use?</h2>
+          <p>Ask for three facts about rain in exactly three bullets. Count the bullets,
+            then check the facts. A model can follow the format and still give a wrong answer.</p>
+          <p>Try the <a href="#task-evals">five quality checks</a> on two models with the
+            same settings. Open a missed answer. Compare a task you care about before
+            relying on a leaderboard score from another model version.</p>
+        </div>
+        <div class="speed-example">
+          <h3>Read a result</h3>
+          <p>A warm-up is a practice run. Each measured request is a trial.
+            For five replies taking 2, 3, <strong>3</strong>, 4 and 9 seconds,
+            the middle value, or median, is 3 seconds.</p>
+          <p>1,000 milliseconds equal one second. A 250 ms wait is a quarter of a second.</p>
+          <a href="#history-title">Compare saved results</a>
+        </div>
+      </section>
+      <section class="primer">
+        <div>
+          <h2>Which tools do I need?</h2>
+          <p>A runtime opens the model file and runs it. Start with one.
+            Ollama supports guided downloads. LM Studio has a model browser.
+            Basalt, llama.cpp, Jan and vLLM can offer a local chat API so other apps
+            can use a model.</p>
+          <p>An agent such as Aider can use the model to edit files. Try a read-only
+            question first and review its suggestion.</p>
+        </div>
+        <div class="reading">
+          <h3>Keep exploring</h3>
+          <p><a href="https://medium.com/@arya.amarnath/revealing-chatgpt-the-not-so-mysterious-inner-workings-of-an-ai-chatbot-7b4e3943edc6" target="_blank" rel="noreferrer">ChatGPT with LEGO bricks</a>
+            · A beginner’s guide by Arya Amarnath, creator of LLM Bench.</p>
+          <p><a href="https://www.3blue1brown.com/lessons/gpt" target="_blank"
+            rel="noreferrer">3Blue1Brown</a> · Watch a prediction take shape.</p>
+          <p><a href="https://jalammar.github.io/illustrated-transformer/" target="_blank"
+            rel="noreferrer">Jay Alammar</a> · See how attention connects words.</p>
+          <p><a href="https://writings.stephenwolfram.com/2023/02/what-is-chatgpt-doing-and-why-does-it-work/"
+            target="_blank" rel="noreferrer">Stephen Wolfram</a> · Explore why plausible replies vary.</p>
+        </div>
+      </section>
     </section>
     <div data-view="benchmark" hidden>
     <section class="intro banner" id="speed-test">
