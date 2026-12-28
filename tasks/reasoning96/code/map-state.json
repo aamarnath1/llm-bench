@@ -1,0 +1,9 @@
+{
+  "prompt": "a = [2,3,4]\nit = map(lambda x: x+a[-1], a)\nn = next(it)\na[-1] = 6\nprint(n+sum(it))",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "27"
+    }
+  ]
+}

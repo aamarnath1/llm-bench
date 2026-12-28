@@ -1,0 +1,70 @@
+{
+  "prompt": "Start at booking B08. Load the named tariff then its named discount. Apply discount only if nights meet its minimum, round the discounted total down, then add the flat fee once. Return the total.",
+  "mock": {
+    "lookup": [
+      {
+        "when": {
+          "key": "B08"
+        },
+        "result": {
+          "nights": 5,
+          "tariff": "T22"
+        }
+      },
+      {
+        "when": {
+          "key": "T22"
+        },
+        "result": {
+          "nightly": 75,
+          "fee": 7,
+          "discount": "D50"
+        }
+      },
+      {
+        "when": {
+          "key": "D50"
+        },
+        "result": {
+          "minimum": 5,
+          "percent": 12
+        }
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "tool_calls",
+      "match": "dependent",
+      "sequence": [
+        {
+          "name": "lookup",
+          "args": {
+            "key": "B08"
+          }
+        },
+        {
+          "name": "lookup",
+          "args": {
+            "key": "T22"
+          }
+        },
+        {
+          "name": "lookup",
+          "args": {
+            "key": "D50"
+          }
+        }
+      ],
+      "forbid": [
+        "update"
+      ],
+      "gate": true
+    },
+    {
+      "type": "exact",
+      "expected": "337",
+      "gate": true
+    }
+  ]
+}

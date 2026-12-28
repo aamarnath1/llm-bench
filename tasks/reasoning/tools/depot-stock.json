@@ -1,0 +1,83 @@
+{
+  "prompt": "How many spare lamps in total are at Pine and Birch? Exclude Oak.",
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "stock",
+        "description": "Spare lamp count at a depot.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "location": {
+              "type": "string",
+              "enum": [
+                "Pine",
+                "Birch",
+                "Oak"
+              ]
+            }
+          },
+          "required": [
+            "location"
+          ]
+        }
+      }
+    }
+  ],
+  "mock": {
+    "stock": [
+      {
+        "when": {
+          "location": "Pine"
+        },
+        "result": {
+          "value": 8
+        }
+      },
+      {
+        "when": {
+          "location": "Birch"
+        },
+        "result": {
+          "value": 9
+        }
+      },
+      {
+        "when": {
+          "location": "Oak"
+        },
+        "result": {
+          "value": 25
+        }
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "tool_calls",
+      "name": "independent lookups",
+      "match": "unordered",
+      "gate": true,
+      "sequence": [
+        {
+          "name": "stock",
+          "args": {
+            "location": "Pine"
+          }
+        },
+        {
+          "name": "stock",
+          "args": {
+            "location": "Birch"
+          }
+        }
+      ]
+    },
+    {
+      "type": "exact",
+      "gate": true,
+      "expected": "17"
+    }
+  ]
+}

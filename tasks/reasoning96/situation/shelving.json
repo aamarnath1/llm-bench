@@ -1,0 +1,9 @@
+{
+  "prompt": "A shelf starts with 61 books. Each morning for 5 days remove one third of current stock rounded down, then add 7 books. Stock after day 5?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "27"
+    }
+  ]
+}

@@ -24,7 +24,7 @@ from bench_presets import (
     COLD, COMPATIBLE, DEEP, LM_STUDIO, PRESETS, SHORT, TOPICS, VISION, short_prompt, thinking_request,
 )
 from bench_report import FIELDS, SCHEMA_VERSION, has_generation_counters, render, summarize
-from bench_runtime import BenchError
+from bench_runtime import BenchError, replace_checkpoint
 
 
 VISION_CHART = Path(__file__).with_name("web") / "vision-chart.png"
@@ -246,7 +246,7 @@ def save_result(folder: Path, run: dict) -> bytes:
     pending = folder / "result.json.tmp"
     payload = (json.dumps(run, indent=2) + "\n").encode()
     pending.write_bytes(payload)
-    pending.replace(folder / "result.json")
+    replace_checkpoint(pending, folder / "result.json")
     return payload
 
 

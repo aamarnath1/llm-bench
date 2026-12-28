@@ -1,0 +1,9 @@
+{
+  "prompt": "Starting at time 0, A takes 6 and B takes 9. C takes 8 after A. D takes 4 after both A and B. E takes 5 after both C and D. Unlimited workers. Earliest finish of E?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "19"
+    }
+  ]
+}

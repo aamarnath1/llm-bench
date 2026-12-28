@@ -1,0 +1,9 @@
+{
+  "prompt": "rows = [[1]] * 3\nrows[1].append(2)\nprint(sum(map(len, rows)))",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "6"
+    }
+  ]
+}

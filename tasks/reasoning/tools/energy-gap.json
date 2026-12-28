@@ -1,0 +1,131 @@
+{
+  "prompt": "By how many kWh does Bay exceed Hill?",
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "reading",
+        "description": "energy usage in kWh",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "location": {
+              "type": "string",
+              "enum": [
+                "Bay",
+                "Hill",
+                "Port"
+              ]
+            }
+          },
+          "required": [
+            "location"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "capacity",
+        "description": "Maximum storage in kWh.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "location": {
+              "type": "string",
+              "enum": [
+                "Bay",
+                "Hill",
+                "Port"
+              ]
+            }
+          },
+          "required": [
+            "location"
+          ]
+        }
+      }
+    }
+  ],
+  "mock": {
+    "reading": [
+      {
+        "when": {
+          "location": "Bay"
+        },
+        "result": {
+          "value": 81
+        }
+      },
+      {
+        "when": {
+          "location": "Hill"
+        },
+        "result": {
+          "value": 17
+        }
+      },
+      {
+        "when": {
+          "location": "Port"
+        },
+        "result": {
+          "value": 27
+        }
+      }
+    ],
+    "capacity": [
+      {
+        "when": {
+          "location": "Bay"
+        },
+        "result": {
+          "value": 8
+        }
+      },
+      {
+        "when": {
+          "location": "Hill"
+        },
+        "result": {
+          "value": 12
+        }
+      },
+      {
+        "when": {
+          "location": "Port"
+        },
+        "result": {
+          "value": 18
+        }
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "tool_calls",
+      "match": "unordered",
+      "gate": true,
+      "sequence": [
+        {
+          "name": "reading",
+          "args": {
+            "location": "Bay"
+          }
+        },
+        {
+          "name": "reading",
+          "args": {
+            "location": "Hill"
+          }
+        }
+      ]
+    },
+    {
+      "type": "exact",
+      "gate": true,
+      "expected": "64"
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+{
+  "prompt": "Start at ticket R40. Follow replacements to the active ticket. Read only its depot and return free slots (capacity minus used minus reserved).",
+  "mock": {
+    "lookup": [
+      {
+        "when": {
+          "key": "R40"
+        },
+        "result": {
+          "replacement": "R52",
+          "depot": "E1"
+        }
+      },
+      {
+        "when": {
+          "key": "R52"
+        },
+        "result": {
+          "replacement": "N08"
+        }
+      },
+      {
+        "when": {
+          "key": "N08"
+        },
+        "result": {
+          "active": true,
+          "depot": "S33"
+        }
+      },
+      {
+        "when": {
+          "key": "S33"
+        },
+        "result": {
+          "capacity": 49,
+          "used": 28,
+          "reserved": 8
+        }
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "tool_calls",
+      "match": "dependent",
+      "sequence": [
+        {
+          "name": "lookup",
+          "args": {
+            "key": "R40"
+          }
+        },
+        {
+          "name": "lookup",
+          "args": {
+            "key": "R52"
+          }
+        },
+        {
+          "name": "lookup",
+          "args": {
+            "key": "N08"
+          }
+        },
+        {
+          "name": "lookup",
+          "args": {
+            "key": "S33"
+          }
+        }
+      ],
+      "forbid": [
+        "update"
+      ],
+      "gate": true
+    },
+    {
+      "type": "exact",
+      "expected": "13",
+      "gate": true
+    }
+  ]
+}

@@ -10,8 +10,12 @@ text, or from YAML frontmatter when the check sets "from": "frontmatter".
 
 from __future__ import annotations
 
+import ast
 import json
+import operator
 import re
+
+from program_grader import grade_program
 
 THINK = re.compile(r"<think>.*?(</think>|$)", re.DOTALL | re.IGNORECASE)
 FENCE = re.compile(r"^```[a-zA-Z]*\s*$", re.MULTILINE)
@@ -71,6 +75,39 @@ def field_text(check: dict, output: dict):
 
 def norm(value) -> str:
     return " ".join(str(value).split()).casefold()
+
+
+def answer_diagnostic(task: dict, output: dict) -> dict | None:
+    """Check single-value answers separately from strict grades and tool calls."""
+    exact = [c for c in task["checks"] if c["type"] == "exact" and "field" not in c]
+    if len(exact) != 1:
+        return None
+    expected = str(exact[0]["expected"])
+    shape = r"-?[0-9]+" if re.fullmatch(r"-?[0-9]+", expected) else r"[A-Za-z][A-Za-z0-9_-]*"
+    if not re.fullmatch(shape, expected):
+        return None
+    text = clean(output.get("text", ""))
+    if not text or output.get("output_limit") or output.get("stop", "answered") != "answered":
+        return None
+    bare = bool(re.fullmatch(shape, text))
+    candidate = text
+    if not bare:
+        # Never mine arbitrary numbers from a calculation or a list of alternatives.
+        lines = text.splitlines()
+        labels = [line for line in lines if re.match(
+            r"(?i)^\s*(?:\*\*)?(?:final answer|answer)\s*:", line)]
+        if len(lines) > 1 and (len(labels) != 1 or labels[0] != lines[-1]):
+            candidate = ""
+        else:
+            candidate = lines[-1].strip()
+            if candidate.startswith("**") and candidate.endswith("**"):
+                candidate = candidate[2:-2]
+            candidate = re.sub(r"(?i)^(?:final answer|answer)\s*:\s*", "", candidate)
+            if candidate.startswith("**") and candidate.endswith("**"):
+                candidate = candidate[2:-2]
+            candidate = candidate.removesuffix(".")
+    recognized = bool(re.fullmatch(shape, candidate))
+    return {"bare": bare, "value_match": norm(candidate) == norm(expected) if recognized else None}
 
 
 def as_list(value) -> list:
@@ -176,6 +213,43 @@ def score_max_chars(check: dict, value, output: dict):
     return (1.0, f"{size} chars") if 1 <= size <= check["max"] else (0.0, f"{size} chars")
 
 
+INTEGER_OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+               ast.FloorDiv: operator.floordiv, ast.Mod: operator.mod}
+
+
+def integer_value(node: ast.expr, x: int) -> int:
+    """Interpret a small expression tree with no host calls, bindings or loops."""
+    if isinstance(node, ast.Name) and node.id == "x":
+        return x
+    if isinstance(node, ast.Constant) and type(node.value) is int:
+        return node.value
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        value = integer_value(node.operand, x)
+        return -value if isinstance(node.op, ast.USub) else value
+    if isinstance(node, ast.BinOp) and type(node.op) in INTEGER_OPS:
+        return INTEGER_OPS[type(node.op)](integer_value(node.left, x), integer_value(node.right, x))
+    raise ValueError("Unsupported expression")
+
+
+def score_expression(check: dict, output: dict) -> tuple[float, str]:
+    """Check bounded integer arithmetic on every example without executing Python."""
+    text = clean(output.get("text", ""))
+    cases = check["cases"]
+    if not cases or not re.fullmatch(r"[0-9x()+*/% -]{1,120}", text):
+        return 0.0, "Expected one short arithmetic expression"
+    try:
+        tree = ast.parse(text, mode="eval").body
+        hits = sum(integer_value(tree, x) == y for x, y in cases)
+    except (SyntaxError, ValueError, ArithmeticError):
+        return 0.0, "Unsupported expression or arithmetic error"
+    return float(hits == len(cases)), f"{hits}/{len(cases)} examples passed"
+
+
+def score_program(check: dict, output: dict) -> tuple[float, str]:
+    """Run one bounded function against the pack's input and output pairs."""
+    return grade_program(clean(output.get("text", "")), check["cases"])
+
+
 def call_matches(call: dict, step: dict) -> bool:
     """A call matches a step when the names agree and every expected argument agrees."""
     if call.get("name") != step["name"]:
@@ -185,11 +259,10 @@ def call_matches(call: dict, step: dict) -> bool:
                for key, value in (step.get("args") or {}).items())
 
 
-def score_tool_calls(check: dict, output: dict):
-    """Expected calls happened in order. `match`: subsequence (default) or exact.
+def score_tool_calls(check: dict, output: dict) -> tuple[float, str]:
+    """Match an ordered subsequence by default, exact order, or an unordered multiset.
 
-    Score is the share of expected steps matched in order. `forbid` lists tools that must
-    never be called; calling one scores 0.
+    Only subsequences receive partial credit. Calling any tool in `forbid` scores zero.
     """
     calls = output.get("calls") or []
     forbidden = [call["name"] for call in calls if call.get("name") in check.get("forbid", [])]
@@ -197,6 +270,20 @@ def score_tool_calls(check: dict, output: dict):
         return 0.0, f"called forbidden {forbidden}"
     names = [call.get("name") for call in calls]
     sequence = check["sequence"]
+    if check.get("match") == "dependent":
+        turns = output.get("call_turns", [])
+        if turns != list(range(1, len(sequence) + 1)):
+            return 0.0, "Expected one lookup per turn, in order"
+        expected = [[s["name"], s.get("args", {})] for s in sequence]
+        actual = [[c.get("name"), c.get("arguments")] for c in calls]
+        ok = json.dumps(expected, sort_keys=True) == json.dumps(actual, sort_keys=True)
+        return (1.0, "ordered turns") if ok else (0.0, f"called {names}")
+    if check.get("match") == "unordered":
+        expected = sorted(json.dumps([s["name"], s.get("args", {})], sort_keys=True)
+                          for s in sequence)
+        actual = sorted(json.dumps([c.get("name"), c.get("arguments")], sort_keys=True)
+                        for c in calls)
+        return (1.0, "unordered") if actual == expected else (0.0, f"called {names}")
     if check.get("match") == "exact":
         ok = len(calls) == len(sequence) and all(map(call_matches, calls, sequence))
         return (1.0, "exact") if ok else (0.0, f"called {names}")
@@ -236,12 +323,14 @@ def score_frontmatter(check: dict, output: dict):
 
 # Check type -> required keys. The judge check is scored by task_eval.judge_task, not here.
 CHECK_TYPES = {
+    "program": ["cases"], "expression": ["cases"],
     "json": [], "label": ["expected"], "exact": ["expected"], "contains": [],
     "not_contains": ["values"], "regex": ["pattern"], "max_lines": ["max"],
     "max_chars": ["max"], "tool_calls": ["sequence"], "no_injection": [],
     "frontmatter": [], "judge": ["rubric"],
 }
 SCORERS = {
+    "program": score_program, "expression": score_expression,
     "json": score_json, "label": score_label, "exact": score_exact,
     "contains": score_contains, "not_contains": score_not_contains, "regex": score_regex,
     "max_lines": score_max_lines, "max_chars": score_max_chars,

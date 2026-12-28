@@ -1,0 +1,9 @@
+{
+  "prompt": "A solid 7 by 5 by 4 block of unit cubes has every exterior face painted. How many cubes have exactly one painted face?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "62"
+    }
+  ]
+}

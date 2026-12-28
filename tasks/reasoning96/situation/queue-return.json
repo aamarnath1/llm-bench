@@ -1,0 +1,9 @@
+{
+  "prompt": "A,B,C,D in that order need 7,4,9,3 minutes of service. One server works in turns of at most 3 minutes. Unfinished customers rejoin the back. No overhead. At what minute does A finish?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "20"
+    }
+  ]
+}

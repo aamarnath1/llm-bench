@@ -1,0 +1,9 @@
+{
+  "prompt": "Six bits a,b,c,d,e,f represent switches. Exactly three are 1. Exactly two statements are false among: a equals b, c differs from d, e equals a, f is 1, b differs from e, d equals f. Sum the binary numbers abcdef (a most significant) over all valid settings.",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "147"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "prompt": "Seven people labeled 1 to 7 sit clockwise. Count 1,2,3 starting at person 1. Remove every third person, restarting at 1 on the next survivor. Which label survives?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "4"
+    }
+  ]
+}

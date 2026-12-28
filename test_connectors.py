@@ -50,7 +50,9 @@ class ConnectorTests(unittest.TestCase):
 
     @patch("llm_bench.read_hardware", return_value={})
     def test_disconnect_retry_and_replay(self, _hardware: object) -> None:
-        with TemporaryDirectory() as directory:
+        # Exercise the real file locks in isolation from live dashboard benchmarks.
+        with (TemporaryDirectory() as directory,
+              patch.object(Path, "home", return_value=Path(directory))):
             root = Path(directory) / "speed"
             port = self.server.server_port
             first = benchmark("test", port, root, preset_id=COMPATIBLE)

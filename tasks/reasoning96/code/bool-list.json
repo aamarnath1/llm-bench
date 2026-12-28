@@ -1,0 +1,9 @@
+{
+  "prompt": "a = [0,1,2,0,3]\nprint(sum((i and x) or 5 for i,x in enumerate(a[::-1])))",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "18"
+    }
+  ]
+}

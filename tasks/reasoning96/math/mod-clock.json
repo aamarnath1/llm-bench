@@ -1,0 +1,9 @@
+{
+  "prompt": "A starts at position 5 and advances 7 per tick. B starts at 36 and advances 2 per tick. Positions wrap modulo 41. First positive tick on which they meet?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "39"
+    }
+  ]
+}

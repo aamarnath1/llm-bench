@@ -1,0 +1,9 @@
+{
+  "prompt": "Start with 50 liters. Travel 120 km at 8 liters per 100 km, add 15 liters subject to a tank cap of 52 liters, then travel 150 km at 10 liters per 100 km. Liters left?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "37"
+    }
+  ]
+}

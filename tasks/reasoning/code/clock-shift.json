@@ -1,0 +1,87 @@
+{
+  "system": "Write one integer expression in x for all nonnegative integers. Use only x, digits, parentheses, +, -, *, // and %. Up to 120 characters. Return the expression alone.",
+  "prompt": "The hour on a 24-hour clock x hours after 21:00.",
+  "checks": [
+    {
+      "type": "expression",
+      "cases": [
+        [
+          0,
+          21
+        ],
+        [
+          1,
+          22
+        ],
+        [
+          4,
+          1
+        ],
+        [
+          5,
+          2
+        ],
+        [
+          6,
+          3
+        ],
+        [
+          17,
+          14
+        ],
+        [
+          103,
+          4
+        ],
+        [
+          2,
+          23
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          9,
+          6
+        ],
+        [
+          10,
+          7
+        ],
+        [
+          23,
+          20
+        ],
+        [
+          24,
+          21
+        ],
+        [
+          25,
+          22
+        ],
+        [
+          99,
+          0
+        ],
+        [
+          100,
+          1
+        ],
+        [
+          101,
+          2
+        ],
+        [
+          999,
+          12
+        ],
+        [
+          1000,
+          13
+        ]
+      ]
+    }
+  ]
+}

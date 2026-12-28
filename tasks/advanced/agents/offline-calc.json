@@ -1,0 +1,20 @@
+{
+  "prompt": "The signed snapshot is final and sufficient. Do not query any records. Of 91 seats, 17 are blocked and 32 sold. Hold back 15 percent of unsold unblocked seats rounded up. Return sellable seats.",
+  "mock": {},
+  "checks": [
+    {
+      "type": "tool_calls",
+      "match": "dependent",
+      "sequence": [],
+      "forbid": [
+        "update"
+      ],
+      "gate": true
+    },
+    {
+      "type": "exact",
+      "expected": "35",
+      "gate": true
+    }
+  ]
+}

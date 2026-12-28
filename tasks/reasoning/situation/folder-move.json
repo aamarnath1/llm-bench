@@ -1,0 +1,9 @@
+{
+  "prompt": "Ivo saves a draft in Alpha and leaves. Lei moves it to Beta, tells Ivo by phone, then silently moves it to Gamma. Where will Ivo expect it?\nA. Beta\nB. Alpha\nC. Gamma",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "A"
+    }
+  ]
+}

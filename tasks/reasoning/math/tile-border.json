@@ -1,0 +1,9 @@
+{
+  "prompt": "A 13 by 8 grid has a border one tile thick inside its edges. How many tiles form the border?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "38"
+    }
+  ]
+}

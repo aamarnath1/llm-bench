@@ -1,0 +1,9 @@
+{
+  "prompt": "Eight teams each meet every other team exactly once. Three meetings are cancelled. How many meetings happen?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "25"
+    }
+  ]
+}

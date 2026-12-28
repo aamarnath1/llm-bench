@@ -1,0 +1,9 @@
+{
+  "prompt": "How many shortest right/up unit paths from (0,0) to (6,4) avoid (2,2) and (4,3)?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "69"
+    }
+  ]
+}

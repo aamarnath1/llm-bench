@@ -5,11 +5,123 @@
 Help someone find a local AI model their computer is likely to run, try it on a task they care
 about, and take the tested model into their editor or coding tool.
 
+## Personalized recommendations
+
+Beta 12 includes the following checks. Keep the default check at five tasks and one pass.
+Use the existing Models, Model quality and History views. Keep the longer suites optional.
+
+### 1. Compare two choices from Models
+
+- Select two Ollama models from the shortlist. Detect aliases of the same
+  revision and explain why comparing them would repeat the same test.
+  For each missing model, show the package size and require an explicit Download
+  click. If the size is unavailable, say so. Keep the selection while downloading.
+  Wait for the user to start the test after both models are ready.
+- Open the existing quality form with both selected. Preview five tasks per model,
+  ten attempts total, thinking off where supported. Offer the six programming tasks
+  for coding. Show the total before the user starts. Never download a second model
+  or start inference just because someone opened the comparison.
+- Use the same task pack, order, seeds, context, output limits and thinking policy.
+  Record what the runtime actually reports. Flag missing or mismatched settings.
+- Show full passes, time to first visible text when measured, and failures separately.
+  Link the questions where results differed and the evidence export. If only time to
+  first output is available, label it precisely. Never count thinking as visible text.
+- State the user's priority before running. Default to full passes for the chosen
+  task. Name a winner for this test only when the evidence supports one. Show the
+  alternative beside it, including any advantage in wait time or memory. Show ties
+  and insufficient evidence explicitly. No hidden composite or brand preference.
+- **Acceptance**. Reversing the model order must preserve the verdict for the same
+  evidence. Test ties, missing models, incompatible settings, stopped runs,
+  timeouts, clipping and a quality versus speed trade-off. No winner for incomplete
+  or incompatible runs. A five-task result describes this sample only.
+
+### 2. Match the recommendation to conversation length
+
+- Separate the quick speed baseline (2K) from the user's intended workload. Offer
+  8K, 16K, 32K, 64K and 128K, plus 256K or longer when model and runtime support
+  can be verified. Explain why a length is unavailable or unverified.
+- Keep long tests opt-in. The full practice pack already requests 32K and 128K
+  retrieval checks. Add a 64K checkpoint and let users test one selected length
+  without running the entire pack. Check retrieval at multiple positions and include
+  a task requiring facts from different sections. Report retrieval and reasoning
+  separately. Show actual prompt tokens when available alongside the configured
+  window. A large allocation alone does not demonstrate usable context.
+- Separate the model weights, context cache and runtime allowance. Use architecture
+  and cache information specific to that revision where available. Avoid scaling the
+  entire model size with context. Show unknown when the inputs are insufficient.
+- Check model limits and leave room for the reply. Distinguish one Windows GPU,
+  possible CPU fallback and Apple's shared memory. Keep external memory assumptions
+  separate. Never present a short test as validation of a longer conversation.
+- **Acceptance**. Check memory boundaries, missing metadata and unsupported lengths.
+  Compare estimates with observed allocations where available. Save requested and
+  observed context separately. If a test uses a different length, disclose it before
+  starting and keep the result out of that length's recommendations.
+
+### 3. Expand the external evidence
+
+- Start with Gemma, DeepSeek, Mistral and small models that run on modest hardware.
+  Check the [OpenEvals snapshot](https://huggingface.co/spaces/OpenEvals/local-llm-leaderboard/blob/3a18b206d139ffcaee5dc5ca5b55ea4bb63e4241/results.json)
+  and other primary sources for redistribution rights and reproducible task results.
+  Keep only a compact offline snapshot of verified facts with source links.
+- Record model revision, quantization, runtime, agent, benchmark version, task count,
+  scoring method and uncertainty when available. Compare only compatible runs.
+  DeepSeek V4.1 Flash results cannot stand in for DeepSeek R1 Distill.
+- **Acceptance**. Verify each imported row against its pinned source. Test exact matches,
+  related variants, conflicting configurations and missing coverage. A related result
+  can explain a trade-off. It cannot score another package. Missing evidence stays unknown.
+
+### Automatic updates
+
+- Refresh local recommendations after a completed test, model revision change or
+  hardware refresh. Reuse saved evidence without rerunning models. Keep completed
+  history available after a failed or partial run. Match by revision, hardware,
+  task pack, context and settings before reusing a result for a comparison.
+- Keep public reference data separate. Automatically refresh versioned snapshots
+  when online updates are enabled, with a manual refresh and an offline option.
+  Fetch the same public data for everyone. Never upload model lists, hardware,
+  prompts or answers. Validate source, schema, version and integrity before replacing
+  the last good snapshot. Display the source date and preserve prior report versions.
+- **Acceptance**. Verify that a completed local run updates the shortlist offline.
+  A stale, malformed or interrupted external update must preserve local evidence
+  and the last valid snapshot. No model downloads or inference during refresh.
+
+### Verification before handoff
+
+Run unit and browser checks on Windows x64 and Apple Silicon for the same commit.
+Test the packaged launchers, narrow screens, offline startup and exports. Replay saved
+comparisons and check both archives against the source. Label fixtures separately from
+live measurements. Use installed Qwen 3.5 9B and Gemma 4 12B for the first Windows trial
+if available. Record Mac inference separately from Mac build and browser checks.
+
+## Dashboard performance
+
+Target a 10x improvement in the time people wait to open and revisit large task reports.
+Track response bytes separately from elapsed time. Test the same saved questions and
+answers on Windows and Apple Silicon, including a lower-memory machine.
+
+- Record browser CPU profiles, server flame graphs and transferred bytes for first
+  visits and repeated refreshes. Keep median and p95 alongside sample counts.
+- Reduce repeated report transfers, compress large responses and verify that a changed
+  run still refreshes. Raw exports must preserve the original timing and grade evidence.
+- Profile parsing, layout and question expansion before changing rendering. Check the
+  full 541-prompt and two-model views as well as the 96-question pack.
+- Measure visible results from navigation through paint. Publish a speedup only for the
+  workload and platform measured. Dashboard changes cannot accelerate model inference.
+
+### First Windows measurement
+
+On one Windows Chrome installation, the local two-model quality report covered 384
+attempts. The encoded body fell from 570,984 to 31,007 bytes on a full fetch and to
+469 bytes on an unchanged refresh. Median fetch and parse time fell from 6.0 to
+4.9 ms over 25 requests. Median refresh time fell from 6.4 to 1.4 ms over 80 requests.
+These are local observations during inference. Full navigation through paint remains
+unmeasured. The browser speed goal remains open.
+
 ## Where we are
 
-Beta 12 is in local testing. See the [comparison, limitations and catalog checks](docs/beta-12.md).
+Beta 12 adds guided comparisons and optional long-document checks. See the [comparison, limitations and catalog checks](docs/beta-12.md).
 
-[Beta.11](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.11) is public for Windows
+[Beta 12](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.12) is available for Windows
 x64 and Apple Silicon. It guides Ollama setup, recommends a starter model, shows estimated memory
 fit, and reports measured performance with an answer excerpt. Beta.10 expands the catalog to
 14 builds and adds memory and offload guidance to both packages. The Windows flow was tested from
@@ -85,5 +197,5 @@ The major number is for breaking changes, the minor number for compatible featur
 patch number for compatible fixes. While the project is at major version zero, its interface
 can still change as it matures.
 
-The public tag is `v0.1.0-beta.11`. The candidate targets `v0.1.0-beta.12`.
+The Beta 12 tag is `v0.1.0-beta.12`.
 A new feature milestone can begin at `v0.2.0-beta.1`.

@@ -1,0 +1,9 @@
+{
+  "prompt": "Two docks open at minute 0. Jobs of lengths 13,7,8,5,4,11 are queued in that order. Each free dock takes the next job immediately. When does all work finish?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "29"
+    }
+  ]
+}

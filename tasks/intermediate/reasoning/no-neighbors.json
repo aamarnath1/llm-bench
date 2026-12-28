@@ -1,0 +1,9 @@
+{
+  "prompt": "There are 7 numbered seats in a row. In how many ways can you choose 3 seats with no two adjacent?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "10"
+    }
+  ]
+}

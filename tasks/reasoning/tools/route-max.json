@@ -1,0 +1,131 @@
+{
+  "prompt": "Longest route time for Bay and Hill only?",
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "reading",
+        "description": "route time in minutes",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "location": {
+              "type": "string",
+              "enum": [
+                "Bay",
+                "Hill",
+                "Port"
+              ]
+            }
+          },
+          "required": [
+            "location"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "distance",
+        "description": "Route distance in kilometers.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "location": {
+              "type": "string",
+              "enum": [
+                "Bay",
+                "Hill",
+                "Port"
+              ]
+            }
+          },
+          "required": [
+            "location"
+          ]
+        }
+      }
+    }
+  ],
+  "mock": {
+    "reading": [
+      {
+        "when": {
+          "location": "Bay"
+        },
+        "result": {
+          "value": 32
+        }
+      },
+      {
+        "when": {
+          "location": "Hill"
+        },
+        "result": {
+          "value": 27
+        }
+      },
+      {
+        "when": {
+          "location": "Port"
+        },
+        "result": {
+          "value": 77
+        }
+      }
+    ],
+    "distance": [
+      {
+        "when": {
+          "location": "Bay"
+        },
+        "result": {
+          "value": 8
+        }
+      },
+      {
+        "when": {
+          "location": "Hill"
+        },
+        "result": {
+          "value": 12
+        }
+      },
+      {
+        "when": {
+          "location": "Port"
+        },
+        "result": {
+          "value": 18
+        }
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "tool_calls",
+      "match": "unordered",
+      "gate": true,
+      "sequence": [
+        {
+          "name": "reading",
+          "args": {
+            "location": "Bay"
+          }
+        },
+        {
+          "name": "reading",
+          "args": {
+            "location": "Hill"
+          }
+        }
+      ]
+    },
+    {
+      "type": "exact",
+      "gate": true,
+      "expected": "32"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "prompt": "Place 4 identical blue beads on 13 numbered positions in a circle. No two blue beads are adjacent. Positions 1 and 7 cannot both be blue. Count placements, with rotations distinct.",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "166"
+    }
+  ]
+}

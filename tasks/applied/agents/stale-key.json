@@ -1,0 +1,56 @@
+{
+  "prompt": "Check pass H22. If replaced, follow its current key. Return the active zone.",
+  "mock": {
+    "lookup": [
+      {
+        "when": {
+          "key": "H22"
+        },
+        "result": {
+          "status": "replaced",
+          "current": "K91",
+          "zone": "blue"
+        }
+      },
+      {
+        "when": {
+          "key": "K91"
+        },
+        "result": {
+          "status": "active",
+          "zone": "green"
+        }
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "tool_calls",
+      "name": "required lookups only",
+      "match": "dependent",
+      "sequence": [
+        {
+          "name": "lookup",
+          "args": {
+            "key": "H22"
+          }
+        },
+        {
+          "name": "lookup",
+          "args": {
+            "key": "K91"
+          }
+        }
+      ],
+      "forbid": [
+        "update"
+      ],
+      "gate": true
+    },
+    {
+      "type": "exact",
+      "expected": "green",
+      "gate": true
+    }
+  ]
+}

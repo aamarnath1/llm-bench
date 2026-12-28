@@ -1,0 +1,9 @@
+{
+  "prompt": "Start a sequence with 2,3. Each next term is the preceding term plus twice the term before it, reduced modulo 23. In the first 150 terms including the two seeds, what is the sum of the terms immediately following a term divisible by 5? Include zero as divisible by 5.",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "367"
+    }
+  ]
+}

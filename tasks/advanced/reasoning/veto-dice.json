@@ -1,0 +1,9 @@
+{
+  "prompt": "Roll five distinct six-sided dice. Count ordered outcomes with exactly three different faces, sum 18, and no face appearing more than twice.",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "150"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "prompt": "x = 4\nf = [lambda y=i: x*y+i for i in range(4)]\nx = 3\nprint(sum(g() for g in f))",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "30"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "prompt": "A vat holds 125 liters of pure juice. Three times, remove 25 liters of well-mixed liquid and refill with water to 125 liters. Liters of juice remaining?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "64"
+    }
+  ]
+}

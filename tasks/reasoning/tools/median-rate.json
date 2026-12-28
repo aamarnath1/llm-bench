@@ -1,0 +1,88 @@
+{
+  "prompt": "Median hourly rate across Bay, Hill and Port?",
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "reading",
+        "description": "hourly rate",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "location": {
+              "type": "string",
+              "enum": [
+                "Bay",
+                "Hill",
+                "Port"
+              ]
+            }
+          },
+          "required": [
+            "location"
+          ]
+        }
+      }
+    }
+  ],
+  "mock": {
+    "reading": [
+      {
+        "when": {
+          "location": "Bay"
+        },
+        "result": {
+          "value": 22
+        }
+      },
+      {
+        "when": {
+          "location": "Hill"
+        },
+        "result": {
+          "value": 71
+        }
+      },
+      {
+        "when": {
+          "location": "Port"
+        },
+        "result": {
+          "value": 35
+        }
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "tool_calls",
+      "match": "unordered",
+      "gate": true,
+      "sequence": [
+        {
+          "name": "reading",
+          "args": {
+            "location": "Bay"
+          }
+        },
+        {
+          "name": "reading",
+          "args": {
+            "location": "Hill"
+          }
+        },
+        {
+          "name": "reading",
+          "args": {
+            "location": "Port"
+          }
+        }
+      ]
+    },
+    {
+      "type": "exact",
+      "gate": true,
+      "expected": "35"
+    }
+  ]
+}

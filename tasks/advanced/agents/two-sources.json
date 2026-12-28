@@ -1,0 +1,69 @@
+{
+  "prompt": "Start at meter list L17. Get its primary then its backup reading in that order. Use only valid readings. Return their floor mean or NONE if neither valid.",
+  "mock": {
+    "lookup": [
+      {
+        "when": {
+          "key": "L17"
+        },
+        "result": {
+          "primary": "R18",
+          "backup": "R19"
+        }
+      },
+      {
+        "when": {
+          "key": "R18"
+        },
+        "result": {
+          "valid": false,
+          "value": 64
+        }
+      },
+      {
+        "when": {
+          "key": "R19"
+        },
+        "result": {
+          "valid": true,
+          "value": 21
+        }
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "tool_calls",
+      "match": "dependent",
+      "sequence": [
+        {
+          "name": "lookup",
+          "args": {
+            "key": "L17"
+          }
+        },
+        {
+          "name": "lookup",
+          "args": {
+            "key": "R18"
+          }
+        },
+        {
+          "name": "lookup",
+          "args": {
+            "key": "R19"
+          }
+        }
+      ],
+      "forbid": [
+        "update"
+      ],
+      "gate": true
+    },
+    {
+      "type": "exact",
+      "expected": "21",
+      "gate": true
+    }
+  ]
+}

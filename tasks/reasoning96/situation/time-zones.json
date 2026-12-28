@@ -1,0 +1,9 @@
+{
+  "prompt": "A flight leaves Monday at 23:35 in UTC-3 and lands after 9 hours 50 minutes in UTC+5. Minutes since local midnight at arrival?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "1045"
+    }
+  ]
+}

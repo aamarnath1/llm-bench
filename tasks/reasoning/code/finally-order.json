@@ -1,0 +1,9 @@
+{
+  "prompt": "def visit():\n    try:\n        print(1, end=\"\")\n        return 2\n    finally:\n        print(3, end=\"\")\nprint(visit(), end=\"\")\nprint(4)",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "1324"
+    }
+  ]
+}

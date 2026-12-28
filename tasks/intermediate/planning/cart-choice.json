@@ -1,0 +1,9 @@
+{
+  "prompt": "A shop sells notebooks individually at 4 dollars or in packs of 6 at 19 dollars. You need at least 17. What is the lowest possible total cost in dollars?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "57"
+    }
+  ]
+}

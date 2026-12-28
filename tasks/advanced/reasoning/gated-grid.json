@@ -1,0 +1,9 @@
+{
+  "prompt": "Walk from (0,0) to (7,5) in right or up unit steps. Never let y exceed x, avoid (4,2), and visit at least one of (3,1) or (5,4). How many paths?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "90"
+    }
+  ]
+}

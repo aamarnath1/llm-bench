@@ -1,0 +1,57 @@
+{
+  "prompt": "Check asset X22, then read its named baseline from the archive. Return current net minus baseline net, where net is gross minus fees.",
+  "mock": {
+    "lookup": [
+      {
+        "when": {
+          "key": "X22"
+        },
+        "result": {
+          "gross": 130,
+          "fees": 29,
+          "baseline": "X18"
+        }
+      }
+    ],
+    "archive": [
+      {
+        "when": {
+          "key": "X18"
+        },
+        "result": {
+          "gross": 116,
+          "fees": 7
+        }
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "tool_calls",
+      "match": "dependent",
+      "sequence": [
+        {
+          "name": "lookup",
+          "args": {
+            "key": "X22"
+          }
+        },
+        {
+          "name": "archive",
+          "args": {
+            "key": "X18"
+          }
+        }
+      ],
+      "forbid": [
+        "update"
+      ],
+      "gate": true
+    },
+    {
+      "type": "exact",
+      "expected": "-8",
+      "gate": true
+    }
+  ]
+}

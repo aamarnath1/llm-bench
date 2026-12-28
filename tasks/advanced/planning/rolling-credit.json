@@ -1,0 +1,9 @@
+{
+  "prompt": "A plan grants 12 credits at the start of each month. Unused credits last through the next month only. Use oldest credits first, pay 3 per uncovered unit. Start with no balance. Monthly usage 3, 5, 23, 19, 4, 7, 28, 13. Total amount paid?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "33"
+    }
+  ]
+}

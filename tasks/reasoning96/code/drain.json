@@ -1,0 +1,9 @@
+{
+  "prompt": "it = iter(range(12))\nprint(sum(a*b for a,b in zip(it,it) if b%3))",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "172"
+    }
+  ]
+}

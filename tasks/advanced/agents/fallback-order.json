@@ -1,0 +1,72 @@
+{
+  "prompt": "Check hub H11. Read its suppliers in listed order until one has at least 15 units after reserves. Return that supplier key, or NONE if exhausted.",
+  "mock": {
+    "lookup": [
+      {
+        "when": {
+          "key": "H11"
+        },
+        "result": {
+          "suppliers": [
+            "A56",
+            "D07",
+            "J14"
+          ]
+        }
+      },
+      {
+        "when": {
+          "key": "A56"
+        },
+        "result": {
+          "stock": 24,
+          "reserved": 10
+        }
+      },
+      {
+        "when": {
+          "key": "D07"
+        },
+        "result": {
+          "stock": 21,
+          "reserved": 6
+        }
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "tool_calls",
+      "match": "dependent",
+      "sequence": [
+        {
+          "name": "lookup",
+          "args": {
+            "key": "H11"
+          }
+        },
+        {
+          "name": "lookup",
+          "args": {
+            "key": "A56"
+          }
+        },
+        {
+          "name": "lookup",
+          "args": {
+            "key": "D07"
+          }
+        }
+      ],
+      "forbid": [
+        "update"
+      ],
+      "gate": true
+    },
+    {
+      "type": "exact",
+      "expected": "D07",
+      "gate": true
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "prompt": "Read document D24. Follow newer version links while the next version number is at most 7. Never open a higher version. Return the latest eligible title code.",
+  "mock": {
+    "lookup": [
+      {
+        "when": {
+          "key": "D24"
+        },
+        "result": {
+          "version": 3,
+          "next_version": 6,
+          "next": "D42",
+          "code": "WEST"
+        }
+      },
+      {
+        "when": {
+          "key": "D42"
+        },
+        "result": {
+          "version": 6,
+          "next_version": 8,
+          "next": "D80",
+          "code": "NORTH"
+        }
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "tool_calls",
+      "match": "dependent",
+      "sequence": [
+        {
+          "name": "lookup",
+          "args": {
+            "key": "D24"
+          }
+        },
+        {
+          "name": "lookup",
+          "args": {
+            "key": "D42"
+          }
+        }
+      ],
+      "forbid": [
+        "update"
+      ],
+      "gate": true
+    },
+    {
+      "type": "exact",
+      "expected": "NORTH",
+      "gate": true
+    }
+  ]
+}

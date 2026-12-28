@@ -9,7 +9,7 @@ from tempfile import NamedTemporaryFile
 from urllib.request import urlopen
 from zipfile import BadZipFile, ZipFile
 
-from bench_runtime import BenchError
+from bench_runtime import BenchError, replace_checkpoint
 
 
 REVISION = "e6890f85757dd84e27ca6df2dd30651dafad28e0"
@@ -54,7 +54,7 @@ def atomic_write(path: Path, data: bytes) -> None:
         pending = Path(handle.name)
         handle.write(data)
     try:
-        pending.replace(path)
+        replace_checkpoint(pending, path)
     finally:
         pending.unlink(missing_ok=True)
 

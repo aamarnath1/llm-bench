@@ -1,0 +1,9 @@
+{
+  "prompt": "Only members may reserve seats. All members may enter the lobby. Sam entered the lobby. Can we infer that Sam may reserve?\nA. Definitely yes\nB. Definitely no\nC. Insufficient evidence",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "C"
+    }
+  ]
+}

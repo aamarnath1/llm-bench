@@ -1,0 +1,9 @@
+{
+  "prompt": "Start with the ordered list 1 through 50. In a left-to-right pass remove the first, third, fifth, etc. of the current list. Then do the same from the right. Alternate directions, keeping survivors in their original order. Stop immediately with one survivor. Which number?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "24"
+    }
+  ]
+}

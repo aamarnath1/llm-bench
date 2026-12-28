@@ -1,0 +1,9 @@
+{
+  "prompt": "A tram departs every 14 minutes starting at 08:05. How many minutes must a passenger arriving at 09:02 wait?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "13"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "prompt": "Ari, Bo and Cy each cover one different shift: morning, afternoon or night. Bo cannot work morning. Ari works immediately before Bo. Cy cannot work night. Who works morning?\nA. Ari\nB. Bo\nC. Cy",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "C"
+    }
+  ]
+}

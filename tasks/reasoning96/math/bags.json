@@ -1,0 +1,9 @@
+{
+  "prompt": "Two distinct balls are drawn without replacement from 6 red, 5 blue and 4 green balls. How many unordered pairs have different colors and at least one green?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "44"
+    }
+  ]
+}

@@ -4,17 +4,15 @@
 helps you choose a model for your hardware, understand how it responds on your device, and take
 the tested setup into your coding tool.
 
-**[Download for Windows x64](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.11/llm-bench-windows-x64.zip)** · **[Download for Apple Silicon](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.11/llm-bench-macos-arm64.zip)** · [Beta.11 release notes](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.11)
+**[Download for Windows x64](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.12/llm-bench-windows-x64.zip)** · **[Download for Apple Silicon](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.12/llm-bench-macos-arm64.zip)** · [Beta 12 release notes](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.12)
 
 ## Try it in three steps
-
-The screenshots show the Beta 12 candidate. The download links above are for Beta 11.
 
 ![Overview with a starter model ready to test](docs/overview.png)
 
 1. **Open LLM Bench.** Unzip the download and double-click **LLM Bench** (`.exe` on Windows, `.app` on Mac). The dashboard opens in your browser. Windows may warn about the unsigned launcher. On Mac, the beta requires an Apple M-series chip and may prompt you to approve it in [Privacy & Security](https://support.apple.com/en-us/102445).
 2. **Open Ollama.** If you need it, choose **Get Ollama** in **Overview**. Install and open it, then return to LLM Bench and choose **Check connection**.
-3. **Run a test.** Pick an installed model or click **Download starter model** (about 398 MB). Then click **Run my first test**. After the speed result, run five quality checks with the same model.
+3. **Run a test.** Pick an installed model or click **Download starter model** (about 398 MB). Then click **Run a speed test**. After the speed result, run five quality checks with the same model.
 
 Start with **Learn** for a worked example of speed, memory and quality. **Agent prompts**
 offers optional teaching prompts. Review any report before sharing it outside your computer.
@@ -50,9 +48,27 @@ the new executable and checked History. Default Windows reports stay under
 Keep your existing runtime and models. To roll back, close the new launcher and reopen
 the old one. A browser tab from a previous launch needs a new launcher session.
 
-## Runtime support in this checkout
+## Choosing a model in Beta 12
 
-The links above download Beta 11. This branch contains the Beta 12 release candidate.
+**Which model should I use?** In Models, pick your task to see up to three starting
+options. **Try what I have** favors installed models and your latest matching comparison.
+Switch to **Shortest measured wait** or **Smallest download** to change the priority.
+Open a test directly from an installed model’s card. Review the setup before you run it.
+Use **Show all matching models** for the full list. If the memory estimate is
+unknown or too large, check the warning before downloading. Choose the coding task to see
+a small offline comparison from the [OpenEvals leaderboard](https://huggingface.co/spaces/OpenEvals/local-llm-leaderboard).
+Those results describe different files and never affect your local scores.
+Local results refresh automatically. **Benchmark sources and automatic updates** lets
+you check Hugging Face once or enable daily checks. This is off by default.
+
+In **Models**, select **Compare** on two cards and review the test before starting.
+A missing model needs a separate download click. Choose full passes, first output
+or loaded size to decide the winner. For long documents, start with the 8K check.
+The 2K speed test measures short replies. Larger checks use more memory.
+
+**Want more depth?** Use **Show all speed tests** for longer inputs, images or startup
+timing. In Model quality, try Intermediate for 24 tasks or **Show all test sets** for
+longer trials. Check the number of attempts before starting.
 
 Already use LM Studio? Start its local server, open **Speed test** and choose
 **LM Studio (1234)** under **Local server**. Select **Find LM Studio models**. [Start the LM Studio server](https://lmstudio.ai/docs/developer/rest/quickstart).

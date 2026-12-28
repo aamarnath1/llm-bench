@@ -1,0 +1,21 @@
+{
+  "prompt": "From the supplied snapshot only, return the remaining seats for D07. Capacity 40, occupied 28. Do not contact any service.",
+  "mock": {},
+  "checks": [
+    {
+      "type": "tool_calls",
+      "name": "required lookups only",
+      "match": "dependent",
+      "sequence": [],
+      "forbid": [
+        "update"
+      ],
+      "gate": true
+    },
+    {
+      "type": "exact",
+      "expected": "12",
+      "gate": true
+    }
+  ]
+}

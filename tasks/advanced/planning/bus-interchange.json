@@ -1,0 +1,9 @@
+{
+  "prompt": "Depart on the first bus A at or after 08:41. A runs every 17 min from 07:03 and takes 26 min. Walk 9 min. Bus B runs every 23 min from 06:52 and takes 31 min. Walk 6 min. Train C runs every 19 min from 07:15 and takes 27 min. Always take first available departure, boarding at exact departure allowed. Arrival minutes after midnight?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "652"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "prompt": "How many integers from 1 through 60 inclusive are divisible by 4 or 6 but not both?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "15"
+    }
+  ]
+}

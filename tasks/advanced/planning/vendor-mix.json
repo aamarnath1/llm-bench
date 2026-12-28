@@ -1,0 +1,9 @@
+{
+  "prompt": "Buy at least 87 parts using packs A (8 for 21), B (13 for 31), C (19 for 44). At most two C packs. Buying any A adds a one-time fee of 6. Buying at least three B gives a single discount of 9. Minimum total cost?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "203"
+    }
+  ]
+}

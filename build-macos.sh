@@ -22,6 +22,11 @@ python3 -m PyInstaller --noconfirm --onedir --windowed --target-arch arm64 \
   --name 'LLM Bench' --osx-bundle-identifier com.aamarnath1.llmbench \
   --distpath "$scratch/dist" --workpath "$scratch/work" --specpath "$scratch" \
   --add-data "$project/web:web" --add-data "$project/tasks/synthetic:tasks/synthetic" \
+  --add-data "$project/tasks/reasoning:tasks/reasoning" \
+  --add-data "$project/tasks/reasoning96:tasks/reasoning96" \
+  --add-data "$project/tasks/advanced:tasks/advanced" \
+  --add-data "$project/tasks/intermediate:tasks/intermediate" \
+  --add-data "$project/tasks/applied:tasks/applied" \
   --add-data "$project/instruction_following_eval/data:instruction_following_eval/data" \
   --add-data "$project/instruction_following_eval/LICENSE:instruction_following_eval" \
   --add-data "$project/instruction_following_eval/PROVENANCE.md:instruction_following_eval" \

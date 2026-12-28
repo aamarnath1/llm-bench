@@ -8,12 +8,42 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
-from bench_catalog import GIB, STARTER, catalog_matches, model_fit, model_guide
+from bench_catalog import (
+    GIB, STARTER, catalog_matches, coding_references, model_fit, model_guide,
+)
 from bench_hardware import read_hardware, windows_adapters
-from bench_web import BenchServer, ollama_installation_found, reopen_from_console
+from bench_web import BenchServer, guide_scores, ollama_installation_found, reopen_from_console
 
 
 class CatalogTests(unittest.TestCase):
+    def test_external_memory_is_separate_and_never_pools_gpus(self) -> None:
+        gpu = {"adapters": [{"dedicated_bytes": 24 * GIB}] * 2}
+        mac = {"memory_kind": "unified", "ram_total_bytes": 48 * GIB}
+        for hardware, expected in [(gpu, [False, False, True, True]),
+                                   (mac, [False, False, True, True]), ({}, [None] * 4)]:
+            rows = coding_references(hardware)["variants"]
+            self.assertEqual([row["fits"] for row in rows], expected)
+        self.assertEqual(coding_references(mac)["budget"], 36 * GIB)
+        self.assertEqual(coding_references(gpu)["budget"], 24 * GIB)
+
+    def test_guide_requires_complete_matching_attempts(self) -> None:
+        task = dict(group="programs", id="count", rep=1, status="ok", score=1, text="private")
+        first = dict(digest="a" * 64, tasks=[task])
+        second = dict(digest="b" * 64, tasks=[dict(task, score=0.5)])
+        state = dict(status="complete", runtime="Ollama", report="/report", profile="programs",
+                     pack={"tasks": 1}, reps=1, results=[first, second], think="off")
+        grades = guide_scores(state)
+        self.assertNotIn("private", str(grades))
+        self.assertEqual(grades["scores"][first["digest"]]["programs"], [1, 1])
+        self.assertEqual(grades["scores"][second["digest"]]["programs"], [0, 1])
+        for change in (dict(status="stopped"), dict(runtime="other"), dict(reps=2),
+                       dict(results=[first, first]), dict(results=[dict(first, digest="a")])):
+            self.assertEqual(guide_scores({**state, **change}), {})
+        for change in (dict(output_limit=True), dict(id="other"), dict(status="error"),
+                       dict(rep=2), dict(score=None)):
+            second["tasks"] = [dict(task, **change)]
+            self.assertEqual(guide_scores(state), {})
+
     """Exercise the guide's evidence limits and installed model matching."""
 
     def test_speed_and_quality_share_one_job_slot(self) -> None:

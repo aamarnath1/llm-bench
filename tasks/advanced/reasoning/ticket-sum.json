@@ -1,0 +1,9 @@
+{
+  "prompt": "How many ordered triples of distinct positive integers (a,b,c) satisfy 2a+3b+5c=120, a<c and b even?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "24"
+    }
+  ]
+}

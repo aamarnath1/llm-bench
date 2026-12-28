@@ -46,6 +46,7 @@ const format = new Intl.NumberFormat(undefined, {maximumFractionDigits: 2});
 let running = false;
 let starting = false;
 let rendered = "";
+let cachedRun = null;
 let refreshNumber = 0;
 let downloading = false;
 let startingDownload = false;
@@ -85,6 +86,15 @@ let speedOutcome = null;
 let checkingFirstRun = true;
 let runtimeStatusKnown = false;
 const evalProfiles = {
+  agents: "Follow dependent lookups, handle missing data and know when to skip tools.",
+  programs: "Write small integer functions. A restricted interpreter checks 16 cases per task.",
+  "reasoning-intermediate": "Try everyday math, planning, simple programs and choosing " +
+    "when to look up a record. Requires a model that can use tools.",
+  "reasoning-advanced": "Reasoning, planning, agent decisions and restricted programs. " +
+    "Requires tool support. For the 8K trial select On · 8,192 tokens and 2 repeats.",
+  reasoning96: "The original 48 plus 48 multi-step questions. Requires tool support.",
+  reasoning: "Math, code, situations and mock calls. Requires tool support.",
+  "reasoning-text": "Math, code and situation reasoning. No tool support needed.",
   quick: "Classify two alerts, read a receipt, look up a device and ignore a misleading instruction in a log.",
   standard: "Try more alerts, receipts and simulated tool tasks, including misleading instructions.",
   full: "Add summarization and two long-input retrieval tests. The largest uses a 128K context and may require much more memory.",
@@ -117,6 +127,7 @@ function showView() {
     window.scrollTo(0, 0);
     byId(heading).focus({preventScroll: true});
   }
+  if (view === "models") refreshGuideScores();
   if (view === "eval") {
     if (evalProvider.value !== compatibleProvider.value && !evalProvider.disabled) {
       evalProvider.value = compatibleProvider.value;
@@ -163,13 +174,31 @@ function updateControls() {
   byId("compatible-full").disabled = busy || !compatibleModel.value;
   evalProvider.disabled = busy;
   byId("eval-refresh").disabled = busy;
-  const duplicate = Boolean(evalModel.value) && evalModel.value === evalCompare.value;
+  byId("eval-more").disabled = busy;
+  const profile = byId("eval-profile");
+  const count = Number(profile.selectedOptions[0]?.textContent.match(/· (\d+)/)?.[1]);
+  const reps = Number(byId("eval-reps").value);
+  const total = count * reps * (evalCompare.value ? 2 : 1);
+  const thinking = !external && byId("eval-think").value.startsWith("on");
+  const warning = total >= 36 || thinking || profile.value === "full"
+    ? " Longer tests or thinking can take much more time and memory." : "";
+  byId("eval-size").textContent = count ? total + " task attempts · " +
+    (evalCompare.value ? "2 models" : "1 model") + " · " + reps +
+    (reps === 1 ? " pass" : " passes") + warning : "";
+  byId("eval-resume").disabled = busy;
+  const longCheck = profile.value.startsWith("context-");
+  const duplicate = Boolean(evalCompare.value) && (evalModel.value === evalCompare.value ||
+    !external && installedDigests[evalModel.value] &&
+    installedDigests[evalModel.value] === installedDigests[evalCompare.value]);
+  byId("priority-label").hidden = external || !evalCompare.value;
+  byId("pair-priority").disabled = busy;
   byId("eval-duplicate").hidden = !duplicate;
-  byId("eval-run").disabled = busy || !evalModel.value || duplicate;
+  byId("eval-run").disabled = busy || !evalModel.value || duplicate || external && longCheck;
   for (const id of ["eval-model", "eval-compare", "eval-profile", "eval-reps", "eval-think"]) {
     byId(id).disabled = busy || id === "eval-reps" && byId("eval-profile").value.startsWith("ifeval-");
   }
   byId("eval-think").hidden = external;
+  if (longCheck) byId("eval-think").disabled = true;
   document.querySelector('label[for="eval-think"]').hidden = external;
   byId("compatible-run").disabled = busy || !compatibleModel.value;
   compatibleModel.disabled = busy;
@@ -207,19 +236,21 @@ function updateControls() {
   downloaded.hidden = pullStatus !== "complete" || ![...model.options].some((option) =>
     option.value === (catalogInstalled[pulledModel] || pulledModel));
   downloaded.disabled = busy || !ollamaOnline;
-  for (const button of byId("catalog").querySelectorAll("button")) {
+  for (const button of byId("catalog").querySelectorAll("button[data-model]")) {
     const tag = button.dataset.model;
     const present = Object.hasOwn(catalogInstalled, tag);
     const digest = catalogDigests[tag];
-    const checked = button.dataset.checkedDigest;
     const article = button.closest("article");
+    const checked = article.dataset.checkedDigest;
     const revision = article.querySelector(".catalog-revision");
     const differs = digest && !digest.startsWith(checked);
     article.dataset.fit = differs ? "Fit unknown" : article.dataset.catalogFit;
     article.querySelector(".fit-label").textContent = differs
       ? "Fit unknown" : article.dataset.fitLabel;
     article.querySelector(".fit-estimate").hidden = Boolean(differs);
-    const observed = digest?.length === 64 && savedRuns.find((run) => run.memory && run.status === "complete"
+    const observed = !differs && digest?.length === 64 && savedRuns.find((run) =>
+      run.memory && run.status === "complete" && guideHardware?.cpu &&
+      hardwareKey(run.host_hardware) === hardwareKey(guideHardware)
       && run.preset.id === "short-v1" && run.model.digest?.replace(/^sha256:/, "") === digest
       && run.summary.observed_contexts.length === 1 && run.summary.observed_contexts[0] === 2048);
     const reading = article.querySelector(".observed-memory");
@@ -230,8 +261,11 @@ function updateControls() {
     revision.textContent = differs
       ? `The installed version differs from the catalog package. Its estimate is hidden. (${digest.slice(0, 12)} vs. ${checked})`
       : "";
+    const quality = article.querySelector(".check-quality");
+    quality.hidden = !present;
+    quality.disabled = busy || !ollamaOnline;
     button.disabled = busy || !ollamaOnline || (!present && !downloadsSupported);
-    button.textContent = present ? "Use installed model"
+    button.textContent = present ? "Set up speed test"
       : !ollamaOnline ? "Connect Ollama to download"
       : !downloadsSupported ? "Update Ollama to download" : "Download model";
   }
@@ -239,6 +273,11 @@ function updateControls() {
     : starting ? "Starting…" : testChoices[chosenPreset][1];
   stopButton.hidden = !running || stopping;
   stopButton.disabled = sendingStop;
+  inventoryChoices();
+  byId("pick-start").disabled = busy || !Object.keys(pickedInfo).length;
+  for (const button of byId("pick-info").querySelectorAll("button")) {
+    button.disabled = busy || !ollamaOnline || !downloadsSupported;
+  }
   filterCatalog();
 }
 
@@ -302,10 +341,14 @@ function updateFirstRun(busy) {
   }
 }
 
-function selectModelToTest(name) {
+function selectModelToTest(name, preset = "short-v1") {
   chooseServer("ollama");
   if (![...model.options].some((option) => option.value === name)) return;
   model.value = name;
+  chosenPreset = preset;
+  const choice = presetPicker.querySelector(`[value="${preset}"]`);
+  if (choice) choice.checked = true;
+  describePreset();
   updateControls();
   if (!runButton.disabled) {
     window.location.hash = "#setup-title";
@@ -315,7 +358,20 @@ function selectModelToTest(name) {
   }
 }
 
+const moreSpeed = byId("more-speed");
+function showSpeedChoices(expanded) {
+  for (const radio of presetPicker.querySelectorAll("input")) {
+    radio.parentElement.hidden = !expanded && radio.value !== "short-v1" && !radio.checked;
+  }
+  moreSpeed.setAttribute("aria-expanded", String(expanded));
+  moreSpeed.textContent = expanded ? "Show fewer tests" : "Show all speed tests";
+}
+moreSpeed.addEventListener("click", () => {
+  showSpeedChoices(moreSpeed.getAttribute("aria-expanded") !== "true");
+});
+
 function describePreset() {
+  showSpeedChoices(moreSpeed.getAttribute("aria-expanded") === "true");
   const preset = presets.find((choice) => choice.id === chosenPreset);
   if (!preset) return;
   const startup = preset.id === "cold-v1";
@@ -517,20 +573,320 @@ function seconds(ms) {
   return ms > 0 && ms < 5 ? "<0.01 s" : `${format.format(ms / 1000)} s`;
 }
 
+let guideHardware;
+let guideQuality = {};
+let guideRequest = 0;
+
+async function refreshGuideScores() {
+  const requestId = ++guideRequest;
+  let latest = {};
+  try {
+    latest = await request("/api/eval", {headers: {"X-LLM-Bench-View": "guide"}});
+  } catch {
+    // Recommendations still work when the last check cannot be read.
+  }
+  if (requestId !== guideRequest) return;
+  guideQuality = latest;
+  if (byId("guided").open) updatePicker();
+  filterCatalog();
+}
+
+function showCodingReferences({pool, budget, variants}) {
+  const within = variants.filter(item => item.fits);
+  const summary = budget == null ? "We couldn’t check this memory budget."
+    : `${within.length} of ${variants.length} estimates fit your ${format.format(budget / 1e9)} GB ${pool} budget.`;
+  const best = within.sort((a, b) => b.passed - a.passed)[0];
+  byId("coding-fit").textContent = summary + (within.length === 1
+    ? ` ${best.quant} passed ${best.passed} of 113 tasks. Allow extra space for other apps.`
+    : best ? ` Of those, ${best.quant} passed the most tasks in this sample.` : "");
+  byId("coding-variants").replaceChildren(...variants.map(item => {
+    const fit = item.fits == null ? "Unknown" : item.fits ? "Within budget" : "Over budget";
+    return evalElement("li", `${item.quant} · ${item.gb} GB · ${fit} · ${item.passed}/113 passed` +
+      ` (${(100 * item.passed / 113).toFixed(1)}%, range ${item.low}–${item.high}%).`);
+  }));
+}
+
+let guideBudget;
+let pickerKey = "";
+let pickedInfo = {};
+let pickSerial = 0;
+const picks = [byId("pick-a"), byId("pick-b")];
+
+function inventoryChoices() {
+  const names = Object.keys(installedDigests);
+  const missing = catalog.filter(m => !catalogInstalled[m.tag]);
+  const key = JSON.stringify([installedDigests, missing.map(m => m.tag)]);
+  if (pickerKey === key) return;
+  pickerKey = key;
+  for (const [index, field] of picks.entries()) {
+    const current = catalogInstalled[field.value] || field.value;
+    field.replaceChildren(new Option(index ? "No second model" : "Choose a model", ""),
+      ...names.map(name => new Option(name, name)),
+      ...missing.map(m => new Option(m.name + " · download", m.tag)));
+    field.value = current;
+    if (!field.value) field.value = "";
+  }
+  updatePicker();
+}
+
+async function updatePicker() {
+  const serial = ++pickSerial;
+  const names = picks.map(field => field.value).filter(Boolean);
+  const profile = byId("pick-test").value;
+  const panel = byId("pick-info");
+  panel.replaceChildren();
+  const review = byId("pick-start");
+  review.disabled = true;
+  pickedInfo = {};
+  let ready = Boolean(picks[0].value);
+  for (const name of new Set(names)) {
+    if (installedDigests[name]) continue;
+    ready = false;
+    const entry = catalog.find(m => m.tag === name);
+    if (!entry) continue;
+    if (!(entry.download_bytes > 0)) {
+      panel.append(evalElement("p", entry.name + " · Download size unknown."));
+      continue;
+    }
+    const button = evalElement("button",
+      `Download ${entry.name} · ${format.format(entry.download_bytes / 1e9)} GB`, "secondary");
+    button.type = "button";
+    button.disabled = !ollamaOnline || !downloadsSupported;
+    button.onclick = () => downloadModel(name);
+    panel.append(button);
+  }
+  if (!ready) return;
+  if (names.length === 2 && installedDigests[names[0]] === installedDigests[names[1]]) {
+    panel.textContent = "Both names refer to the same model. Choose another.";
+    return;
+  }
+  if (profile.startsWith("context-")) {
+    panel.textContent = "Reading model limits…";
+    try {
+      const info = await postModelTest("/api/context", {models: names, profile});
+      if (serial !== pickSerial) return;
+      panel.replaceChildren();
+      const size = parseInt(profile.slice(8)) * 1024;
+      for (const name of names) {
+        const row = info[name];
+        if (row.digest?.replace(/^sha256:/, "") !== installedDigests[name]) {
+          panel.textContent = "The model changed. Refresh the installed models.";
+          return;
+        }
+        const supported = row.limit >= size;
+        ready = ready && supported;
+        const fit = row.estimate == null ? "Memory estimate unavailable for this layout."
+          : `Estimated ${gib(row.estimate)} (${gib(row.weights)} weights, ${gib(row.cache)} context, ${gib(row.allowance)} overhead). ` +
+            (guideBudget == null ? "Memory budget unknown." :
+              row.estimate <= guideBudget ? "Within the memory estimate." : "May exceed memory.");
+        const past = guideQuality.contexts?.[size]?.[installedDigests[name]];
+        const proof = past?.requested === size ? (past.passed
+          ? "All four checks passed at this setting." : "Last check did not verify this setting.")
+          : "No matching check yet.";
+        panel.append(evalElement("p", name + " · Reported limit " +
+          (row.limit ? format.format(row.limit) : "unknown") + ". " +
+          (supported ? fit + " " + proof : "Choose a shorter supported length.")));
+      }
+      panel.append(evalElement("p", "Long checks may take minutes or exhaust memory. " +
+        "Use a shorter length first. The 2K card estimates below are for Quick text."));
+    } catch (error) {
+      if (serial === pickSerial) panel.textContent = error.message;
+      return;
+    }
+  }
+  if (!ready) return;
+  pickedInfo = Object.fromEntries(names.map(n => [n, installedDigests[n]]));
+  review.disabled = byId("eval-more").disabled;
+}
+
+for (const field of [...picks, byId("pick-test")]) field.onchange = updatePicker;
+byId("pick-start").onclick = () => {
+  if (Object.keys(pickedInfo).some(n => pickedInfo[n] !== installedDigests[n])) return;
+  prepareQuality(picks[0].value, byId("pick-test").value, picks[1].value);
+};
+
+function showReferences(refs) {
+  byId("online").checked = refs.enabled;
+  byId("source-date").textContent = "Source revision " + refs.date;
+  byId("source-results").href = "https://huggingface.co/spaces/OpenEvals/local-llm-leaderboard/blob/" +
+    refs.revision + "/results.json";
+  byId("update-status").textContent = "OpenEvals data dated " + refs.date +
+    (refs.checked ? " · Last checked " + new Date(refs.checked * 1000).toLocaleString() : " · Bundled");
+  const pool = guideHardware.memory_kind === "unified" ? "unified" : "GPU";
+  const variants = refs.rows.map(([base, agent, effort, quant, passed, low, high, gpu, unified]) => {
+    const gb = pool === "GPU" ? gpu : unified;
+    return {base, agent, effort, quant, passed, low, high, gb,
+      fits: guideBudget == null ? null : gb * 1e9 <= guideBudget};
+  });
+  showCodingReferences({pool, budget: guideBudget, variants: variants.slice(0, 4)});
+  byId("other-variants").replaceChildren(...variants.slice(4).map(v => evalElement("li",
+    `${v.base} · ${v.quant} · ${v.agent}, ${v.effort} · ${v.passed}/113 · ` +
+    `95% interval ${v.low}–${v.high}% · ${v.gb} GB ${pool} estimate`)));
+}
+
+async function updateReferences(action) {
+  const button = byId("update-data");
+  const online = byId("online");
+  if (button.disabled) return;
+  button.disabled = online.disabled = true;
+  byId("update-status").textContent = "Checking reference settings…";
+  try {
+    showReferences(await postModelTest("/api/references", {action}));
+  } catch (error) {
+    byId("update-status").textContent = error.message + " " + byId("source-date").textContent;
+  } finally {
+    button.disabled = online.disabled = false;
+  }
+}
+byId("online").onchange = event => updateReferences(event.target.checked ? "enable" : "disable");
+byId("update-data").onclick = () => updateReferences("manual");
+setInterval(() => {
+  if (byId("online").checked) updateReferences("auto");
+}, 3600000);
+
+function showDecision(container, state) {
+  const d = state.verdict;
+  if (state.reference_revision) {
+    const link = evalElement("a", "OpenEvals reference at run time (separate from local scores)");
+    link.href = "https://huggingface.co/spaces/OpenEvals/local-llm-leaderboard/blob/" +
+      state.reference_revision + "/results.json";
+    link.target = "_blank";
+    container.append(link);
+  }
+  if (d) {
+    const by = {passes: "full passes", wait: "time to first output", memory: "loaded size"};
+    const headline = d.status === "winner" ? "Winner on this test · " + d.winner
+      : d.status === "tie" ? "Tie on this test" : "No reliable winner";
+    container.append(evalElement("h3", headline),
+      evalElement("p", "Priority · " + by[d.priority] + ". " + (d.status === "inconclusive"
+        ? "Check coverage, model settings, cutoffs and missing measurements."
+        : "This result applies to these tasks and settings only.")));
+    for (const v of d.values || []) {
+      container.append(evalElement("p", `${v.model} · ${v.passes}/${v.total} full passes · ` +
+        (v.wait == null ? "wait unavailable" : `${format.format(v.wait)} s median to first output after load`) +
+        " · " + (v.memory == null ? "size unavailable" : gib(v.memory) + " loaded")));
+    }
+    if (d.values) container.append(evalElement("p",
+      "First output can include thinking or tool calls. Loaded size is the highest model " +
+      "size reported after a task. Close timings may vary on another run.", "hint"));
+  }
+  for (const [index, w] of (state.windows || []).entries()) {
+    const tokens = w.tokens.filter(Number.isFinite);
+    const observed = [...new Set(w.observed.map(v => v || "unknown"))].join(", ");
+    container.append(evalElement("h3", state.results[index].model + " · " +
+      (w.passed ? "Passed at this setting" : w.matched ? "Some checks missed" : "Length unverified")),
+      evalElement("p", `Requested ${w.requested} · observed ${observed} · prompt tokens ` +
+        (tokens.length ? Math.min(...tokens) + " to " + Math.max(...tokens) : "unknown")),
+      evalElement("p", "Retrieval " + w.groups.retrieve.join("/") +
+        " · Combining two facts " + w.groups.combine.join("/") +
+        ". This tests the prompts shown, not every token in the window.", "hint"));
+  }
+}
+
+function hardwareKey(hw) {
+  return JSON.stringify([hw?.cpu, hw?.architecture, hw?.ram_total_bytes, hw?.adapters]);
+}
+
+function localEvidence(card, task) {
+  const tag = card.dataset.tag;
+  const digest = catalogDigests[tag];
+  const installed = Boolean(catalogInstalled[tag] && /^[a-f0-9]{64}$/.test(digest)
+    && digest.startsWith(card.dataset.checkedDigest));
+  const grades = installed && guideQuality.scores?.[digest];
+  const group = task === "Code" ? (grades?.programs ? "programs" : "code")
+    : task === "Reasoning" ? (grades?.reasoning ? "reasoning" : "math")
+    : task === "Images and text" ? null
+    : task && !["quick", "standard", "full"].includes(guideQuality.profile) ? null : "overall";
+  const counts = grades?.[group];
+  const run = installed && guideHardware?.cpu && guideHardware.ram_total_bytes && savedRuns.find(r =>
+    r.status === "complete" && r.model.digest?.replace(/^sha256:/, "") === digest &&
+    r.ollama_version && r.preset.id === "short-v1" && r.summary.completed === 5 &&
+    r.summary.metrics.first_text_ms.n === 5 && Number.isFinite(r.summary.metrics.first_text_ms.median) &&
+    r.summary.metrics.first_text_ms.median > 0 &&
+    r.summary.observed_contexts.length === 1 && r.summary.observed_contexts[0] === 2048 &&
+    hardwareKey(r.host_hardware) === hardwareKey(guideHardware));
+  const wait = run ? run.summary.metrics.first_text_ms.median : Infinity;
+  const proof = card.querySelector(".speed-source");
+  if (proof.dataset.run !== (run?.run_id || "")) {
+    proof.dataset.run = run?.run_id || "";
+    proof.replaceChildren(...(run ? [historyLinks(run)] : []));
+  }
+  card.querySelector(".fingerprint").textContent = "Catalog · " + card.dataset.checkedDigest +
+    (installed ? " / Installed · " + digest : "");
+  const lines = [];
+  const label = [...evalProfile.options].find(o => o.value === guideQuality.profile)?.text;
+  if (counts) lines.push(`${counts[0]}/${counts[1]} full passes · ${group} · ` +
+    `${label || guideQuality.profile} · thinking ${guideQuality.think}`);
+  if (run) lines.push(`${seconds(wait)} to first words · Quick text · ${run.started_at.slice(0, 10)}`);
+  const detail = card.querySelector(".local-results");
+  detail.hidden = !installed;
+  detail.textContent = lines.join(" / ") || "No matching results yet.";
+  return {card, installed, counts, run, wait, size: Number(card.dataset.bytes)};
+}
+
 function filterCatalog() {
   const task = byId("catalog-task").value;
   const fit = byId("catalog-fit").value;
   const family = byId("catalog-family").value;
-  for (const entry of byId("catalog").children) {
-    entry.hidden = Boolean((task && entry.dataset.task !== task) || (fit && entry.dataset.fit !== fit)
-      || (family && entry.dataset.family !== family));
-  }
+  const priority = byId("catalog-priority").value;
   const entries = [...byId("catalog").children];
-  const visible = entries.filter((entry) => !entry.hidden).length;
-  byId("clear-filters").hidden = !task && !fit && !family;
-  byId("catalog-empty").hidden = !entries.length || visible > 0;
+  const matches = entries.filter(({dataset: d}) => (!task || d.task === task)
+    && (!fit || d.fit === fit) && (!family || d.family === family));
+  const suitable = matches.filter(entry => entry.dataset.fit === "Good starting point");
+  const toggle = byId("all-models");
+  const expanded = toggle.getAttribute("aria-expanded") === "true";
+  const picks = matches.map(card => localEvidence(card, task));
+  const candidates = picks.filter(p => suitable.includes(p.card));
+  const paired = candidates.filter(p => p.counts);
+  const timed = candidates.filter(p => p.run);
+  const comparable = timed.length >= 2 && timed.every(p =>
+    p.run.ollama_version === timed[0].run.ollama_version &&
+    JSON.stringify(p.run.preset) === JSON.stringify(timed[0].run.preset));
+  let reason = "Smallest download within the memory estimate";
+  let order = p => p.size;
+  if (priority === "local" && candidates.some(p => p.installed)) {
+    order = p => Number(!p.installed);
+    reason = "Already installed and within the memory estimate";
+    if (paired.length === 2 && paired[0].counts[0] !== paired[1].counts[0]) {
+      const better = paired[0].counts[0] > paired[1].counts[0] ? paired[0] : paired[1];
+      order = p => p === better ? -1 : Number(!p.installed);
+      reason = "More full passes in your last matching comparison";
+    }
+  } else if (priority === "speed" && comparable) {
+    order = p => p.wait;
+    reason = "Shortest typical wait among matching Quick text runs";
+  }
+  candidates.sort((a, b) => order(a) - order(b) || a.size - b.size);
+  const ranked = candidates.map(p => p.card);
+  const fits = [...byId("catalog-fit").options].map(option => option.value);
+  const others = matches.filter(card => !suitable.includes(card))
+    .sort((a, b) => {
+      return fits.indexOf(a.dataset.fit) - fits.indexOf(b.dataset.fit)
+        || Number(a.dataset.bytes) - Number(b.dataset.bytes);
+    });
+  const visible = expanded ? ranked.concat(others) : (ranked.length ? ranked : others).slice(0, 3);
+  for (const entry of entries) {
+    entry.hidden = !visible.includes(entry);
+    const badge = entry.querySelector(".pick");
+    badge.hidden = entry !== ranked[0];
+    if (!badge.hidden) badge.textContent = "Try first · " + reason;
+  }
+  const shown = entries.filter(entry => !entry.hidden);
+  if (visible.some((entry, i) => shown[i] !== entry)) byId("catalog").prepend(...visible);
+  toggle.hidden = matches.length <= Math.min(ranked.length || matches.length, 3);
+  toggle.textContent = expanded ? "Show fewer models" : "Show all matching models";
+  byId("clear-filters").hidden = !task && !fit && !family && priority === "local";
+  byId("catalog-empty").hidden = !entries.length || matches.length > 0;
+  byId("coding-evidence").hidden = task !== "Code" ||
+    Boolean(family && !["Qwen", "DeepSeek", "LFM", "Inkling", "Flint"].includes(family));
+  byId("selection-reason").textContent = !matches.length ? ""
+    : !ranked.length ? "No clear memory fit. Review these estimates before downloading."
+    : priority === "speed" && !comparable
+    ? "Run Quick text on two matching models to compare waits. Showing smaller downloads first."
+    : expanded ? "All matches shown. Check each memory estimate before downloading."
+    : "Start with one model. You can compare two in Model quality.";
   byId("model-count").textContent = entries.length
-    ? `${visible} of ${entries.length} models · Package sizes checked ${catalogChecked}` : "";
+    ? `${visible.length} of ${matches.length} matches · Sizes checked ${catalogChecked}` : "";
 }
 
 function catalogFamily(tag) {
@@ -565,7 +921,14 @@ async function refreshGuide() {
   const button = byId("refresh-hardware");
   button.disabled = true;
   try {
-    const {hardware, models, checked, context} = await request("/api/guide");
+    const {hardware, models, checked, context, coding, references} = await request("/api/guide");
+    guideHardware = hardware;
+    refreshGuideScores();
+    guideBudget = coding.budget;
+    if (references) {
+      showReferences(references);
+      if (references.enabled) updateReferences("auto");
+    } else showCodingReferences(coding);
     catalog = models;
     catalogChecked = checked;
     describeInstaller(hardware.system);
@@ -599,7 +962,8 @@ async function refreshGuide() {
     const taskFilter = byId("catalog-task");
     const currentTask = taskFilter.value;
     const tasks = [...new Set(models.map((entry) => entry.task))].sort();
-    taskFilter.replaceChildren(new Option("All uses", ""), ...tasks.map((name) => new Option(name, name)));
+    taskFilter.replaceChildren(new Option("All uses", ""), ...tasks.map((name) =>
+      new Option(name, name)));
     taskFilter.value = tasks.includes(currentTask) ? currentTask : "";
     const familyFilter = byId("catalog-family");
     const currentFamily = familyFilter.value;
@@ -611,11 +975,12 @@ async function refreshGuide() {
     fitOptions[0].text = unified ? "Within unified memory budget" : "Within GPU capacity";
     fitOptions[1].text = unified ? "Little room for macOS" : "May need the CPU";
     const fitLabels = new Map(fitOptions.map((option) => [option.value, option.text]));
-    const fitOrder = [...fitLabels.keys()];
-    const ordered = [...models].sort((a, b) =>
-      fitOrder.indexOf(a.fit) - fitOrder.indexOf(b.fit) || a.download_bytes - b.download_bytes);
-    byId("catalog").replaceChildren(...ordered.map((entry) => {
+
+    byId("catalog").replaceChildren(...models.map((entry) => {
       const article = document.createElement("article");
+      article.dataset.tag = entry.tag;
+      article.dataset.bytes = entry.download_bytes;
+      article.dataset.checkedDigest = entry.checked_digest;
       article.dataset.task = entry.task;
       article.dataset.family = catalogFamily(entry.tag);
       article.dataset.catalogFit = entry.fit;
@@ -664,7 +1029,6 @@ async function refreshGuide() {
       pull.type = "button";
       pull.className = "secondary";
       pull.dataset.model = entry.tag;
-      pull.dataset.checkedDigest = entry.checked_digest;
       pull.addEventListener("click", () => {
         if (Object.hasOwn(catalogInstalled, entry.tag)) {
           selectModelToTest(catalogInstalled[entry.tag]);
@@ -674,13 +1038,40 @@ async function refreshGuide() {
       information.className = "catalog-info";
       const label = document.createElement("summary");
       label.textContent = "Model sources";
-      information.append(label, links);
+      const fingerprint = evalElement("p", "", "hint fingerprint");
+      information.append(label, links, fingerprint, evalElement("div", "", "speed-source"));
       const estimate = document.createElement("div");
       estimate.className = "fit-estimate";
       estimate.append(reason, memory);
       const reading = document.createElement("p");
       reading.className = "hint observed-memory";
-      article.append(title, task, fit, estimate, revision, reading, pull, information);
+      const quality = evalElement("button", "Set up quality check", "quiet check-quality");
+      quality.type = "button";
+      if (entry.task === "Code") quality.textContent = "Set up 6 coding tasks";
+      if (entry.task === "Reasoning") quality.textContent = "Set up 24 mixed tasks";
+      if (entry.task === "Images and text") quality.textContent = "Set up image test";
+      quality.addEventListener("click", () => {
+        if (entry.task === "Images and text") {
+          selectModelToTest(catalogInstalled[entry.tag], "vision-v1");
+          return;
+        }
+        const profile = entry.task === "Code" ? "programs"
+          : entry.task === "Reasoning" ? "reasoning-intermediate" : "quick";
+        prepareQuality(catalogInstalled[entry.tag], profile);
+      });
+      const actions = evalElement("div", "", "test-actions");
+      const compare = evalElement("button", "Compare", "quiet");
+      compare.type = "button";
+      compare.onclick = () => {
+        const name = catalogInstalled[entry.tag] || entry.tag;
+        picks[picks[0].value && picks[0].value !== name ? 1 : 0].value = name;
+        byId("guided").open = true;
+        updatePicker();
+        byId("guided").scrollIntoView({block: "center"});
+      };
+      actions.append(pull, quality, compare);
+      article.append(evalElement("p", "", "pick"), title, task, fit, estimate, revision,
+        reading, evalElement("p", "", "hint local-results"), actions, information);
       return article;
     }));
     catalogStatus.textContent = "";
@@ -1013,8 +1404,7 @@ function showComparison() {
   const [a, b] = selected;
   const note = byId("compare-note");
   const plain = byId("compare-summary");
-  const host = (run) => JSON.stringify([run.host_hardware?.cpu, run.host_hardware?.architecture,
-    run.host_hardware?.ram_total_bytes, run.host_hardware?.adapters]);
+  const host = (run) => hardwareKey(run.host_hardware);
   const config = (run) => Object.entries(run.model.configuration_sha256 || {}).sort().toString();
   const notes = [];
   plain.hidden = true;
@@ -1151,7 +1541,11 @@ async function refreshHistory() {
       : "No saved speed tests yet. Complete a timed test to save your first report here.";
     if (savedRuns.length > 1) showComparison();
   } catch (error) {
-    if (number === historyRefresh) status.textContent = error.message;
+    if (number === historyRefresh) {
+      status.textContent = error.message;
+      savedRuns = [];
+      filterCatalog();
+    }
   } finally {
     if (number === historyRefresh) button.disabled = false;
   }
@@ -1160,8 +1554,15 @@ async function refreshHistory() {
 async function refreshRun() {
   const number = ++refreshNumber;
   try {
-    const job = await request("/api/run");
-    if (number === refreshNumber) showRun(job);
+    const headers = cachedRun?.checkpoint ? {"X-LLM-Bench-Checkpoint": cachedRun.checkpoint} : {};
+    const job = await request("/api/run", {headers});
+    if (number !== refreshNumber) return;
+    if (job.unchanged) {
+      job.result = cachedRun.result;
+      job.memory = cachedRun.memory;
+    }
+    cachedRun = job;
+    showRun(job);
   } catch (error) {
     if (number === refreshNumber) {
       rendered = "";
@@ -1224,14 +1625,23 @@ async function downloadModel(tag) {
 }
 download.addEventListener("click", () => downloadModel(starter));
 byId("refresh-hardware").addEventListener("click", refreshGuide);
-byId("clear-filters").addEventListener("click", () => {
-  for (const id of ["catalog-task", "catalog-family", "catalog-fit"]) byId(id).value = "";
+const allModels = byId("all-models");
+function showCatalog(expanded) {
+  allModels.setAttribute("aria-expanded", String(expanded));
   filterCatalog();
+}
+allModels.addEventListener("click", () => {
+  showCatalog(allModels.getAttribute("aria-expanded") !== "true");
+});
+const filters = ["catalog-task", "catalog-family", "catalog-fit"];
+byId("clear-filters").addEventListener("click", () => {
+  for (const id of filters) byId(id).value = "";
+  byId("catalog-priority").value = "local";
+  showCatalog(false);
   byId("catalog-task").focus();
 });
-byId("catalog-task").addEventListener("change", filterCatalog);
-byId("catalog-family").addEventListener("change", filterCatalog);
-byId("catalog-fit").addEventListener("change", filterCatalog);
+for (const id of [...filters, "catalog-priority"]) byId(id).addEventListener("change", () => showCatalog(false));
+
 async function startBenchmark(name, preset, provider) {
   starting = true;
   actionStatus("Starting benchmark…");
@@ -1477,19 +1887,290 @@ function evalElement(tag, value, className) {
   return element;
 }
 
+// Read only the beginning of a local little-endian GGUF v2/v3 file.
+function ggufHeader(buffer) {
+  const data = new DataView(buffer);
+  const decoder = new TextDecoder("utf-8", {fatal: true});
+  let pos = 0;
+  function take(size) {
+    const start = pos;
+    pos += size;
+    if (!Number.isSafeInteger(pos) || pos > buffer.byteLength) throw new RangeError();
+    return start;
+  }
+  const u32 = () => data.getUint32(take(4), true);
+  const count = () => Number(data.getBigUint64(take(8), true));
+  function string() {
+    const length = count();
+    if (length > 4096) throw new RangeError();
+    return decoder.decode(new Uint8Array(buffer, take(length), length));
+  }
+  if (u32() !== 0x46554747 || ![2, 3].includes(u32())) throw new RangeError();
+  const tensors = count();
+  const fields = count();
+  if (!Number.isSafeInteger(tensors) || fields > 65536) throw new RangeError();
+  const metadata = new Map();
+  const sizes = [1, 1, 2, 2, 4, 4, 4, 1, 0, 0, 8, 8, 8];
+  for (let i = 0; i < fields; i++) {
+    const key = string();
+    const type = u32();
+    if (type === 8) {
+      if (key === "general.name" || key === "general.architecture") metadata.set(key, string());
+      else take(count());
+    } else if (type === 4) metadata.set(key, u32());
+    else if (type === 9) {
+      const element = u32();
+      const length = count();
+      if (element === 8 && length <= (buffer.byteLength - pos) / 8) {
+        for (let j = 0; j < length; j++) take(count());
+      } else if (sizes[element]) take(length * sizes[element]);
+      else throw new RangeError();
+    } else if (sizes[type]) take(sizes[type]);
+    else throw new RangeError();
+  }
+  const encodings = ["F32", "F16", "Q4_0", "Q4_1", null, null, null, "Q8_0", "Q5_0", "Q5_1",
+    "Q2_K", "Q3_K_S", "Q3_K_M", "Q3_K_L", "Q4_K_S", "Q4_K_M", "Q5_K_S", "Q5_K_M", "Q6_K"];
+  const type = metadata.get("general.file_type");
+  const arch = metadata.get("general.architecture");
+  const context = metadata.get(arch + ".context_length");
+  return [metadata.get("general.name"), arch, Number.isInteger(type) &&
+    (encodings[type] || "File type " + type), context && context + " context",
+    tensors + " tensors"].filter(Boolean).join(" · ");
+}
+
+byId("gguf-file").addEventListener("change", async event => {
+  const input = event.target;
+  const file = input.files[0];
+  const status = byId("gguf-status");
+  status.textContent = "";
+  if (!file) return;
+  try {
+    const header = ggufHeader(await file.slice(0, 16 * 1024 * 1024).arrayBuffer());
+    if (file === input.files[0]) status.textContent = header;
+  } catch {
+    if (file === input.files[0]) status.textContent =
+      "Could not read header. Use little-endian GGUF v2 or v3 with metadata under 16 MiB.";
+  }
+});
+
+
+function warningLabels(item) {
+  const labels = [];
+  if (item.output_limit) labels.push("Output clipped");
+  if (item.stop === "repeated_call") labels.push("Repeated call");
+  if (item.stop === "turn_limit") labels.push("Turn limit");
+  if (item.repetition) labels.push("Repeated text");
+  if (item.empty_reply || (item.status === "ok" && item.text?.trim() === "")) {
+    labels.push("No visible reply");
+  }
+  if (item.status === "error") labels.push("Runtime error");
+  return labels;
+}
+
+function qualityEvidence(container, result, item, task) {
+  container.append(evalElement("h4", result.model));
+  if (!item) {
+    container.append(evalElement("p", "Not attempted"));
+    return;
+  }
+  const metrics = item.metrics || item;
+  const parts = [item.score == null || item.status !== "ok"
+    ? "Unscored" : Math.round(item.score * 100) + "%"];
+  if (metrics.decode_tokens != null) parts.push(metrics.decode_tokens + " tokens");
+  if (metrics.wall_s != null) parts.push(metrics.wall_s + " s");
+  container.append(evalElement("p", parts.join(" · ")));
+  for (const label of warningLabels(item)) {
+    container.append(evalElement("p", label, "quality-warning"));
+  }
+  if (!task) {
+    for (const name of item.failed || []) container.append(evalElement("p", "Missed · " + name));
+    container.append(evalElement("p", "Reply available in the local run file.", "hint"));
+    return;
+  }
+  if (task.answer) {
+    const value = task.answer.value_match == null ? "Value unclear" :
+      task.answer.value_match ? "Correct value" : "Incorrect value";
+    container.append(evalElement("p", value + (task.answer.bare
+      ? " · Expected format" : " · Extra text or unexpected format"), "hint"));
+  }
+  if (task.error) container.append(evalElement("p", task.error, "hint"));
+  if (task.call_turns?.length) {
+    const trace = evalElement("ol", "", "eval-checks");
+    for (const [i, call] of task.calls.entries()) {
+      trace.append(evalElement("li", "Turn " + task.call_turns[i] + " · " + call.name +
+        " " + JSON.stringify(call.arguments)));
+    }
+    container.append(trace);
+  }
+  const checks = evalElement("ul", "", "eval-checks");
+  for (const check of task.checks) {
+    const score = check.score == null ? "Unscored" : check.score === 1 ? "Pass"
+      : check.score === 0 ? "Miss" : "Partial";
+    checks.append(evalElement("li", [score, check.name, check.detail].join(" · ")));
+  }
+  container.append(checks);
+  if (task.text) container.append(evalElement("blockquote", task.text, "eval-answer"));
+}
+
+function questionReview(results, settings) {
+  const section = evalElement("section", "", "question-review");
+  const comparison = settings.comparison;
+  const grades = settings.grades || results[0].tasks;
+  const rows = comparison?.attempts || grades.map(task => ({...task, baseline: task}));
+  const key = row => JSON.stringify([row.group, row.id, row.rep]);
+  const lookup = results.map(r => new Map(r.tasks.map(task => [key(task), task])));
+  const outcomes = {
+    improved: "Improved", regressed: "Regressed", tied: "Tied", excluded: "Excluded",
+  };
+  section.append(evalElement("h3", comparison ? "Question comparison" : "Question review"));
+  if (comparison) {
+    const counts = comparison.counts;
+    section.append(evalElement("p", results[1].model + " compared with " + results[0].model),
+      evalElement("p", Object.entries(outcomes).map(([k, v]) => v + " " + counts[k]).join(" · ")),
+      evalElement("p", "Excluded pairs lack two grades. Only attempted rows appear.", "hint"));
+  }
+  if (results.some(r => r.tasks.length < r.attempted)) {
+    const preview = "Reply previews cover 20 examples per model, misses first.";
+    section.append(evalElement("p", preview, "hint"));
+  }
+  const filter = evalElement("select");
+  filter.setAttribute("aria-label", "Filter questions");
+  const choices = {all: "All questions", flags: "Reliability warnings", misses: "Missed checks"};
+  if (comparison) Object.assign(choices, outcomes);
+  for (const [value, label] of Object.entries(choices)) filter.add(new Option(label, value));
+  const list = evalElement("div");
+  const total = evalElement("p", "", "hint");
+  total.setAttribute("role", "status");
+  function draw() {
+    list.replaceChildren();
+    for (const row of rows) {
+      const sides = [row.baseline, row.candidate].filter(Boolean);
+      const warnings = sides.some(item => warningLabels(item).length);
+      const miss = sides.some(item => item.status === "ok" && item.score != null && item.score < 1);
+      if (!(filter.value === "all" || filter.value === row.outcome ||
+            filter.value === "flags" && warnings || filter.value === "misses" && miss)) continue;
+      const detail = evalElement("details", "", "eval-row");
+      const title = evalElement("summary");
+      const label = row.group + " / " + row.id.replaceAll("-", " ") +
+        (settings.reps > 1 ? " · Run " + row.rep : "");
+      const verdict = outcomes[row.outcome] || (row.status === "error" ? "Runtime error"
+        : row.score == null ? "Unscored" : row.score === 1 ? "Passed"
+        : row.score ? "Partial" : "Missed");
+      const badge = evalElement("span", verdict, "eval-verdict");
+      badge.dataset.verdict = verdict;
+      title.append(evalElement("span", label), badge);
+      if (warnings) title.append(evalElement("span", " · Check reliability", "hint"));
+      detail.append(title);
+      detail.addEventListener("toggle", () => {
+        if (!detail.open || detail.children.length > 1) return;
+        const prompt = settings.questions?.[row.id];
+        if (prompt) detail.append(evalElement("pre", prompt, "question-prompt"));
+        const expected = settings.answers?.[row.id];
+        if (expected != null) detail.append(evalElement("p", "Expected answer · " + expected));
+        const grid = evalElement("div", "", "eval-grid");
+        results.forEach((result, i) => {
+          const side = evalElement("div");
+          qualityEvidence(side, result, i ? row.candidate : row.baseline, lookup[i].get(key(row)));
+          grid.append(side);
+        });
+        detail.append(grid);
+      });
+      list.append(detail);
+    }
+    total.textContent = list.childElementCount + " of " + rows.length + " attempts shown";
+  }
+  filter.addEventListener("change", draw);
+  section.append(filter, total, list);
+  draw();
+  return section;
+}
+
+function qualityDiagnostics(card, result, settings) {
+  const info = result.summary.reliability;
+  if (!info) return;
+  const coverage = result.summary.coverage;
+  if (coverage) {
+    card.append(evalElement("p", coverage.passed + " full passes from " + coverage.graded +
+      " graded attempts", "hint"));
+    if (coverage.tool_checks) card.append(evalElement("p", coverage.tool_passed + "/" +
+      coverage.tool_checks + " tool checks passed independently of the final reply.", "hint"));
+    if (coverage.graded < coverage.planned) card.append(evalElement("p",
+      "Incomplete coverage. Check runtime errors and missing grades before comparing.",
+      "quality-warning"));
+  }
+  if (info.attempted) {
+    const accuracy = info.completed_graded
+      ? info.completed_passed + "/" + info.completed_graded + " completed grades passed."
+      : "No completed replies graded.";
+    card.append(evalElement("p", info.completed + "/" + info.attempted +
+      " attempts returned a visible answer without known clipping or a tool stop. " +
+      accuracy, "hint"));
+  }
+  if (info.program_n) card.append(evalElement("p",
+    info.program_valid + "/" + info.program_n + " complete programs could be tested. " +
+    info.program_correct + " passed every case.", "hint"));
+  if (info.answer_n) card.append(evalElement("p",
+    "Of " + info.answer_n + " complete single-value replies, " + info.value_correct +
+    " gave the correct value and " + info.bare_answers + " followed the requested format. " +
+    (info.answer_n - info.value_known) + " values could not be identified. " +
+    "Full credit still requires every check.", "hint"));
+  if (info.empty_replies) card.append(evalElement("p",
+    "No visible reply on " + info.empty_replies + " attempts.", "quality-warning"));
+  if (info.thinking_known) card.append(evalElement("p",
+    "Thinking output seen on " + info.thinking_seen + "/" + info.thinking_known +
+    " recorded attempts.", "hint"));
+  if (info.first_wilson95) {
+    const range = info.first_wilson95.map(x => (100 * x).toFixed(1) + "%").join(" to ");
+    const note = evalElement("details", "", "method");
+    note.append(evalElement("summary", "First attempt · " + info.first_passes + "/" +
+      info.first_graded + " passed"),
+      evalElement("p", "95% Wilson interval · " + range + ". Assumes independent questions. " +
+        "These fixed tasks do not represent all real work. Repeats count only once.", "hint"));
+    card.append(note);
+  }
+  if (info.latency_n) {
+    card.append(evalElement("p", info.median_wall_s + " s median per attempt · " +
+      info.latency_n + " timed", "hint"));
+  }
+  if (info.measured) {
+    card.append(evalElement("p", info.tokens.toLocaleString() + " output tokens across " +
+      info.measured + " graded attempts", "hint"));
+  }
+  if (info.repeated && info.always_passed != null) {
+    card.append(evalElement("p", info.always_passed + " of " + info.repeated +
+      " fully graded questions passed every time."));
+  }
+  if (result.quantization) card.append(evalElement("p", result.quantization, "hint"));
+  if (info.limits_known) {
+    card.append(evalElement("p", info.clipped + " clipped of " + info.limits_known +
+      " recorded · " + info.loops + " tool stops"));
+  }
+  card.append(evalElement("p", info.repetitive + " possible text loops"));
+  if (settings.reps > 1) card.append(evalElement("p", info.changed + " of " + info.repeated +
+    " fully graded questions changed score across repeats."));
+  if (info.passes_per_1k != null) card.append(evalElement("p", info.passes_per_1k +
+    " full passes per 1,000 output tokens · " + info.measured + " measured attempts", "hint"));
+}
+
+
 function showEvalResults(results, settings) {
   const container = byId("eval-results");
   container.replaceChildren();
   if (!results?.length) return;
-  const profile = settings.pack.benchmark ? settings.pack.name
-    : {quick: "Quick check", standard: "Standard", full: "Full pack"}[settings.profile];
+  showDecision(container, settings);
+  const profiles = {quick: "Quick check", standard: "Standard", full: "Full pack"};
+  const profile = {agents: "Agent decisions", programs: "Restricted programs",
+    ...profiles}[settings.profile] || settings.pack.name;
   const context = [settings.runtime || "Ollama", profile, `${settings.pack.tasks} task${settings.pack.tasks === 1 ? "" : "s"} per model`, `${settings.reps} run${settings.reps === 1 ? "" : "s"} per task`,
     `Thinking: ${settings.think}`, `Pack ${settings.pack.sha256.slice(0, 12)}`];
+  if (settings.pack.options?.num_predict) {
+    context.push(settings.pack.options.num_predict + " output tokens requested");
+  }
   const settingsDetail = evalElement("details", "", "method");
   settingsDetail.append(evalElement("summary", "Test settings"),
     evalElement("p", context.join(" · "), "hint"));
   const cards = evalElement("div", "", "eval-grid");
-  const attempts = evalElement("div", "", "eval-attempts");
+
   for (const result of results) {
     const {summary, tasks} = result;
     const card = evalElement("article", "", "eval-card");
@@ -1512,14 +2193,33 @@ function showEvalResults(results, settings) {
         : `The task groups averaged ${Math.round(summary.overall * 100)}% credit. Each group counts equally.`;
       card.append(evalElement("p", score, "eval-score"), evalElement("p", explanation));
     }
-    if (settings.profile === "quick") {
+    if (settings.profile?.startsWith("reasoning")) {
+      for (const [group, grade] of Object.entries(summary.groups || {})) {
+        const line = evalElement("div", "", "group-grade");
+        const meter = evalElement("meter");
+        meter.value = grade;
+        meter.setAttribute("aria-label", group + " score");
+        line.append(evalElement("span", group), meter,
+          evalElement("span", Math.round(grade * 100) + "%"));
+        card.append(line);
+      }
+    }
+    if (!summary.ifeval && tasks.length) {
       const passed = tasks.filter((task) => task.status === "ok" && task.score === 1).length;
-      card.append(evalElement("p", `Got every check right on ${passed} of ${tasks.length} attempted tasks.`));
+      card.append(evalElement("p", `Got every check right on ${passed} of ${tasks.length} attempts.`));
     }
+    const clipped = tasks.filter((task) => task.output_limit).length;
+    if (clipped) {
+      card.append(evalElement("p", `${clipped} hit the output limit. Check for unfinished answers before comparing scores.`));
+    }
+    const diagnostics = evalElement("details", "", "method");
+    diagnostics.append(evalElement("summary", "How reliable was this result?"));
     if (!settings.runtime || settings.runtime === "Ollama") {
-      card.append(evalElement("p", `${speed} generation speed · ${wait} to first output after load`));
+      const panel = settings.profile === "quick" ? diagnostics : card;
+      panel.append(evalElement("p", `${speed} generation speed · ${wait} to first output after load`));
     }
-    card.append(evalElement("p", `${result.attempted ?? tasks.length} attempted · ${summary.errors} runtime errors`, "hint"));
+    const coverage = (result.attempted ?? tasks.length) + "/" + settings.pack.tasks * settings.reps;
+    card.append(evalElement("p", coverage + " attempted · " + summary.errors + " errors", "hint"));
     if (summary.others.length) {
       card.append(evalElement("p", "Other loaded models may have affected the timing.", "hint"));
     }
@@ -1537,53 +2237,68 @@ function showEvalResults(results, settings) {
         ? "All shown examples passed. Try a real task where you can verify the answer."
         : "Check how many attempts were scored before drawing conclusions.";
     card.append(evalElement("p", takeaway, "quality-next"));
+    const info = summary.reliability;
+    if (info?.clipped) {
+      const advice = info.thinking_seen && settings.think?.startsWith("on")
+        ? " Thinking shares the limit with the answer. Try a pass with thinking off."
+        : " Review the unfinished replies before comparing scores.";
+      card.append(evalElement("p", info.clipped +
+        (info.clipped === 1 ? " reply hit" : " replies hit") +
+        " the output limit." + advice, "quality-warning"));
+    }
+    qualityDiagnostics(diagnostics, result, settings);
+    card.append(diagnostics);
     cards.append(card);
-    const report = evalElement("section");
-    report.setAttribute("aria-label", `Task details for ${result.model}`);
-    report.append(evalElement("h3", results.length > 1 ? result.model : "What passed and what missed"));
-    if (tasks.length < result.attempted) {
-      report.append(evalElement("p", "Showing 20 examples, with misses first. Download the report for every prompt.", "hint"));
-    }
-    for (const task of tasks) {
-      const row = evalElement("details", "", "eval-row");
-      const verdict = task.status === "error" ? "Runtime error" : task.score === 1 ? "Passed"
-        : task.score == null ? "Unscored" : task.score === 0 ? "Missed" : "Partial";
-      const label = task.id.replaceAll("-", " ") + (settings.reps > 1 ? ` · Run ${task.rep}` : "");
-      const title = evalElement("summary");
-      const badge = evalElement("span", verdict, "eval-verdict");
-      badge.dataset.verdict = verdict;
-      title.append(evalElement("span", label), badge);
-      row.append(title);
-      const missed = task.checks.find((check) => check.score != null && check.score < 1);
-      const checks = evalElement("ul", "", "eval-checks");
-      for (const check of task.checks) {
-        const score = check.score == null ? "Unscored" : check.score === 1 ? "Pass"
-          : check.score === 0 ? "Miss" : "Partial";
-        checks.append(evalElement("li", `${score} · ${check.name}${check.gate ? " (required)" : ""} · ${check.detail}`));
-      }
-      if (task.error) row.append(evalElement("p", task.error, "hint"));
-      if (checks.children.length) row.append(checks);
-      if (task.text) {
-        row.append(evalElement("p", "Model reply", "hint"),
-          evalElement("blockquote", task.text, "eval-answer"));
-      }
-      report.append(row);
-      if (missed) title.append(evalElement("span", `${missed.name} · ${missed.detail}`, "hint eval-miss"));
-    }
-    attempts.append(report);
   }
+  const attempts = evalElement("div");
+  if (results.length === 2 && !settings.comparison) {
+    for (const result of results) attempts.append(questionReview([result], settings));
+  } else {
+    attempts.append(questionReview(results, settings));
+  }
+  const share = evalElement("button", "Export scores JSON", "secondary");
+  share.addEventListener("click", () => {
+    const data = {profile: settings.profile, pack: settings.pack, reps: settings.reps,
+      verdict: settings.verdict, windows: settings.windows,
+      reference_revision: settings.reference_revision,
+      runtime: settings.runtime, think: settings.think, comparison: settings.comparison,
+      results: results.map(({model, summary, quantization, digest}) => ({
+        model, digest, quantization, groups: summary.groups, overall: summary.overall,
+        errors: summary.errors, coverage: summary.coverage,
+        reliability: summary.reliability, ifeval: summary.ifeval,
+      }))};
+    const link = evalElement("a");
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)],
+      {type: "application/json"}));
+    link.download = "quality-scores.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  });
   const meaning = results[0].summary.ifeval
     ? "A strict pass means the answer followed every instruction. Missing one can fail " +
       "the whole prompt even when most instructions passed."
     : "The score covers these tasks only. It can’t predict how often the model will " +
       "be right in everyday use.";
   container.append(cards, evalElement("p", meaning +
-    " Compare the same settings. A faster reply can still miss a requirement.", "hint"), attempts, settingsDetail);
+    " Compare the same settings. A faster reply can still miss a requirement.", "hint"),
+    share, attempts, settingsDetail);
+  if (settings.evidence && /^\/eval-reports\/[a-f0-9]{32}\/evidence\.zip$/.test(settings.evidence)) {
+    const link = evalElement("a", "Export evidence ZIP", "secondary");
+    link.href = link.dataset.reportPath = settings.evidence;
+    link.dataset.reportName = "task-evidence.zip";
+    link.addEventListener("click", downloadReport);
+    share.after(link, evalElement("p",
+      "Includes raw replies, tool calls, settings, methodology and checksums. " +
+      "Review the contents before sharing.", "hint"));
+  }
 }
 
 async function refreshEval() {
   try {
-    const state = await request("/api/eval");
+    const headers = {"X-LLM-Bench-View": "quality"};
+    if (evalResults) headers["X-LLM-Bench-Report"] = evalResults;
+    const state = await request("/api/eval", {headers});
+    if (state.report && !state.results && state.report !== evalResults) return;
     evalActive = state.status === "running";
     byId("quality-example").hidden = state.status !== "idle";
     const status = byId("eval-status");
@@ -1604,6 +2319,12 @@ async function refreshEval() {
     stop.hidden = !evalActive;
     stop.disabled = state.stopping;
     stop.textContent = state.stopping ? "Stopping after the current task…" : "Stop after current task";
+    const resume = byId("eval-resume");
+    resume.hidden = !state.resume || !state.plan || evalActive;
+    if (!resume.hidden) {
+      resume.textContent = "Resume " + state.profile + " · " + state.plan.models.join(" / ");
+      resume.onclick = () => startQualityTest({...state.plan, resume: state.resume});
+    }
     const report = byId("eval-report");
     byId("quality-lesson").hidden = !state.report;
     report.hidden = !state.report;
@@ -1613,8 +2334,9 @@ async function refreshEval() {
     }
     const nextResults = state.report || null;
     if (evalResults !== nextResults) {
-      evalResults = nextResults;
       showEvalResults(state.results, state);
+      evalResults = nextResults;
+      if (currentView === "models") refreshGuideScores();
       testedQualityModels = state.runtime && state.runtime !== "Ollama" ? [] : (state.results || []).filter(({summary, attempted, tasks}) =>
         (attempted ?? tasks.length) > summary.errors)
         .map(({model: name, digest}) => ({name, digest}));
@@ -1654,20 +2376,55 @@ for (const field of [evalModel, evalCompare, compatibleModel]) {
 }
 const evalProfile = byId("eval-profile");
 function explainEvalProfile() {
-  byId("eval-profile-help").textContent = evalProfiles[evalProfile.value];
+  if (evalProfile.value.startsWith("context-")) byId("eval-think").value = "off";
+  const reasoning = evalProfile.value.startsWith("reasoning");
+  const think = byId("eval-think");
+  think.querySelector('[value="off-matched"]').hidden = !reasoning;
+  if (!reasoning && think.value === "off-matched") think.value = "off";
+  const extended = ["reasoning96", "reasoning-advanced", "reasoning-intermediate"]
+    .includes(evalProfile.value);
+  for (const option of think.querySelectorAll('[value^="on-"]')) option.hidden = !extended;
+  if (!extended && think.value.startsWith("on-")) think.value = "off";
+  const note = extended
+    ? " Each pass shuffles the questions. Ollama budgets cover thinking and the answer per " +
+      "call. On and matched Off use 4,096 output tokens by default. Budget runs request " +
+      "20,480 context tokens and may need more memory."
+    : reasoning
+    ? " On Ollama, On and matched Off both allow 4,096 output tokens. Regular Off allows 512."
+    : "";
+  byId("eval-profile-help").textContent = evalProfile.value.startsWith("context-")
+    ? "Ollama only, thinking off. Find three details and combine two facts. " +
+      "Large windows may exhaust memory. Check model limits in Models before starting."
+    : evalProfiles[evalProfile.value] + note;
   if (evalProfile.value.startsWith("ifeval-")) byId("eval-reps").value = "1";
   updateControls();
 }
+byId("eval-more").addEventListener("click", (event) => {
+  const button = event.currentTarget;
+  const show = button.getAttribute("aria-expanded") !== "true";
+  for (const group of evalProfile.querySelectorAll("[data-extra]")) group.hidden = !show;
+  if (!show && evalProfile.selectedOptions[0]?.parentElement.hidden) {
+    evalProfile.value = "quick";
+    byId("eval-reps").value = "1";
+    byId("eval-think").value = "off";
+    evalCompare.value = "";
+  }
+  button.setAttribute("aria-expanded", String(show));
+  button.textContent = show ? "Show starter sets only" : "Show all test sets";
+  explainEvalProfile();
+});
+for (const id of ["eval-reps", "eval-think"]) byId(id).addEventListener("change", updateControls);
 evalProfile.addEventListener("change", explainEvalProfile);
 explainEvalProfile();
-async function startQualityTest() {
+async function startQualityTest(checkpoint = null) {
   const action = byId("eval-action");
   action.textContent = "";
   evalStarting = true;
   updateControls();
   try {
-    await postModelTest("/api/eval", {
+    await postModelTest("/api/eval", checkpoint || {
       provider: evalProvider.value, profile: evalProfile.value,
+      priority: byId("pair-priority").value,
       models: [evalModel.value, evalCompare.value].filter(Boolean),
       reps: Number(byId("eval-reps").value), think: byId("eval-think").value,
     });
@@ -1684,17 +2441,25 @@ byId("eval-form").addEventListener("submit", (event) => {
   event.preventDefault();
   if (!byId("eval-run").disabled) startQualityTest();
 });
-byId("run-tested-quality").addEventListener("click", () => {
+function prepareQuality(name, profile = "quick", second = "") {
   chooseServer("ollama");
   evalProvider.value = "ollama";
   syncEvalModels([...model.options].map(option => option.value).filter(Boolean));
-  evalModel.value = speedOutcome.model.name;
-  evalCompare.value = "";
-  evalProfile.value = "quick";
+  evalModel.value = name;
+  evalCompare.value = second;
+  evalCompare.closest("details").open = Boolean(second);
+  byId("pair-priority").value = "passes";
+  if ((profile === "programs" || profile.startsWith("context-")) && byId("eval-more").getAttribute("aria-expanded") !== "true") {
+    byId("eval-more").click();
+  }
+  evalProfile.value = profile;
   byId("eval-reps").value = "1";
   byId("eval-think").value = "off";
   explainEvalProfile();
   window.location.hash = "#task-evals";
+}
+byId("run-tested-quality").addEventListener("click", () => {
+  prepareQuality(speedOutcome.model.name);
   startQualityTest();
 });
 byId("eval-stop").addEventListener("click", async () => {
@@ -1825,7 +2590,13 @@ byId("compatible-run").addEventListener("click", async () => {
   }
 });
 
+let nextInventory = 0;
 async function poll() {
+  if (currentView === "models" && ollamaOnline && !document.hidden && Date.now() > nextInventory
+      && !byId("eval-more").disabled) {
+    nextInventory = Date.now() + 30000;
+    refreshModels(null, true);
+  }
   await refreshRun();
   if (evalActive || auxiliaryBusy && window.location.hash === "#task-evals") await refreshEval();
   if (!ollamaOnline && !document.hidden && !running && !downloading

@@ -1,0 +1,76 @@
+{
+  "prompt": "Check shipment K28. If its current checksum disagrees with expected, get archived K28. Use the first matching version to find its current manifest and return total boxes over all pallets.",
+  "mock": {
+    "lookup": [
+      {
+        "when": {
+          "key": "K28"
+        },
+        "result": {
+          "expected": "AA",
+          "checksum": "AB",
+          "manifest": "M14"
+        }
+      },
+      {
+        "when": {
+          "key": "M25"
+        },
+        "result": {
+          "pallets": [
+            7,
+            12,
+            9,
+            11
+          ]
+        }
+      }
+    ],
+    "archive": [
+      {
+        "when": {
+          "key": "K28"
+        },
+        "result": {
+          "checksum": "AA",
+          "manifest": "M25"
+        }
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "tool_calls",
+      "match": "dependent",
+      "sequence": [
+        {
+          "name": "lookup",
+          "args": {
+            "key": "K28"
+          }
+        },
+        {
+          "name": "archive",
+          "args": {
+            "key": "K28"
+          }
+        },
+        {
+          "name": "lookup",
+          "args": {
+            "key": "M25"
+          }
+        }
+      ],
+      "forbid": [
+        "update"
+      ],
+      "gate": true
+    },
+    {
+      "type": "exact",
+      "expected": "39",
+      "gate": true
+    }
+  ]
+}

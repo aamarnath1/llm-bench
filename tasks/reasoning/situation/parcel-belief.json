@@ -1,0 +1,9 @@
+{
+  "prompt": "Mira puts a parcel on the blue shelf and leaves. In her absence Jules moves it to the green shelf. Jules tells Noor but nobody contacts Mira. Where does Mira believe the parcel is?\nA. Red shelf\nB. Blue shelf\nC. Green shelf",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "B"
+    }
+  ]
+}

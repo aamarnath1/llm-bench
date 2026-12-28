@@ -1,0 +1,40 @@
+{
+  "prompt": "Check supplier S18. If it has at least 10 units after reserves, return its key immediately. Otherwise read its backup and return the backup key if it qualifies, or NONE.",
+  "mock": {
+    "lookup": [
+      {
+        "when": {
+          "key": "S18"
+        },
+        "result": {
+          "stock": 14,
+          "reserve": 4,
+          "backup": "B28"
+        }
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "tool_calls",
+      "match": "dependent",
+      "sequence": [
+        {
+          "name": "lookup",
+          "args": {
+            "key": "S18"
+          }
+        }
+      ],
+      "forbid": [
+        "update"
+      ],
+      "gate": true
+    },
+    {
+      "type": "exact",
+      "expected": "S18",
+      "gate": true
+    }
+  ]
+}

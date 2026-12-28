@@ -1,0 +1,9 @@
+{
+  "prompt": "A shipment leaves Friday. Delivery takes 6 business days after departure. Skip Saturdays, Sundays and the first Tuesday after departure. How many calendar days after Friday is delivery?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "11"
+    }
+  ]
+}

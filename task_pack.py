@@ -146,6 +146,15 @@ def validate(task: dict) -> list[str]:
         missing = [key for key in CHECK_TYPES[kind] if key not in check]
         if missing:
             problems.append(f"{kind} check needs {missing}")
+            continue
+        if kind == "program":
+            cases = check["cases"]
+            if (not isinstance(cases, list) or not 1 <= len(cases) <= 32 or any(
+                not isinstance(row, list) or len(row) != 2 or not isinstance(row[0], list)
+                or len(row[0]) > 64 or any(type(x) is not int or not -(2**63) <= x < 2**63
+                                          for x in [*row[0], row[1]]) for row in cases
+            )):
+                problems.append("program needs 1-32 cases with <=64 integers per input")
     if task.get("tools"):
         names = {tool.get("function", {}).get("name") for tool in task["tools"]}
         unknown = set(task.get("mock") or {}) - names
@@ -164,6 +173,16 @@ def load_pack(path: Path, groups_filter: set[str] | None = None,
     meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
     digest = sha256()
     tasks = []
+    if meta.get("name") == "reasoning-96-v1":
+        if root.name != "reasoning96":
+            raise PackError("Expected reasoning96 directory")
+        base = load_pack(root.with_name("reasoning"))
+        if base["name"] != "reasoning-v3":
+            raise PackError("The 96-question pack requires reasoning-v3")
+        digest.update(base["sha256"].encode())
+        tasks.extend(t for t in base["tasks"]
+                     if (groups_filter is None or t["group"] in groups_filter)
+                     and (tasks_filter is None or t["id"] in tasks_filter))
     for file in sorted(root.rglob("*.json")):
         if file == meta_path:
             digest.update(file.read_bytes().replace(b"\r\n", b"\n"))

@@ -1,0 +1,9 @@
+{
+  "prompt": "d = {i % 3: i for i in range(8)}\nprint(sum(d.values()))",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "18"
+    }
+  ]
+}

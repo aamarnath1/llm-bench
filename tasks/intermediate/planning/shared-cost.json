@@ -1,0 +1,9 @@
+{
+  "prompt": "An order costs 160 dollars before a 15 percent discount. Add 8 dollars shipping after discount. Split the final bill equally among 4 people. How many dollars per person?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "36"
+    }
+  ]
+}

@@ -1,0 +1,193 @@
+"""Exercise the real dashboard without downloading models or starting inference."""
+
+from pathlib import Path
+import re
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from threading import Thread
+from unittest.mock import patch
+
+from playwright.sync_api import Page, Route, expect, sync_playwright
+
+from bench_catalog import GIB, model_guide
+
+
+def check_views(page: Page) -> None:
+    """Verify beginner defaults and access to advanced controls."""
+    find = page.locator
+    expect(find(".start-cards a")).to_have_count(3)
+    find('.start-cards a[href="#speed-test"]').click()
+    expect(find("#preset label:visible")).to_have_count(1)
+    find("#more-speed").click()
+    expect(find("#preset label:visible")).to_have_count(5)
+    find('#preset label:has([value="deep-v1"])').click()
+    find("#more-speed").click()
+    expect(find('#preset [value="deep-v1"]')).to_be_checked()
+    expect(find("#preset label:visible")).to_have_count(2)
+    find('[data-link-view="eval"]').click()
+    expect(find("#eval-size")).to_contain_text("5 task attempts")
+    find("#eval-profile").select_option("reasoning-intermediate")
+    expect(find("#eval-size")).to_contain_text("24 task attempts")
+    find("#eval-more").click()
+    find("#eval-profile").select_option("reasoning96")
+    expect(find("#eval-size")).to_contain_text("96 task attempts")
+    find("#eval-more").click()
+    expect(find("#eval-profile")).to_have_value("quick")
+    find('[data-link-view="models"]').click()
+    cards = find("#catalog article:visible")
+    expect(cards.first).to_be_visible()
+    assert cards.count() <= 3
+    find("#all-models").click()
+    assert cards.count() > 3
+    find("#catalog-task").select_option("Code")
+    expect(find("#all-models")).to_have_attribute("aria-expanded", "false")
+    find("#coding-evidence summary").click()
+    expect(find("#coding-evidence")).to_contain_text("60/113")
+    find("#catalog-family").select_option("Llama")
+    expect(find("#catalog-empty")).to_be_visible()
+    expect(find("#coding-evidence")).to_be_hidden()
+    find("#clear-filters").click()
+    expect(cards.first).to_be_visible()
+    for width in (390, 1400):
+        page.set_viewport_size({"width": width, "height": 850})
+        for view in ("home", "models", "history", "learn", "eval", "benchmark"):
+            find(f'[data-link-view="{view}"]').click()
+            expect(find(f'[data-view="{view}"]').first).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), view
+
+
+def check_recommendations(page: Page) -> None:
+    """Use isolated browser fixtures. No grades or measurements are saved to disk."""
+    hw = dict(cpu="fixture", system="Windows", ram_total_bytes=32 * GIB,
+              adapters=[dict(name="fixture", dedicated_bytes=12 * GIB)])
+    with patch("bench_catalog.read_hardware", return_value=hw):
+        guide = model_guide()
+    tags = ["qwen2.5-coder:7b-instruct-q4_K_M", "codegemma:7b"]
+    catalog = {m["tag"]: m["checked_digest"].ljust(64, "0") for m in guide["models"]}
+    digests = {tag: catalog[tag] for tag in tags}
+    models = dict(models=tags, model_digests=digests, catalog_digests=digests,
+                  catalog_installed={t: t for t in tags})
+    scores = {digests[t]: {"programs": [i, 6]} for i, t in enumerate(tags)}
+    quality = dict(scores=scores, profile="programs", think="off")
+    runs = [dict(model=dict(name=t, digest=digests[t]), host_hardware=hw, run_id=str(i) * 32,
+                 started_at="2026-01-01", ollama_version="fixture", status="complete",
+                 preset=dict(id="short-v1", repetitions=5),
+                 summary=dict(completed=5, placement=["GPU"], observed_contexts=[2048],
+                              metrics=dict(first_text_ms=dict(n=5, median=100 + i))))
+            for i, t in enumerate(tags)]
+    unexpected = []
+
+    def guard(route: Route) -> None:
+        """Block side effects during setup and record any unexpected attempts."""
+        if route.request.method == "POST":
+            unexpected.append(route.request.url)
+            route.abort()
+        else:
+            route.fallback()
+
+    page.route("**/api/guide", lambda r: r.fulfill(json=guide))
+    page.route("**/api/models", lambda r: r.fulfill(json=models))
+    page.route("**/api/history", lambda r: r.fulfill(json={"runs": runs}))
+    page.route("**/api/eval", lambda r: r.fulfill(
+        json=quality if r.request.headers.get("x-llm-bench-view") == "guide" else {"status": "idle"}
+    ))
+    for endpoint in ("pull", "run", "references", "eval"):
+        page.route(f"**/api/{endpoint}", guard)
+    page.reload(wait_until="domcontentloaded")
+    find = page.locator
+    find('[data-link-view="models"]').click()
+    find("#catalog-task").select_option("Code")
+    pick = find("#catalog article:has(.pick:visible)")
+    expect(pick).to_have_attribute("data-tag", tags[1])
+    expect(pick).to_contain_text("1/6 full passes")
+    find("#catalog-priority").select_option("size")
+    expect(pick).to_have_attribute("data-tag", tags[0])
+    expect(pick).to_contain_text("Smallest download")
+    find("#catalog-priority").select_option("speed")
+    expect(pick).to_have_attribute("data-tag", tags[0])
+    expect(pick).to_contain_text("Shortest typical wait")
+    pick.locator("button[data-model]").click()
+    expect(find("#model")).to_have_value(tags[0])
+    expect(find('#preset input:checked')).to_have_value("short-v1")
+    find('[data-link-view="models"]').click()
+    find("#catalog-priority").select_option("local")
+    limits = {tag: dict(limit=131072, digest=digests[tag]) for tag in tags}
+    page.route("**/api/context", lambda r: r.fulfill(json=limits))
+    pick.get_by_role("button", name="Compare", exact=True).click()
+    expect(find("#pick-a")).to_have_value(tags[1])
+    find("#pick-b").select_option(tags[1])
+    expect(find("#pick-info")).to_contain_text("same model")
+    missing = next(t for t in catalog if t not in tags)
+    find("#pick-b").select_option(missing)
+    expect(find("#pick-info button")).to_contain_text("GB")
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.set_viewport_size({"width": 1400, "height": 850})
+    expect(find("#pick-start")).to_be_disabled()
+    find("#pick-b").select_option(tags[0])
+    find("#pick-test").select_option("context-64k")
+    expect(find("#pick-info")).to_contain_text("No matching check")
+    find("#pick-test").select_option("context-256k")
+    expect(find("#pick-info")).to_contain_text("Choose a shorter")
+    expect(find("#pick-start")).to_be_disabled()
+    find("#pick-test").select_option("context-64k")
+    find("#pick-start").click()
+    expect(find("#eval-profile")).to_have_value("context-64k")
+    expect(find("#eval-compare")).to_have_value(tags[0])
+    expect(find("#eval-size")).to_contain_text("8 task attempts")
+    expect(find("#eval-think")).to_be_disabled()
+    find("#pair-priority").select_option("wait")
+    assert not unexpected, unexpected
+    find('[data-link-view="models"]').click()
+    pick.locator(".check-quality").click()
+    expect(find("#eval-model")).to_have_value(tags[1])
+    expect(find("#eval-profile")).to_have_value("programs")
+    expect(find("#eval-size")).to_contain_text("6 task attempts")
+    digests[tags[1]] = "f" * 64
+    runs[0]["host_hardware"] = dict(hw, cpu="different")
+    find("#eval-refresh").click()
+    find('[data-link-view="history"]').click()
+    find("#refresh-history").click()
+    find('[data-link-view="models"]').click()
+    find("#catalog-task").select_option("Code")
+    find("#catalog-priority").select_option("speed")
+    expect(find("#selection-reason")).to_contain_text("Run Quick text")
+    expect(pick).to_have_attribute("data-tag", tags[0])
+    expect(pick).not_to_contain_text("first words")
+    find("#all-models").click()
+    expect(find(f'article[data-tag="{tags[1]}"] .fit-label')).to_have_text("Fit unknown")
+
+
+def main() -> None:
+    """Launch source or a packaged executable and inspect the authenticated page."""
+    command = sys.argv[1:] or [sys.executable, "bench_web.py"]
+    errors = []
+    with TemporaryDirectory() as temp, sync_playwright() as tools:
+        browser = tools.webkit.launch() if sys.platform == "darwin" else (
+            tools.chromium.launch(channel="msedge" if sys.platform == "win32" else "chrome")
+        )
+        args = ["--port", "0", "--out", str(Path(temp) / "speed"), "--no-browser"]
+        with subprocess.Popen(command + args, stderr=subprocess.PIPE, text=True) as proc:
+            try:
+                for line in proc.stderr:
+                    if match := re.search(r"Open (file:.*)", line):
+                        # Keep HTTP logging from blocking a child with a small stderr pipe.
+                        Thread(target=proc.stderr.read, daemon=True).start()
+                        page = browser.new_page()
+                        page.on("pageerror", lambda error: errors.append(error))
+                        page.goto(match[1], wait_until="commit")
+                        page.wait_for_url(re.compile(r"^http://127\.0\.0\.1:\d+/$"))
+                        check_views(page)
+                        check_recommendations(page)
+                        assert not errors, errors
+                        break
+                else:
+                    raise RuntimeError("Dashboard failed to start")
+            finally:
+                proc.terminate()
+                browser.close()
+
+
+if __name__ == "__main__":
+    main()

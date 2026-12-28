@@ -1,6 +1,7 @@
 """Check the real-task pack loader, scorers and runner without a GPU or Ollama."""
 
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
+from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from io import StringIO
@@ -9,8 +10,15 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
-from task_eval import main, render, summarize_run
+from bench_runtime import BenchError, replace_checkpoint
+from bench_web import BenchServer, write_evidence
+from task_audit import verify_run
+from task_eval import (
+    grade_coverage, main, mock_result, question_splits, reliability, render, repetitive_tail,
+    summarize_run,
+)
 from task_pack import PackError, filler, load_pack, syslog
 from task_scorers import model_family, parse_judge, score_checks, task_score
 
@@ -193,6 +201,193 @@ class ScorerTests(unittest.TestCase):
         self.assertNotEqual(model_family("gemma4:12b"), model_family("qwen4:35b-a3b"))
 
 
+class ReasoningTests(unittest.TestCase):
+    def test_pilot_answers_and_distractors(self) -> None:
+        cases = {
+            "page-overlap": ("6", "5"),
+            "worker-pool": ("35", "30"),
+            "shared-list": ("6", "3"),
+            "finally-order": ("1324", "1234"),
+            "parcel-belief": ("B", "C"),
+            "shift-cover": ("C", "A"),
+            "depot-stock": ("17", "9"),
+            "station-gap": ("12", "42"),
+        }
+        tasks = load_pack(SYNTHETIC.parent / "reasoning")["tasks"]
+        self.assertEqual(len(tasks), 48)
+        tasks = [t for t in tasks if t["id"] in cases]
+        self.assertCountEqual([t["id"] for t in tasks], cases)
+        for task in tasks:
+            with self.subTest(task=task["id"]):
+                good, bad = cases[task["id"]]
+                checks = task["checks"]
+                lookups = {"depot-stock": ("stock", ["Birch", "Pine"]),
+                           "station-gap": ("departure", ["Yew", "Ash", "Elm"])}
+                name, places = lookups.get(task["id"], ("", []))
+                calls = [{"name": name, "arguments": {"location": place}} for place in places]
+                self.assertEqual(task_score(score_checks(checks, answer(good, calls))), 1)
+                self.assertEqual(task_score(score_checks(checks, answer(bad, calls))), 0)
+                if calls:
+                    values = [mock_result(task, name, c["arguments"])["value"] for c in calls]
+                    total = sum(values) if name == "stock" else max(values) - min(values)
+                    self.assertEqual(str(total), good)
+                    self.assertEqual(task_score(score_checks(checks, answer(good))), 0)
+
+    def test_extended_reasoning_selection(self) -> None:
+        root = SYNTHETIC.parent / "reasoning96"
+        tasks = load_pack(root)["tasks"]
+        self.assertEqual(tasks[:48], load_pack(root.with_name("reasoning"))["tasks"])
+        self.assertEqual(len(tasks), 96)
+        for group in ("code", "math", "tools", "situation"):
+            self.assertEqual(len(load_pack(root, {group})["tasks"]), 24)
+        self.assertEqual(len({t["prompt"] for t in tasks}), 96)
+        self.assertEqual(len(load_pack(root, tasks_filter={"weighted"})["tasks"]), 1)
+
+    def test_full_reasoning_pack(self) -> None:
+        keys = {
+            "math": "28 135 25 198 6 1 8 10 5 38 13 35",
+            "code": ["(x+4)//5", "(x+21)%24", "18", "1324", "44", "x%100",
+                     "12", "3", "6", "6", "21", "x*x-2*x"],
+            "situation": "A B A A A B B C C C B C",
+            "tools": "2 17 64 35 24 11 47 32 18 12 5 20",
+        }
+        tasks = load_pack(SYNTHETIC.parent / "reasoning")["tasks"]
+        for group, values in keys.items():
+            group_tasks = [t for t in tasks if t["group"] == group]
+            for task, key in zip(group_tasks, values.split() if isinstance(values, str) else values,
+                                 strict=True):
+                checks = task["checks"]
+                calls = [{"name": step["name"], "arguments": step["args"]}
+                         for step in checks[0].get("sequence", [])]
+                for call in calls:
+                    self.assertIn("value", mock_result(task, call["name"], call["arguments"]))
+                score = task_score(score_checks(checks, answer(key, calls)))
+                self.assertEqual(score, 1, task["id"])
+                self.assertEqual(task_score(score_checks(checks, answer("?", calls))), 0)
+
+    def test_expression_limits(self) -> None:
+        check = {"type": "expression", "cases": [[1, 1]]}
+        for text in ("x**9", "x/1", "x//0", "1" * 121, "x()", "int(x)", "x.x", "x[0]"):
+            self.assertEqual(task_score(score_checks([check], answer(text))), 0)
+
+    def test_unordered_requires_exact_multiset(self) -> None:
+        steps = [{"name": "read", "args": {"id": n}} for n in (1, 2)]
+        check = {"type": "tool_calls", "match": "unordered", "sequence": steps}
+        a, b = [{"name": "read", "arguments": step["args"]} for step in steps]
+        for calls in ([a, a], [a], [a, b, a], [b, dict(a, arguments={"id": True})],
+                      [a, dict(b, arguments={"id": 2, "extra": 1})], [a, dict(b, name="write")]):
+            self.assertEqual(task_score(score_checks([check], answer(calls=calls))), 0)
+        self.assertEqual(task_score(score_checks([check], answer(calls=[b, a]))), 1)
+
+
+class ComparisonTests(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.paths = [Path(folder.name) / name for name in ("before.json", "after.json")]
+        self.runs = [{"schema": "task-eval-v1", "run_id": path.stem, "model": {"name": "toy"},
+                      "pack": {"sha256": "a" * 64}, "results": []} for path in self.paths]
+
+    def attempt(self, rep: int, score: float | None, status: str = "ok") -> dict:
+        return {"group": "routing", "id": "sort-mail", "rep": rep, "score": score,
+                "status": status, "text": "private answer", "metrics": {"decode_tokens": 7},
+                "checks": [{"name": "route", "score": score, "detail": "private detail"}]}
+
+    def compare(self, expected: int = 0) -> dict:
+        for path, run in zip(self.paths, self.runs):
+            path.write_text(json.dumps(run), encoding="utf-8")
+        with redirect_stdout(StringIO()) as output:
+            self.assertEqual(main(["compare", *map(str, self.paths)]), expected)
+        self.assertNotIn("private", output.getvalue())
+        return json.loads(output.getvalue()) if not expected else {}
+
+    def test_attempts_are_aligned_even_when_averages_tie(self) -> None:
+        self.runs[0]["results"] = [self.attempt(2, 1), self.attempt(1, 0)]
+        self.runs[1]["results"] = [self.attempt(1, 1), self.attempt(2, 0)]
+        result = self.compare()
+        first, second = result["attempts"]
+        self.assertEqual(first["outcome"], "improved")
+        self.assertEqual(second["outcome"], "regressed")
+        self.assertEqual(second["candidate"]["failed"], ["route"])
+        self.assertEqual(first["baseline"]["decode_tokens"], 7)
+        self.assertIsNone(first["candidate"]["wall_s"])
+
+    def test_checkpoint_retries_are_bounded(self) -> None:
+        with (patch("bench_runtime.time.sleep") as sleep,
+              patch.object(Path, "replace", side_effect=[PermissionError(), None]) as swap):
+            replace_checkpoint(*self.paths)
+            self.assertEqual(swap.call_count, 2)
+            sleep.assert_called_once()
+            swap.side_effect = PermissionError()
+            with self.assertRaises(PermissionError):
+                replace_checkpoint(*self.paths)
+            self.assertEqual(swap.call_count, 8)
+            swap.side_effect = FileNotFoundError()
+            with self.assertRaises(FileNotFoundError):
+                replace_checkpoint(*self.paths)
+            self.assertEqual(swap.call_count, 9)
+
+    def test_multi_model_coverage(self) -> None:
+        a, b = self.runs
+        a["results"] = [self.attempt(i, 1) for i in range(1, 4)]
+        b["results"] = [self.attempt(1, 0), self.attempt(2, 0, "error")]
+        b["results"][0]["checks"].append({"type": "tool_calls", "score": 1})
+        b["pack"]["tasks"] = 3
+        self.assertEqual(grade_coverage(b), {"planned": 3, "graded": 1, "passed": 0,
+                                           "tool_checks": 1, "tool_passed": 1})
+        buckets = question_splits([a, b, dict(a)])
+        self.assertEqual(buckets["split"], ["routing/sort-mail#1"])
+        self.assertEqual(len(buckets["excluded"]), 2)
+
+    def test_reliability_denominators(self) -> None:
+        run = self.runs[0]
+        run["settings"] = {"reps": 3}
+        run["results"] = [self.attempt(1, 1), self.attempt(2, 0), self.attempt(3, 1),
+                          dict(self.attempt(1, 0, "error"), id="other")]
+        info = reliability(run)
+        self.assertEqual((info["changed"], info["repeated"]), (1, 1))
+        self.assertEqual(info["passes_per_1k"], round(2000 / 21, 2))
+        self.assertEqual(info["limits_known"], 0)
+        self.assertTrue(repetitive_tail("start " + "the same line " * 40))
+        self.assertFalse(repetitive_tail("the same line " * 5))
+        self.assertFalse(repetitive_tail(" ".join(map(str, range(500)))))
+
+    def test_stop_evidence_preserves_scores(self) -> None:
+        self.runs[0]["results"] = [dict(self.attempt(1, 0), stop="repeated_call")]
+        self.runs[1]["results"] = [dict(self.attempt(1, 0), output_limit=True)]
+        row = self.compare()["attempts"][0]
+        self.assertEqual(row["baseline"]["stop"], "repeated_call")
+        self.assertIsNone(row["baseline"]["output_limit"])
+        self.assertTrue(row["candidate"]["output_limit"])
+        self.assertEqual(row["outcome"], "tied")
+
+    def test_partial_runs_and_pending_checks(self) -> None:
+        self.runs[0]["results"] = [self.attempt(i, 1) for i in range(1, 6)]
+        pending = self.attempt(3, 1)
+        pending["checks"].append({"name": "judge", "score": None})
+        self.runs[1]["results"] = [self.attempt(1, 1), self.attempt(2, 0, "error"),
+                                   pending, self.attempt(4, None)]
+        result = self.compare()
+        self.assertEqual(result["counts"], {"improved": 0, "regressed": 0, "tied": 1,
+                                            "excluded": 4})
+        self.assertIsNone(result["attempts"][-1]["candidate"])
+
+    def test_reject_ambiguous_or_incompatible_runs(self) -> None:
+        for run in self.runs:
+            run["results"] = [self.attempt(1, 1)]
+        with self.assertLogs("task_eval", level="ERROR"):
+            for key, value in (("sha256", "a" * 63 + "b"), ("selection_sha256", "other"),
+                               ("scoring", "other")):
+                with patch.dict(self.runs[1]["pack"], {key: value}):
+                    self.compare(1)
+            with patch.dict(self.runs[1], {"judge": "another"}):
+                self.compare(1)
+            with patch.dict(self.runs[1]["results"][0], {"score": 2}):
+                self.compare(1)
+            self.runs[1]["results"] *= 2
+            self.compare(1)
+
+
 class FakeOllama(BaseHTTPRequestHandler):
     """Answers like Ollama: a tool call first when tools are offered, then text."""
 
@@ -272,8 +467,119 @@ class RunTests(unittest.TestCase):
         self.server.server_close()
         self.directory.cleanup()
 
+    def test_dashboard_checkpoint_and_compare(self) -> None:
+        names = ["qwen-test:1b", "gemma-judge:1b"]
+        plan = dict(models=names, profile="reasoning-text", reps=1, think="off", provider="ollama")
+        with (BenchServer(0, self.server.server_port, self.out / "speed") as dashboard,
+              patch("bench_web.local_job", return_value=nullcontext()),
+              patch("bench_web.Thread"), patch("task_eval.gpu_memory_mb", return_value=None),
+              patch("task_eval.residency", return_value={})):
+            self.assertTrue(dashboard.start_eval(names, "reasoning-text", 1, "off"))
+            with patch("task_eval.run_task") as call:
+                def two_answers(*args: object) -> dict:
+                    if call.call_count == 2:
+                        dashboard.stop.set()
+                    return answer("1")
+
+                call.side_effect = two_answers
+                dashboard.eval_work(names, "reasoning-text", 1, "off")
+            saved = dashboard.restore_eval()
+            self.assertEqual(saved["done"], 2)
+            self.assertEqual(saved["plan"], plan)
+            prior = saved["resume"]
+            self.assertFalse(dashboard.start_eval(names, "reasoning", 1, "off", resume=prior))
+            self.assertTrue(dashboard.start_eval(names, "reasoning-text", 1, "off", resume=prior))
+            with patch("task_eval.run_task", return_value=answer("0")) as call:
+                dashboard.eval_work(names, "reasoning-text", 1, "off", resume=prior)
+            self.assertEqual(call.call_count, 70)
+            state = dashboard.restore_eval()
+            self.assertEqual(state["status"], "complete")
+            self.assertEqual(state["done"], 72)
+            self.assertEqual(len(state["comparison"]["attempts"]), 36)
+            self.assertEqual(len(state["questions"]), 36)
+            self.assertNotIn("resume", state)
+            self.assertEqual(state["results"][0]["tasks"][0]["text"], "1")
+
+    def test_advanced_trial_settings(self) -> None:
+        root = SYNTHETIC.parent / "advanced"
+        with (patch.object(Path, "home", return_value=Path(self.directory.name)),
+              patch("task_eval.gpu_memory_mb", return_value=None), redirect_stdout(StringIO())):
+            args = ["run", "--pack", str(root), "--model", "qwen-test:1b", "--url", self.url,
+                    "--tasks", "rotor,cut-stock", "--think", "on-8k", "--reps", "2",
+                    "--out", str(self.out)]
+            self.assertEqual(main(args), 0)
+            run = json.loads(next(self.out.glob("*/qwen-test_1b.json")).read_bytes())
+            self.assertEqual(run["pack"]["options"], {"num_ctx": 20480, "num_predict": 8192})
+            self.assertEqual(run["settings"]["seeds"], [42, 43])
+            self.assertIs(run["settings"]["think_sent"], True)
+            pack = load_pack(root, tasks_filter={"rotor", "cut-stock"})
+            self.assertEqual(verify_run(pack, run)["replayed"], 4)
+
+    def test_extended_budget_and_replay(self) -> None:
+        root = SYNTHETIC.parent / "reasoning96"
+        ids = {"handoffs", "dock", "shelving", "shipping"}
+        pack = load_pack(root, tasks_filter=ids)
+        with (patch.object(Path, "home", return_value=Path(self.directory.name)),
+              patch("task_eval.gpu_memory_mb", return_value=None), redirect_stdout(StringIO())):
+            for size in (4, 8, 16):
+                out = self.out / str(size)
+                code = main(["run", "--pack", str(root), "--tasks", ",".join(sorted(ids)),
+                             "--think", f"on-{size}k", "--reps", "2", "--url", self.url,
+                             "--model", "qwen-test:1b", "--out", str(out)])
+                self.assertEqual(code, 0)
+                file = next(out.glob("*/qwen-test_1b.json"))
+                run = json.loads(file.read_bytes())
+                self.assertEqual(verify_run(pack, run)["replayed"], 8)
+                chats = [b for b in self.server.requests if "messages" in b][-8:]
+                self.assertEqual([b["options"]["seed"] for b in chats], [42]*4 + [43]*4)
+                for chat in chats:
+                    self.assertTrue(chat["think"])
+                    self.assertEqual(chat["options"]["num_ctx"], 20480)
+                    self.assertEqual(chat["options"]["num_predict"], size * 1024)
+                order = [r["id"] for r in run["results"]]
+                self.assertNotEqual(order[:4], order[4:])
+                altered = run["results"][0]
+                original = altered["answer"]
+                altered["answer"] = {"bare": True, "value_match": True} if not original else None
+                with self.assertRaises(BenchError):
+                    verify_run(pack, run)
+                altered["answer"] = original
+                run["results"].reverse()
+                with self.assertRaises(BenchError):
+                    verify_run(pack, run)
+                run["results"].reverse()
+                run["results"][0]["requested"]["seed"] = 0
+                with self.assertRaises(BenchError):
+                    verify_run(pack, run)
+                write_evidence(file.parent, [file], "reasoning96")
+                with ZipFile(file.parent / "evidence.zip") as archive:
+                    self.assertEqual(archive.read("runs/" + file.name), file.read_bytes())
+                    for line in archive.read("SHA256SUMS").decode().splitlines():
+                        digest, name = line.split("  ")
+                        self.assertEqual(sha256(archive.read(name)).hexdigest(), digest)
+
+    def test_reasoning_budget_is_explicit_and_incompatible(self) -> None:
+        with (patch.object(Path, "home", return_value=Path(self.directory.name)),
+              patch("task_eval.gpu_memory_mb", return_value=None), redirect_stdout(StringIO())):
+            for policy, limit in (("on", 4096), ("off", 512), ("off-matched", 4096)):
+                out = self.out / policy
+                code = main(["run", "--pack", str(SYNTHETIC.parent / "reasoning"),
+                             "--tasks", "handoffs", "--think", policy, "--url", self.url,
+                             "--model", "qwen-test:1b", "--out", str(out)])
+                self.assertEqual(code, 0)
+                chats = [body for body in self.server.requests if "messages" in body]
+                self.assertEqual(chats[-1]["options"]["num_predict"], limit)
+                self.assertEqual(chats[-1]["think"], policy == "on")
+                self.assertEqual(chats[-1]["options"]["num_ctx"], 8192 if limit == 4096 else 4096)
+            paths = {p.parent.parent.name: str(p) for p in self.out.glob("*/*/qwen-test_1b.json")}
+            self.assertEqual(main(["compare", paths["off-matched"], paths["on"]]), 0)
+            with self.assertLogs("task_eval", level="ERROR"):
+                self.assertEqual(main(["compare", paths["off"], paths["on"]]), 1)
+
     def test_run_scores_tools_speed_and_judge(self) -> None:
-        with patch("task_eval.gpu_memory_mb", return_value=None), redirect_stdout(StringIO()):
+        with (patch("task_eval.gpu_memory_mb", return_value=None),
+              patch.object(Path, "home", return_value=Path(self.directory.name)),
+              redirect_stdout(StringIO())):
             code = main(["run", "--pack", str(self.pack), "--model", "qwen-test:1b",
                          "--url", self.url, "--out", str(self.out), "--judge", "gemma-judge:1b"])
         self.assertEqual(code, 0)

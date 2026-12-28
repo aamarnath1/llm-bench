@@ -1,0 +1,9 @@
+{
+  "prompt": "At time 0 one machine has jobs (duration, due time, penalty per unit late) [(4, 7, 5), (2, 9, 4), (6, 10, 2), (3, 5, 4), (5, 17, 3)]. Complete all jobs one at a time without interruption. Minimum total penalty on completion times?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "19"
+    }
+  ]
+}

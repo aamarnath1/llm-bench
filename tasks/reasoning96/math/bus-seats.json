@@ -1,0 +1,9 @@
+{
+  "prompt": "How many ways can 4 of 11 seats in a row be chosen with no neighbors and neither end seat selected?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "15"
+    }
+  ]
+}

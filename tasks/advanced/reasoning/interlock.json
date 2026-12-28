@@ -1,0 +1,9 @@
+{
+  "prompt": "Permute letters ABCDEFGH. A must precede C and D, F must be strictly between B and E in either order, G cannot be adjacent to C, and H is in an even position (first is 1). Count valid orders.",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "1668"
+    }
+  ]
+}

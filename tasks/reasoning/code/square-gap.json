@@ -1,0 +1,87 @@
+{
+  "system": "Write one integer expression in x for all nonnegative integers. Use only x, digits, parentheses, +, -, *, // and %. Up to 120 characters. Return the expression alone.",
+  "prompt": "The difference between the square of x and twice x, in that order.",
+  "checks": [
+    {
+      "type": "expression",
+      "cases": [
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          -1
+        ],
+        [
+          4,
+          8
+        ],
+        [
+          5,
+          15
+        ],
+        [
+          6,
+          24
+        ],
+        [
+          17,
+          255
+        ],
+        [
+          103,
+          10403
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          3,
+          3
+        ],
+        [
+          9,
+          63
+        ],
+        [
+          10,
+          80
+        ],
+        [
+          23,
+          483
+        ],
+        [
+          24,
+          528
+        ],
+        [
+          25,
+          575
+        ],
+        [
+          99,
+          9603
+        ],
+        [
+          100,
+          9800
+        ],
+        [
+          101,
+          9999
+        ],
+        [
+          999,
+          996003
+        ],
+        [
+          1000,
+          998000
+        ]
+      ]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "prompt": "A machine triples its input then subtracts 7. After running the output through the same machine a second time you get 53. What was the initial integer input?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "9"
+    }
+  ]
+}

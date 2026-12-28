@@ -1,0 +1,9 @@
+{
+  "prompt": "A transfer requires at least 6 minutes. Arrive at 10:14. Which is the earliest feasible departure?\nA. 10:19\nB. 10:20\nC. 10:26",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "B"
+    }
+  ]
+}

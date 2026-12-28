@@ -168,6 +168,34 @@ def model_fit(size: int, hardware: dict) -> tuple[str, int]:
     return fit, estimate
 
 
+# OpenEvals results.json at 3a18b206d139ffcaee5dc5ca5b55ea4bb63e4241.
+# Standard Qwen4-35B-A3B, llama.cpp, terminus-2, high reasoning, 113 DeepSWE tasks.
+# Quantization, passes, source 95% interval, GPU and unified estimates in GB.
+OPENEVALS = (
+    ("Q8_0", 58, 42.2, 60.3, 44.9, 67.2),
+    ("UD-Q4_K_XL", 60, 43.9, 62.0, 31.6, 43.4),
+    ("UD-Q2_K_XL", 56, 40.5, 58.6, 23.1, 34.9),
+    ("UD-IQ1_S", 20, 11.8, 25.8, 16.7, 28.5),
+)
+
+
+def coding_references(hardware: dict) -> dict:
+    """Screen external variants separately from the catalog's short-context estimates."""
+    unified = hardware.get("memory_kind") == "unified"
+    if unified:
+        total = hardware.get("ram_total_bytes")
+        budget = max(0, total - max(2 * GIB, total // 4)) if total else None
+    else:
+        adapters = hardware.get("adapters") or []
+        budget = max((gpu["dedicated_bytes"] for gpu in adapters), default=0) or None
+    variants = []
+    for quant, passed, low, high, gpu_gb, unified_gb in OPENEVALS:
+        gb = unified_gb if unified else gpu_gb
+        variants.append({"quant": quant, "passed": passed, "low": low, "high": high,
+                         "gb": gb, "fits": None if budget is None else gb * 1e9 <= budget})
+    return {"pool": "unified" if unified else "GPU", "budget": budget, "variants": variants}
+
+
 def model_guide() -> dict:
     """Return inventory and a fixed, unranked catalog without a network request."""
     hardware = read_hardware()
@@ -182,6 +210,7 @@ def model_guide() -> dict:
                      "source": f"https://ollama.com/library/{tag}",
                      "publisher_card": f"https://huggingface.co/{publisher_repo}"})
     return {"hardware": hardware, "models": rows, "checked": CHECKED,
+            "coding": coding_references(hardware),
             "context": PRESETS[SHORT]["options"]["num_ctx"]}
 
 

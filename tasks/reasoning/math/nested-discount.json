@@ -1,0 +1,9 @@
+{
+  "prompt": "A 240 credit ticket gets 25% off, then a 10% service fee on the reduced price. Final credits?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "198"
+    }
+  ]
+}

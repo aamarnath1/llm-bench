@@ -1,0 +1,9 @@
+{
+  "prompt": "From numbered cards 1 to 6, draw two without replacement. How many ordered pairs have a sum greater than 6 and an odd product?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "2"
+    }
+  ]
+}

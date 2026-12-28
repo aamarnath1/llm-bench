@@ -54,7 +54,7 @@
           <a href="#start">Overview</a> shows you where to get it.</li>
         <li><strong>Choose a model.</strong> A model stores patterns learned from examples.
           The small starter download lets you check your setup.</li>
-        <li><strong>Run my first test.</strong> After one practice reply, compare the wait
+        <li><strong>Run a speed test.</strong> After one practice reply, compare the wait
           for the first words with the time to finish. Then try five quality checks.</li>
       </ol>
       <p class="hint">Already use another app? Choose it in
@@ -91,7 +91,7 @@
           <a class="learn-link" href="#learn">New to local AI? Learn the basics →</a>
         </div>
       <section id="first-run" class="first-run" aria-labelledby="first-run-title">
-        <h2 id="first-run-title">Run your first check</h2>
+        <h2 id="first-run-title">Try a short speed test</h2>
         <p id="first-run-message" role="status">Looking for Ollama on this computer.</p>
         <label for="first-run-model" id="first-run-label" hidden>Model to try</label>
         <select id="first-run-model" hidden></select>
@@ -99,7 +99,7 @@
           <a id="first-run-install" class="secondary" href="https://ollama.com/download" target="_blank" rel="noopener" hidden>Get Ollama</a>
           <button type="button" id="first-run-refresh" class="secondary" hidden>Check connection</button>
           <button type="button" id="first-run-download" class="secondary" hidden>Download starter model</button>
-          <button type="button" id="first-run-button" class="primary" hidden>Run my first test</button>
+          <button type="button" id="first-run-button" class="primary" hidden>Run a speed test</button>
           <button type="button" id="first-run-copy" class="quiet" hidden>Copy setup prompt for my agent</button>
         </div>
         <progress id="first-run-progress" max="100" aria-label="Current model file" hidden></progress>
@@ -112,10 +112,15 @@
       <section class="overview-destinations" aria-labelledby="destinations-title">
         <h2 id="destinations-title">What would you like to do?</h2>
         <div class="start-cards">
-          <a href="#speed-test"><strong>Speed test</strong><span>Time a reply. See how long you wait for the first words and how fast the model writes.</span><span class="card-arrow" aria-hidden="true">&rarr;</span></a>
-          <a href="#task-evals"><strong>Model quality</strong><span>Check five answers and see which instructions the model followed or missed.</span><span class="card-arrow" aria-hidden="true">&rarr;</span></a>
-          <a href="#model-guide"><strong>Models</strong><span>Find a model for what you want to do and check its estimated memory fit on this computer.</span><span class="card-arrow" aria-hidden="true">&rarr;</span></a>
-          <a href="#history-title"><strong>History</strong><span>Reopen saved speed tests, compare two runs, and download your results.</span><span class="card-arrow" aria-hidden="true">&rarr;</span></a>
+          <a href="#speed-test"><strong>How fast is my model?</strong>
+            <span>Time a short reply and see how long you wait for the first words.</span>
+            <span class="card-arrow" aria-hidden="true">&rarr;</span></a>
+          <a href="#task-evals"><strong>How well does it answer?</strong>
+            <span>Try five tasks. See the answers and what each one missed.</span>
+            <span class="card-arrow" aria-hidden="true">&rarr;</span></a>
+          <a href="#model-guide"><strong>Which model should I use?</strong>
+            <span>Pick a task and find a few options that may fit your computer.</span>
+            <span class="card-arrow" aria-hidden="true">&rarr;</span></a>
         </div>
       </section>
     </section>
@@ -126,6 +131,15 @@
         <p>Start with a sentence. Follow it through a model, then try changing how fast
           the answer arrives. You can explore this page without installing anything.</p>
       </div>
+      <details class="method">
+        <summary>How do I choose between two models?</summary>
+        <p>Find two options in <a href="#model-guide">Models</a>. Run the same
+          <a href="#speed-test">speed test</a> on each and compare them in
+          <a href="#history-title">History</a>. Then try the same
+          <a href="#task-evals">five tasks</a>. Read a missed answer before deciding.</p>
+        <p>A leaderboard measures a particular task and model version. Even a different
+          compression setting can change the answer. Try a task you actually care about.</p>
+      </details>
       <section class="primer">
         <div>
           <h2>What is a model?</h2>
@@ -253,8 +267,8 @@
     <div data-view="benchmark" hidden>
     <section class="intro banner" id="speed-test">
       <h1 id="speed-title" tabindex="-1">Speed test</h1>
-      <p>Choose the app that runs your model. Measure how long you wait for the
-        first words and how long the whole reply takes.</p>
+      <p>Start with Quick text. You’ll see how soon the reply starts and how fast it continues.
+        Check accuracy separately in <a href="#task-evals">Model quality</a>.</p>
         <svg viewBox="0 0 120 84" aria-hidden="true"><path d="M12 65A48 48 0 0 1 108 65"/><path d="M60 65 87 30"/><circle cx="60" cy="65" r="6"/><path d="M25 54h4m5-19 4 4m22-13v5m31 23h4"/></svg>
     </section>
     <div class="speed-options">
@@ -274,6 +288,8 @@
     <fieldset class="test-picker" aria-describedby="preset-description">
       <legend>Choose a test</legend>
       <div id="preset" class="test-choices"></div>
+      <button type="button" id="more-speed" class="quiet" aria-expanded="false"
+        aria-controls="preset">Show all speed tests</button>
       <p id="preset-description" class="hint" aria-live="polite">Loading test options…</p>
     </fieldset>
     </div>
@@ -473,27 +489,64 @@
               <optgroup label="Built-in practice tasks">
                 <option value="quick">Quick check · 5 tasks</option>
                 <option value="standard">Standard · 14 tasks</option>
-                <option value="full">Full pack · 17 tasks</option>
+                <option value="reasoning-intermediate">Intermediate · 24 tasks</option>
               </optgroup>
-              <optgroup label="Published instruction-following benchmark">
+              <optgroup data-extra hidden label="Long documents · Ollama only">
+                <option value="context-8k">8K context · 4 tasks</option>
+                <option value="context-16k">16K context · 4 tasks</option>
+                <option value="context-32k">32K context · 4 tasks</option>
+                <option value="context-64k">64K context · 4 tasks</option>
+                <option value="context-128k">128K context · 4 tasks</option>
+                <option value="context-256k">256K context · 4 tasks</option>
+              </optgroup>
+              <optgroup data-extra hidden label="Longer tests">
+                <option value="full">Full practice pack · 17 tasks</option>
+                <option value="reasoning-advanced">Advanced · 48 tasks</option>
+                <option value="reasoning96">Extended reasoning · 96 tasks</option>
+                <option value="reasoning">Reasoning + tools · 48 tasks</option>
+                <option value="reasoning-text">Reasoning only · 36 tasks</option>
+              </optgroup>
+              <optgroup data-extra hidden label="Applied tasks">
+                <option value="agents">Agent decisions · 6 tasks</option>
+                <option value="programs">Restricted programs · 6 tasks</option>
+              </optgroup>
+              <optgroup data-extra hidden label="Published instruction-following benchmark">
                 <option value="ifeval-pilot">IFEval pilot · 20 prompts</option>
                 <option value="ifeval-full">IFEval full · 541 prompts</option>
               </optgroup>
             </select>
             <p class="hint" id="eval-profile-help"></p>
+            <button type="button" class="secondary" aria-expanded="false"
+              aria-controls="eval-profile" id="eval-more">Show all test sets</button>
             <details class="method">
               <summary>Compare models or change settings</summary>
               <label for="eval-compare">Second model</label>
               <select id="eval-compare"></select>
               <label for="eval-reps">Repeats per task</label>
-              <select id="eval-reps"><option>1</option><option>3</option></select>
+              <select id="eval-reps"><option>1</option><option>2</option><option>3</option></select>
               <label for="eval-think">Thinking (Ollama)</label>
-              <select id="eval-think"><option value="off">Off where supported</option><option value="default">Model default</option><option value="on">On</option></select>
+              <select id="eval-think">
+                <option value="off">Off where supported</option>
+                <option value="default">Model default</option>
+                <option value="on">On</option>
+                <option value="on-4k" hidden>On · 4,096 tokens</option>
+                <option value="on-8k" hidden>On · 8,192 tokens</option>
+                <option value="on-16k" hidden>On · 16,384 tokens</option>
+                <option value="off-matched" hidden>Off with the same limits as On</option>
+              </select>
             </details>
             <p class="hint" id="eval-duplicate" role="status" hidden>
               Both models are the same. Under Compare models, choose a different model
               or select “No second model” to test just one.
             </p>
+            <label id="priority-label" hidden>Compare these models by
+              <select id="pair-priority">
+                <option value="passes">Most tasks fully correct</option>
+                <option value="wait">Shortest wait after loading (median)</option>
+                <option value="memory">Lowest observed loaded size</option>
+              </select>
+            </label>
+            <p class="hint" id="eval-size" aria-live="polite"></p>
             <button class="primary" id="eval-run" disabled>Run quality test</button>
           </form>
           <button type="button" class="secondary stop" id="eval-stop" hidden>Stop after current task</button>
@@ -505,8 +558,11 @@
         <section class="results" aria-labelledby="eval-results-title">
           <div class="result-header">
             <div><h2 id="eval-results-title">Quality results</h2><p class="hint" id="eval-status" role="status">Pick your server and model, then run Quick check.</p></div>
+            <a class="secondary" href="/methodology.md" target="_blank"
+               rel="noopener">Read methodology</a>
             <a class="secondary" id="eval-report" hidden>Download report</a>
           </div>
+          <button id="eval-resume" class="secondary" hidden>Resume saved check</button>
           <progress id="eval-progress" aria-label="Evaluation tasks attempted" hidden></progress>
           <aside class="first-example" id="quality-example" hidden>
             <h3>How does a check work?</h3>
@@ -535,8 +591,8 @@
     <section class="results model-section" id="model-guide" data-view="models" aria-labelledby="guide-title" hidden>
       <div class="intro banner">
         <h1 id="guide-title" tabindex="-1">Find a model for this computer</h1>
-        <p>Choose a task first. Models are sorted by estimated memory fit, then
-          download size. This order doesn’t rank answer quality.</p>
+        <p>Pick a task to get a shortlist for this computer. Choose a model to open a
+          test. Nothing downloads or runs until you ask.</p>
         <svg viewBox="0 0 120 84" aria-hidden="true"><path d="m14 26 46-19 46 19-46 19zM14 42l46 19 46-19M14 58l46 19 46-19"/></svg>
       </div>
       <section class="hardware device-overview" aria-labelledby="hardware-title">
@@ -546,6 +602,12 @@
         </div>
         <dl id="hardware-facts" class="hardware-facts"></dl>
       </section>
+      <details class="method">
+        <summary>Inspect a local GGUF model</summary>
+        <label for="gguf-file">Choose a GGUF file to read its metadata in this browser.</label>
+        <input type="file" id="gguf-file" accept=".gguf">
+        <p id="gguf-status" role="status"></p>
+      </details>
       <p class="hint" id="guide-connection" hidden>Browse freely. To download a model,
         <a href="#start">connect Ollama in Overview</a>, then return to Models.</p>
       <details class="method">
@@ -560,6 +622,13 @@
       </details>
       <div class="catalog-controls">
         <label class="catalog-filter">What do you want to do?<select id="catalog-task"><option value="">All uses</option></select></label>
+        <label class="catalog-filter">What matters most?
+          <select id="catalog-priority">
+            <option value="local">Try what I have</option>
+            <option value="speed">Shortest measured wait</option>
+            <option value="size">Smallest download</option>
+          </select>
+        </label>
         <label class="catalog-filter">Model family<select id="catalog-family"><option value="">All families</option></select></label>
         <label class="catalog-filter">Estimated fit<select id="catalog-fit"><option value="">All estimates</option>
           <option value="Good starting point">Within GPU or unified budget</option>
@@ -568,7 +637,82 @@
           <option value="Probably too large">Over memory budget</option>
         </select></label>
       </div>
+      <details id="guided" class="method">
+        <summary>Compare two models or check a long document</summary>
+        <p>Use one or two installed Ollama models. Choose a missing model to see its download size.</p>
+        <div class="catalog-controls">
+          <label class="catalog-filter">First model<select id="pick-a"></select></label>
+          <label class="catalog-filter">Alternative<select id="pick-b"></select></label>
+          <label class="catalog-filter">What should we test?
+            <select id="pick-test">
+              <option value="quick">Quick check · 5 tasks</option>
+              <option value="programs">Coding · 6 tasks</option>
+                <option value="context-8k">8K context · 4 tasks</option>
+                <option value="context-16k">16K context · 4 tasks</option>
+                <option value="context-32k">32K context · 4 tasks</option>
+                <option value="context-64k">64K context · 4 tasks</option>
+                <option value="context-128k">128K context · 4 tasks</option>
+                <option value="context-256k">256K context · 4 tasks</option>
+            </select>
+          </label>
+        </div>
+        <div id="pick-info" class="hint" aria-live="polite"></div>
+        <button id="pick-start" type="button" class="secondary" disabled>Review test settings</button>
+      </details>
+      <details id="coding-evidence" class="method" hidden>
+        <summary>Hugging Face coding results for your memory budget</summary>
+        <p id="coding-fit"></p>
+        <p>OpenEvals tested four versions of Qwen4 35B A3B on 113 DeepSWE software fixes.
+          Each used llama.cpp, the terminus-2 agent and high reasoning on an H200.
+          The ranges are 95% confidence intervals. Small differences can be noise.</p>
+        <ul id="coding-variants"></ul>
+        <p>Memory estimates assume one 262,144-token request and input tables in RAM.
+          The catalog uses a much shorter test and a different file (Q4_K_M).
+          These scores only describe the listed versions. They don’t rank our downloads.</p>
+        <h3>Other coding tests</h3>
+        <p>Different agents and thinking settings can change the result. Compare within
+          the same setup only. A missing model has no score.</p>
+        <ul id="other-variants"></ul>
+        <p class="hint"><span id="source-date"></span> ·
+          <a id="source-results" href="https://huggingface.co/spaces/OpenEvals/local-llm-leaderboard"
+            target="_blank" rel="noreferrer">Source results</a> ·
+          <a href="https://huggingface.co/spaces/OpenEvals/local-llm-leaderboard"
+            target="_blank" rel="noreferrer">Live Hugging Face leaderboard</a></p>
+      </details>
+      <details class="method">
+        <summary>Benchmark sources and automatic updates</summary>
+        <p>Local results update automatically. Public coding data comes from OpenEvals.
+          Updating contacts Hugging Face without sending hardware, models or results.</p>
+        <label><input id="online" type="checkbox"> Check OpenEvals daily while open</label>
+        <button id="update-data" class="quiet" type="button">Update now</button>
+        <p class="hint" id="update-status" role="status"></p>
+        <p>These publisher results use different tasks. They describe the original models,
+          not your downloaded files. They never decide the winner. Checked 28 December 2026.</p>
+        <ul>
+          <li><a href="https://gemma.ai/models/gemma-3/" rel="noreferrer">Google Gemma 3 4B IT</a>
+            · Global-MMLU-Lite, zero-shot · 54.5%</li>
+          <li><a href="https://huggingface.co/mistralai/Ministral-3-3B-Instruct-2512/blob/d07744a1b69c36ce86636d90ac03c7ca710d40d4/README.md" rel="noreferrer">Ministral 3 3B Instruct</a>
+            · MATH Maj@1 · 0.830</li>
+          <li><a href="https://huggingface.co/deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B/blob/ad9f0ae0864d7fbcd1cd905e3c6c5b069cc8b562/README.md" rel="noreferrer">DeepSeek R1 Distill Qwen 1.5B</a>
+            · MATH-500 pass@1 · 83.9%</li>
+        </ul>
+      </details>
+      <p id="selection-reason" class="hint notes"></p>
+      <details class="method">
+        <summary>Why these choices?</summary>
+        <p>We check your task and memory first. “Try what I have” favors installed models.
+          If two were in your latest complete quality test, we favor more full passes on
+          matching tasks. We skip errors and cutoffs. Ties go to the smaller package.</p>
+        <p>“Shortest measured wait” compares the time to the first words in saved Quick text
+          tests on matching hardware. “Smallest download” ignores local scores and times.
+          Use <a href="#history-title">History</a> to inspect timings and
+          <a href="#task-evals">Model quality</a> to review answers.</p>
+        <p>Local results require the same model fingerprint. A missing result means we
+          don’t have a comparable test. This guide works offline.</p>
+      </details>
       <div class="catalog-summary">
+        <button type="button" id="all-models" class="secondary" aria-controls="catalog"
+          aria-expanded="false" hidden>Show all matching models</button>
         <p id="model-count" class="hint" role="status"></p>
         <button id="clear-filters" class="quiet" type="button" hidden>Clear filters</button>
       </div>
@@ -584,7 +728,7 @@
     <div data-view="history" hidden>
     <div class="intro banner">
       <h1 id="history-title" tabindex="-1">Run history</h1>
-      <p>Compare saved speed tests on this computer. For your latest task scores,
+      <p>Compare the same test on two models. Start with the wait for the first words. For scores,
         open <a href="#task-evals">Model quality</a>.</p>
       <svg viewBox="0 0 120 84" aria-hidden="true"><path d="M24 42a34 34 0 1 1 9 24M10 29l14 14 14-14M59 20v23l17 10"/></svg>
     </div>

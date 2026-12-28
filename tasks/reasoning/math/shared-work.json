@@ -1,0 +1,9 @@
+{
+  "prompt": "A pump fills a pool in 12 hours, a second in 6. Both start together. After two hours the second stops. Total hours to fill the empty pool?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "8"
+    }
+  ]
+}

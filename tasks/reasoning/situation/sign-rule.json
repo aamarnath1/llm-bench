@@ -1,0 +1,9 @@
+{
+  "prompt": "If a crate is fragile it always bears a triangle. This crate bears no triangle. What follows?\nA. Fragile\nB. Not fragile\nC. Unknown",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "B"
+    }
+  ]
+}

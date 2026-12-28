@@ -1,0 +1,9 @@
+{
+  "prompt": "def f(x, a=[]):\n    a.append(x)\n    return len(a)+sum(a)\nprint(f(3)+f(1, [2])+f(4)+f(2))",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "30"
+    }
+  ]
+}

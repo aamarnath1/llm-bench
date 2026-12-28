@@ -1,0 +1,9 @@
+{
+  "prompt": "Each completed puzzle earns 7 points and each skip costs 3. After 20 puzzles, all completed or skipped, the score is 90. How many were skipped?",
+  "checks": [
+    {
+      "type": "exact",
+      "expected": "5"
+    }
+  ]
+}

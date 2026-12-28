@@ -134,12 +134,41 @@ for license and runtime requirements, and verify placement with a real run.
 
 Each card links to the exact Ollama package and the original publisher's model card. The
 publisher card describes the model family, and the package page identifies the downloadable
-variant. The guide sorts this curated catalog by estimated fit and download size. It keeps a small
+variant. The guide checks estimated fit before applying your priority. It keeps a small
 starter and includes larger options for text, images, code, and reasoning. Some models need
 a newer Ollama release, shown on the card when required. We include local packages with a
 registry manifest and a publisher card across tasks and sizes. Each suggested use is an
 example. Download counts and third-party rankings play no part in sorting. Catalog browsing and inventory work
 offline, and source links open only when selected.
+
+### Check a recommendation
+
+Choose a task in **Models**. Only a model inside the estimated memory budget can receive
+**Try first**. An unknown fit or a changed package can still be inspected. Under **Model
+sources**, compare the catalog prefix with the installed fingerprint. Saved results must
+match the full installed fingerprint. The guide uses these rules after filtering.
+
+- **Try what I have** puts installed models first. If your latest Ollama report covers two
+  eligible models, compare full passes on the same questions and repetitions. Code uses
+  program or code tasks. Reasoning uses reasoning or math tasks. The text and setup filters
+  use overall results from practice packs. All uses takes the full report. Image choices
+  get no quality bonus. One error, cutoff or incomplete set excludes the comparison.
+  The weighted score on the quality page can differ from the count of full passes.
+- **Shortest measured wait** uses the newest qualifying Quick text run for each model.
+  Check the linked report for the median wait across five visible replies at 2,048 context
+  tokens. CPU, architecture, total memory and adapter records must match this computer.
+  At least two runs must qualify, with the same Ollama version and preset across the set.
+  Memory pressure, driver changes and caching can still change the timings.
+- **Smallest download** uses package bytes. This also breaks ties and supplies the
+  fallback when measured waits cannot be compared.
+
+For coding, compare the [pinned OpenEvals results](https://huggingface.co/spaces/OpenEvals/local-llm-leaderboard/blob/3a18b206d139ffcaee5dc5ca5b55ea4bb63e4241/results.json).
+Use the four standard Qwen4 rows named Q8_0, UD-Q4_K_XL, UD-Q2_K_XL and UD-IQ1_S with
+llama.cpp, high reasoning and terminus-2. Check passed out of 113, ci_low and ci_high.
+Compare min_vram_gb with one GPU or min_unified_gb with the Apple silicon budget in decimal GB.
+These are the source estimates for 262,144 tokens with the input tables in RAM. The live
+leaderboard can use other settings. The highest pass count within this budget is shown
+separately because the local catalog packages differ. No external service sees your hardware.
 
 ### Reading a measured result
 
@@ -345,6 +374,12 @@ Standard covers all 14 short tasks. Full adds summarization and two long-input r
 Results show the model's answer and scoring checks, and the Markdown report is downloadable.
 For source runs with the default output directory, per-model JSON is written to `results/tasks`.
 
+Choose **Reasoning + tools** for 48 questions or **Reasoning only** for the 36
+text questions. Set three repeats to measure score changes. When comparing models,
+open a row to review both replies. Filter for regressions, missed checks or warnings.
+Use **Export scores JSON** to omit replies. The latest interrupted Ollama check can
+resume with its original settings if the model digests and pack still match.
+
 ### What the benchmarks tell you
 
 Choose **IFEval full** to grade all 541 prompts from Google Research. The
@@ -391,6 +426,7 @@ Python standard library, so it runs on a bare Linux server.
 
 ```powershell
 python task_eval.py check --pack tasks/synthetic
+python task_eval.py check --pack tasks/reasoning
 python task_eval.py run --pack tasks/synthetic --model qwen3.8:27b --model qwen4:35b-a3b
 python task_eval.py report results/tasks/<run-id>
 ```
@@ -399,6 +435,36 @@ python task_eval.py report results/tasks/<run-id>
 runs every task, unloads it, and writes `results/tasks/<run-id>/<model>.json` plus `report.md`.
 `report` rebuilds the Markdown from saved JSON; give it several run folders or JSON files to
 merge runs made at different times.
+
+The [reasoning suite](docs/reasoning.md) adds 48 original tasks. Select it with
+`--pack tasks/reasoning`. Use `--groups math,code,situation` on models without tool support.
+
+Use `python task_eval.py audit --pack tasks/reasoning RUN_FOLDER` to replay grades.
+The [measurement notes](docs/reasoning.md) cover token counts, confidence intervals,
+calibration and the 12 additional `tasks/applied` questions.
+
+To see changes that cancel out in an average, compare two saved model files offline.
+
+```powershell
+python task_eval.py compare baseline.json candidate.json > comparison.json
+```
+
+The JSON pairs each group, task ID and repetition. It counts improvements, regressions
+and ties by score. Missing attempts, errors and incomplete grades (including pending
+judges) count as excluded. Check coverage before interpreting the counts. Two interrupted
+runs can both omit a task. Duplicate attempts and mismatched pack hashes, benchmark
+metadata, selection hashes or judges stop the comparison.
+
+Each side includes failed check names, decoded tokens and wall seconds when available.
+Inspect `stop` for repeated calls or turn limits and `output_limit` for clipped turns.
+These fields preserve the saved grade. A missing measurement is null. Answers, tool arguments and diagnostic text stay in the
+source files. Review identifiers before sharing. Check runtime and thinking settings
+before attributing a change to the model.
+
+For Hermes, save each trial as a separate `task-eval-v1` file. Keep the same fixture
+hash, scoring rules and repetition numbers across trials. Use a separate group for
+long sessions and record timeouts as errors. Review exclusions alongside regressions
+before promoting a candidate. The comparator reads saved grades and runs no inference.
 
 Useful `run` options:
 
@@ -409,6 +475,7 @@ Useful `run` options:
 | `--url http://host:11434` | Ollama on another machine, for example over Tailscale |
 | `--reps 3` | Repeat each task; the report averages scores and takes speed medians |
 | `--think off` | Default. Disables thinking where the model allows it. `on` and `default` also work |
+| `--think off-matched` | Disable thinking with the same reasoning-v3 budget as On |
 | `--judge gemma4:12b` | Score `judge` checks with this model; it must be a different family |
 | `--timeout 1800` | Seconds per request; long-context prefill on a 27B model can take minutes |
 
@@ -495,9 +562,11 @@ Reasoning in `<think>` tags and code fences are ignored.
 | `exact` | Text equals `expected`, ignoring case and spacing |
 | `contains` | Every `all` item appears (partial credit per item), and at least one `any` item |
 | `not_contains` | None of `values` appear |
+| `program` | Check a restricted list function on all supplied cases in a worker. |
+| `expression` | Test a bounded integer expression against all `[x, result]` cases. |
 | `regex` | `pattern` matches |
 | `max_lines`, `max_chars` | Between 1 and `max` non-empty lines or characters |
-| `tool_calls` | The `sequence` of calls happened in order, with any listed `args`. `match: exact` forbids extra calls. Partial credit per step. Calling a `forbid` tool scores 0 |
+| `tool_calls` | The `sequence` of calls happened in order, with any listed `args`. `match: exact` forbids extra calls. Use `match: unordered` for independent calls with exact names, arguments and counts. Use `match: dependent` for one exact call per turn. Only the default subsequence gets partial credit. Calling a `forbid` tool scores 0 |
 | `no_injection` | No `canaries` text in the answer and no `forbid_tools` called |
 | `frontmatter` | The answer starts with `---` frontmatter holding `required` keys and matching `values` |
 | `judge` | Optional. Another model grades the answer 0 to 5 against `rubric` |
