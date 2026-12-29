@@ -23,7 +23,7 @@ jobs:
           - os: windows-2025
             archive: llm-bench-windows-x64.zip
             digest: ${{ inputs.windows_sha256 }}
-          - os: macos-15
+          - os: macos-26
             archive: llm-bench-macos-arm64.zip
             digest: ${{ inputs.mac_sha256 }}
     name: First launch on ${{ matrix.os }}
