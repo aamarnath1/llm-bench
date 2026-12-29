@@ -1,9 +1,15 @@
 name: Check published desktop downloads
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - .github/workflows/clean-install.yml
+    inputs:
+      windows_sha256:
+        description: SHA-256 from the Windows x64 release build
+        required: true
+        type: string
+      mac_sha256:
+        description: SHA-256 from the Apple Silicon release build
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -16,10 +22,10 @@ jobs:
         include:
           - os: windows-2025
             archive: llm-bench-windows-x64.zip
-            digest: 2c9b4d9a0ff134a5df59cc1dbf65d18522228b3cc1256baa0025416b5d0c5fd4
+            digest: ${{ inputs.windows_sha256 }}
           - os: macos-15
             archive: llm-bench-macos-arm64.zip
-            digest: 874942aaa85ef8aa7d96d622e87713b4ddeccc3513df0c9a58e41ad8813260c0
+            digest: ${{ inputs.mac_sha256 }}
     name: First launch on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
@@ -27,14 +33,17 @@ jobs:
       ARCHIVE: ${{ matrix.archive }}
       DIGEST: ${{ matrix.digest }}
     steps:
-      - name: Download and extract the public Beta 12 ZIP before checking out any source
+      - name: Download and extract the public Beta 13 ZIP before checking out any source
         shell: pwsh
         run: |
-          $url = "https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.12"
+          $url = "https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.13"
           $zip = Join-Path $env:RUNNER_TEMP $env:ARCHIVE
           $dir = Join-Path $env:RUNNER_TEMP "Fresh install"
           Invoke-WebRequest "$url/$env:ARCHIVE" -OutFile $zip
-          if ((Get-FileHash $zip).Hash -ne $env:DIGEST) { throw 'Checksum mismatch' }
+          $checksum = (Invoke-WebRequest "$url/$env:ARCHIVE.sha256").Content
+          if ($checksum -is [byte[]]) { $checksum = [Text.Encoding]::ASCII.GetString($checksum) }
+          if ($checksum.Trim() -ne "$env:DIGEST  $env:ARCHIVE" -or
+              (Get-FileHash $zip).Hash -ne $env:DIGEST) { throw 'Checksum mismatch' }
           if (Get-Command ollama -ErrorAction SilentlyContinue) { throw 'Ollama already installed' }
           if ($IsMacOS) {
             if ((uname -m) -ne "arm64") { throw "Apple Silicon required" }

@@ -146,6 +146,8 @@ the background. No inference was timed. Apple Silicon performance remains unmeas
 
 ## Where we are
 
+Beta 13 adds a guided dashboard, interactive lessons and three-model quality comparisons.
+
 Beta 12 adds guided comparisons and optional long-document checks. See the [comparison, limitations and catalog checks](docs/beta-12.md).
 
 [Beta 12](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.12) is available for Windows
@@ -224,5 +226,5 @@ The major number is for breaking changes, the minor number for compatible featur
 patch number for compatible fixes. While the project is at major version zero, its interface
 can still change as it matures.
 
-The Beta 12 tag is `v0.1.0-beta.12`.
+The Beta 13 tag is `v0.1.0-beta.13`.
 A new feature milestone can begin at `v0.2.0-beta.1`.

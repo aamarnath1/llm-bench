@@ -583,6 +583,7 @@ def main() -> None:
                         page.goto(match[1], wait_until="commit")
                         page.wait_for_url(re.compile(r"^http://127\.0\.0\.1:\d+/$"))
                         if isolated:
+                            expect(page.locator(".version")).to_have_text("Beta 13")
                             expect(page.locator("#first-run-message")).to_contain_text(
                                 "connection", timeout=15000)
                             expect(page.locator("#first-run-button")).to_be_hidden()
