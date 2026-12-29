@@ -128,7 +128,7 @@ def sample(page: Page, server: BenchServer, output: Path) -> dict:
     page.locator('[data-link-view="models"]').click()
     page.locator("#catalog article:visible").first.wait_for()
     page.locator('[data-link-view="history"]').click()
-    page.locator("#compare-rows tr").first.wait_for()
+    page.locator("#compare-rows tr").first.wait_for(state="attached")
     for mode in ("history", "models"):
         for i in range(22):
             observation = page.evaluate(MEASURE, mode)

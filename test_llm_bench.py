@@ -25,7 +25,7 @@ from bench_runtime import BenchError
 from bench_lm_studio import run_trial as run_lm_studio_trial
 from bench_report import memory_reading, prompt_cache_evidence, summarize, trial_metrics
 from bench_presets import ANSWER, COLD, DEEP, LM_STUDIO, PRESETS, SHORT, VISION, thinking_request
-from bench_web import BenchServer
+from bench_web import BenchHandler, BenchServer, mark_unsupported
 from llm_bench import benchmark, local_job, run_trial
 
 
@@ -100,6 +100,57 @@ class ReportTests(unittest.TestCase):
         self.assertIsNone(memory_reading(run))
         trial["residency"] = {}
         self.assertIsNone(memory_reading(run))
+
+    def test_three_model_quality_limit(self) -> None:
+        """Allow three distinct models without starting a real benchmark."""
+        with patch.object(BenchHandler, "respond_json") as reply, patch.object(
+                BenchServer, "start_eval", return_value=True) as start:
+            handler = object.__new__(BenchHandler)
+            handler.server = object.__new__(BenchServer)
+            for names in (["a", "b", "a"], ["a", "b", "c", "d"]):
+                handler.start_eval_request({"models": names})
+                self.assertEqual(reply.call_args.args[0], 400)
+            start.assert_not_called()
+            handler.start_eval_request({"models": ["a", "b", "c"]})
+            self.assertEqual(reply.call_args.args[0], 202)
+            start.assert_called_once()
+
+    def test_unsupported_requires_three_pieces_of_evidence(self) -> None:
+        """Keep ordinary failures, unknown capabilities and wrong answers distinct."""
+        task = dict(group="agents", id="lookup", tools=["lookup"])
+        error = dict(group="agents", id="lookup", status="error",
+                     error="Ollama /api/chat returned HTTP 400")
+        for caps in (None, [], ["completion", "tools"], ["completion"]):
+            rows = [dict(error), dict(error, id="math"), dict(error, status="ok"),
+                    dict(error, error="Timeout")]
+            mark_unsupported({"tasks": rows}, {"capabilities": caps}, {"tasks": [task]})
+            self.assertEqual(["unsupported" in r for r in rows],
+                             [caps == ["completion"], False, False, False])
+
+    def test_saved_quality_is_separate_from_running_job(self) -> None:
+        """Only list readable, correctly associated reports without returning replies."""
+        with TemporaryDirectory() as temp, BenchServer(0, 0, Path(temp) / "speed") as server:
+            server.eval_state = {"status": "running"}
+            identifier = "a" * 32
+            folder = server.eval_output / identifier
+            folder.mkdir(parents=True)
+            path = folder / "dashboard.json"
+            report = dict(status="stopped", pack=dict(sha256="f" * 64), profile="quick",
+                          report=f"/eval-reports/{identifier}/report.md",
+                          results=[dict(model="demo", summary={}, tasks=[dict(text="private")])])
+            path.write_text(json.dumps(report), encoding="utf8")
+            self.assertEqual(server.saved_quality(identifier), report)
+            items = server.quality_history()
+            self.assertEqual(items[0]["models"], ["demo"])
+            self.assertNotIn("private", json.dumps(items))
+            self.assertIsNone(server.saved_quality("../escape"))
+            for change in ({"status": "running"}, {"report": "/elsewhere"}, {"results": []}):
+                path.write_text(json.dumps({**report, **change}), encoding="utf8")
+                self.assertEqual(server.quality_history(), [])
+            path.write_bytes(b"{")
+            self.assertEqual(server.quality_history(), [])
+            self.assertEqual(server.restore_eval(), {"status": "idle"})
+            self.assertEqual(server.eval_state, {"status": "running"})
 
     def test_basalt_discovery_uses_selected_loopback_port(self) -> None:
         with TemporaryDirectory() as directory, BenchServer(0, 0, Path(directory)) as server:

@@ -75,6 +75,31 @@ RUN_ID = re.compile(r"[a-f0-9]{32}")
 MINIMUM_PULL_VERSION = (0, 35, 0)
 
 
+def practice_pack(profile: str) -> dict:
+    """Load the exact built-in task selection used for a quality run."""
+    root = TASK_PACK
+    if profile.startswith("reasoning"):
+        pack_name = {"reasoning96": "reasoning96", "reasoning-advanced": "advanced",
+                     "reasoning-intermediate": "intermediate"}
+        root = root.with_name(pack_name.get(profile, "reasoning"))
+    elif profile in ("agents", "programs"):
+        root = root.with_name("applied")
+    return load_pack(root, *EVAL_PROFILES[profile])
+
+
+def mark_unsupported(result: dict, model: dict, pack: dict) -> None:
+    """Annotate rejected tool requests only when the model lists no tool support."""
+    capabilities = model.get("capabilities")
+    if not isinstance(capabilities, list) or not capabilities or "tools" in capabilities:
+        return
+    tools = {(t["group"], t["id"]) for t in pack["tasks"] if t.get("tools")}
+    for row in result["tasks"]:
+        if (row.get("status") == "error"
+                and row.get("error") == "Ollama /api/chat returned HTTP 400"
+                and (row["group"], row["id"]) in tools):
+            row["unsupported"] = "Model does not list tool calling support."
+
+
 def hardware_key(hardware: dict) -> str:
     """Ignore transient available memory when matching local evidence."""
     fields = ("system", "cpu", "architecture", "ram_total_bytes", "adapters")
@@ -370,11 +395,81 @@ class BenchServer(ThreadingHTTPServer):
                     if RUN_ID.fullmatch(report.parent.name):
                         saved = read_object(report.read_bytes())
                         yield saved
-                except (OSError, BenchError):
+                except (OSError, BenchError, ValueError):
                     continue
         except OSError:
             pass
 
+
+    def saved_quality(self, identifier: str, *, details: bool = True) -> dict | None:
+        """Read a finished dashboard without changing the active job or its exports."""
+        if not RUN_ID.fullmatch(identifier):
+            return None
+        folder = self.eval_output / identifier
+        try:
+            path = folder / "dashboard.json"
+            if path.resolve().parent != self.eval_output.resolve() / identifier:
+                return None
+            state = json.loads(path.read_bytes())
+            if not isinstance(state, dict):
+                return None
+            prefix = f"/eval-reports/{identifier}"
+            rows = state.get("results")
+            if (state.get("report") != f"{prefix}/report.md"
+                    or state.get("status") not in ("complete", "failed", "stopped")
+                    or not isinstance(state.get("pack"), dict)
+                    or not isinstance(state["pack"].get("sha256"), str)
+                    or not isinstance(rows, list) or not rows
+                    or not all(isinstance(row, dict) and isinstance(row.get("model"), str)
+                               and isinstance(row.get("summary"), dict)
+                               and isinstance(row.get("tasks"), list) for row in rows)):
+                return None
+            if state.get("evidence") != f"{prefix}/evidence.zip":
+                state.pop("evidence", None)
+            if details and state.get("runtime") == "Ollama" and state.get("profile") in EVAL_PROFILES:
+                self.restore_support(folder, state)
+            return state
+        except (OSError, ValueError, RuntimeError):
+            return None
+
+    @staticmethod
+    def restore_support(folder: Path, state: dict) -> None:
+        """Recover capabilities from matching original evidence for older dashboards."""
+        try:
+            pack = practice_pack(state["profile"])
+            if pack["sha256"] != state["pack"]["sha256"]:
+                return
+            for result in state["results"]:
+                name = slug(result["model"])[:120]
+                if name.casefold() == "dashboard":
+                    name = f"model-{name}"
+                path = folder / f"{name}.json"
+                if path.resolve().parent != folder.resolve():
+                    continue
+                run = read_object(path.read_bytes())
+                if (run["run_id"] == folder.name and run["pack"] == state["pack"]
+                        and run["model"]["digest"] == result["digest"]
+                        and run["model"]["name"] == result["model"]):
+                    result["ollama_version"] = run.get("ollama_version")
+                    mark_unsupported(result, run["model"], pack)
+        except (OSError, ValueError, KeyError, TypeError, BenchError, PackError):
+            return
+
+    def quality_history(self) -> list[dict]:
+        """List saved reports newest first. Leave answers out of the picker response."""
+        items = []
+        for path in self.eval_output.glob("*/dashboard.json"):
+            identifier = path.parent.name
+            try:
+                modified = path.stat().st_mtime
+            except OSError:
+                continue
+            state = self.saved_quality(identifier, details=False)
+            if state:
+                items.append(dict(id=identifier, modified=modified, status=state["status"],
+                                  profile=state.get("profile"), runtime=state.get("runtime"),
+                                  models=[row["model"] for row in state["results"]]))
+        return sorted(items, key=lambda item: item["modified"], reverse=True)
 
     def refresh_scores(self, hardware: dict) -> None:
         """Keep long-document evidence separate from the latest comparable task scores."""
@@ -444,14 +539,7 @@ class BenchServer(ThreadingHTTPServer):
             elif profile in IFEVAL_PROFILES:
                 pack = load_ifeval(IFEVAL_PROFILES[profile], self.eval_output / ".ifeval-tokenizer")
             else:
-                root = TASK_PACK
-                if profile.startswith("reasoning"):
-                    pack_name = {"reasoning96": "reasoning96", "reasoning-advanced": "advanced",
-                                 "reasoning-intermediate": "intermediate"}
-                    root = root.with_name(pack_name.get(profile, "reasoning"))
-                elif profile in ("agents", "programs"):
-                    root = root.with_name("applied")
-                pack = load_pack(root, *EVAL_PROFILES[profile])
+                pack = practice_pack(profile)
             with self.lock:
                 self.eval_state["total"] = len(names) * len(pack["tasks"]) * reps
             args = SimpleNamespace(reps=reps, think=think, keep_loaded=False)
@@ -541,10 +629,15 @@ class BenchServer(ThreadingHTTPServer):
                     if len(runs) == 2:
                         outcome["comparison"] = compare_runs(*runs)
                     elif profile in IFEVAL_PROFILES:
-                        outcome["grades"] = [
-                            {"group": group, "id": key, "rep": rep, **item}
-                            for (group, key, rep), item in attempt_index(runs[0]).items()
+                        grades = [
+                            [{"group": group, "id": key, "rep": rep, **item}
+                             for (group, key, rep), item in attempt_index(run).items()]
+                            for run in runs
                         ]
+                        if len(runs) == 1:
+                            outcome["grades"] = grades[0]
+                        else:
+                            outcome["grade_sets"] = grades
                     if profile.startswith("reasoning") or profile in ("agents", "programs"):
                         outcome["questions"] = {
                             t["id"]: t["system"] + "\n\n" + t["prompt"] for t in pack["tasks"]
@@ -562,6 +655,9 @@ class BenchServer(ThreadingHTTPServer):
                          if run["pack"].get("benchmark") == "ifeval" else run["results"]}
                         for run in runs
                     ]
+                    if provider == "ollama" and profile in EVAL_PROFILES:
+                        for result, run in zip(outcome["results"], runs):
+                            mark_unsupported(result, run["model"], pack)
                 if provider == "ollama" and outcome["status"] == "stopped":
                     outcome["resume"] = identifier
                 if resume and outcome["status"] == "failed" and not paths:
@@ -832,7 +928,7 @@ class BenchHandler(BaseHTTPRequestHandler):
                 return
             if self.headers.get("X-LLM-Bench-View") == "quality":
                 if state.get("report") and state["report"] == self.headers.get("X-LLM-Bench-Report"):
-                    for key in ("results", "questions", "answers", "comparison", "grades"):
+                    for key in ("results", "questions", "answers", "comparison", "grades", "grade_sets"):
                         state.pop(key, None)
                 elif state.get("results"):
                     # Only immutable, completed reports can reuse the compressed view.
@@ -871,6 +967,14 @@ class BenchHandler(BaseHTTPRequestHandler):
                     self.respond(200, body, "application/zip", "task-evidence.zip")
                 else:
                     self.respond(200, body, "text/markdown", "task-eval-report.md")
+        elif self.path == "/api/quality-history":
+            self.respond_json(200, {"reports": self.server.quality_history()})
+        elif match := re.fullmatch(r"/api/quality-history/([a-f0-9]{32})", self.path):
+            state = self.server.saved_quality(match[1])
+            if state is None:
+                self.respond_json(404, {"error": "Saved quality report unavailable."})
+            else:
+                self.respond_json(200, state)
         elif self.path == "/api/history":
             revision, runs = self.server.history_snapshot()
             if self.headers.get("X-LLM-Bench-History") == revision:
@@ -1028,7 +1132,7 @@ class BenchHandler(BaseHTTPRequestHandler):
         if provider != "ollama":
             think = "server dependent"
         priority = payload.get("priority", "passes")
-        valid = (priority in PRIORITIES and isinstance(models, list) and 1 <= len(models) <= 2
+        valid = (priority in PRIORITIES and isinstance(models, list) and 1 <= len(models) <= 3
                  and all(isinstance(name, str) and name.strip() for name in models)
                  and len({slug(name)[:120].casefold() for name in models}) == len(models)
                  and isinstance(profile, str)

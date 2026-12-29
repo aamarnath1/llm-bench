@@ -4,7 +4,7 @@
 helps you choose a model for your hardware, understand how it responds on your device, and take
 the tested setup into your coding tool.
 
-**[Download for Windows x64](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.12/llm-bench-windows-x64.zip)** · **[Download for Apple Silicon](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.12/llm-bench-macos-arm64.zip)** · [Beta 12 release notes](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.12)
+**[Download for Windows x64](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.13/llm-bench-windows-x64.zip)** · **[Download for Apple Silicon](https://github.com/aamarnath1/llm-bench/releases/download/v0.1.0-beta.13/llm-bench-macos-arm64.zip)** · [Beta 13 release notes](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.13)
 
 ## Try it in three steps
 
@@ -12,7 +12,7 @@ the tested setup into your coding tool.
 
 1. **Open LLM Bench.** Unzip the download and double-click **LLM Bench** (`.exe` on Windows, `.app` on Mac). The dashboard opens in your browser. Windows may warn about the unsigned launcher. On Mac, the beta requires an Apple M-series chip and may prompt you to approve it in [Privacy & Security](https://support.apple.com/en-us/102445).
 2. **Open Ollama.** If you need it, choose **Get Ollama** in **Overview**. Install and open it, then return to LLM Bench and choose **Check connection**.
-3. **Run a test.** Pick an installed model or click **Download starter model** (about 398 MB). Then click **Run a speed test**. After the speed result, run five quality checks with the same model.
+3. **Run a test.** Pick an installed model or click **Download starter model** (about 398 MB). Then click **Run answer test**. After the speed result, run five quality checks with the same model.
 
 Start with **Learn** for a worked example of speed, memory and quality. **Agent prompts**
 offers optional teaching prompts. Review any report before sharing it outside your computer.
@@ -48,7 +48,7 @@ the new executable and checked History. Default Windows reports stay under
 Keep your existing runtime and models. To roll back, close the new launcher and reopen
 the old one. A browser tab from a previous launch needs a new launcher session.
 
-## Choosing a model in Beta 12
+## Choosing a model in Beta 13
 
 **Which model should I use?** In Models, pick your task to see up to three starting
 options. **Try what I have** favors installed models and your latest matching comparison.
@@ -74,7 +74,10 @@ Already use LM Studio? Start its local server, open **Speed test** and choose
 **LM Studio (1234)** under **Local server**. Select **Find LM Studio models**. [Start the LM Studio server](https://lmstudio.ai/docs/developer/rest/quickstart).
 
 Open **Model quality**, choose Ollama, LM Studio, Basalt or llama.cpp, then pick
-one or two models from that server. For LM Studio, use a chat model available on both
+up to three models from that server. Use **Compare models or change settings** to
+add the second and third models. In **Results**, open **Quality reports** to compare
+compatible saved Ollama runs. Check which questions all models finished before comparing
+scores. For LM Studio, use a chat model available on both
 the native model list and the local OpenAI-compatible chat endpoint. Tool tasks use
 canned data only. Models need tool calling support to pass them. Non-Ollama quality
 checks score answers only. Use Speed test for response times. Start with the
