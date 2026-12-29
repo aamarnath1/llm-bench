@@ -16,7 +16,7 @@ from task_eval import Ollama, attempt_index, calibrate, mock_result, reliability
 from task_pack import load_pack
 from task_scorers import score_checks, task_score
 
-PACK = Path(__file__).with_name("tasks") / "applied"
+PACK = Path(__file__).parent.parent.joinpath("tasks") / "applied"
 
 
 class AppliedTests(unittest.TestCase):

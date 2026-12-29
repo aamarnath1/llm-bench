@@ -27,8 +27,8 @@ The same starter scored 13/100 in an earlier RC2 check. A single short run canno
 establish a stable ranking or explain why results changed. Repeat close comparisons,
 hold settings constant and test examples from your own work.
 
-Read the [scoring rules](../BENCHMARK-GUIDE.md#checks) and
-[report definitions](../BENCHMARK-GUIDE.md#reading-the-report). For IFEval, the headline
+Read the [scoring rules](BENCHMARK-GUIDE.md#checks) and
+[report definitions](BENCHMARK-GUIDE.md#reading-the-report). For IFEval, the headline
 is the fraction of prompts meeting every strict instruction. Keep those results separate
 from synthetic task scores.
 

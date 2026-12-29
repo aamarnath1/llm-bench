@@ -13,7 +13,7 @@ from bench_catalog import OPENEVALS
 
 
 SPACE = "OpenEvals/local-llm-leaderboard"
-REVISION = "3a18b206d139ffcaee5dc5ca5b55ea4bb63e4241"
+REVISION = "0348e41cf7f11d96c165d4c805cdb7c9559ba499"
 # Keep the agent and reasoning effort attached to each result.
 ROWS = [
     *(("Qwen4-35B-A3B", "terminus-2", "high", *row) for row in OPENEVALS),
@@ -21,9 +21,10 @@ ROWS = [
     ("Flint v1.1", "terminus-2", "default", "UD-Q4_K_XL", 14, 7.5, 19.7, 33.9, 34.2),
     ("DeepSeek-V4.1-Flash", "Pi", "high", "UD-IQ2_XXS", 87, 68.4, 83.8, 167, 302.9),
     ("LFM3-1.7B", "Pi", "default", "Q4_K_M", 0, 0, 3.3, 8.9, 9.1),
+    ("Muse Glimmer 1.5", "Pi", "xhigh", "Q8_0", 83, 64.6, 80.7, 33.3, 34.7),
 ]
-BUILTIN = dict(rows=ROWS, revision=REVISION, date="2026-12-28",
-               modified=1798442132, checked=0)
+BUILTIN = dict(rows=ROWS, revision=REVISION, date="2026-12-29",
+               modified=1798518563, checked=0)
 
 
 def fetch(path: str) -> bytes:
@@ -47,7 +48,9 @@ def extract(data: bytes) -> list:
     selected = []
     for base, agent, effort, quant, *_ in ROWS:
         label = "Qwen4" if base == "Qwen4-35B-A3B" else base
-        suffix = ("", ", high")[effort == "high"] + (", Pi" if agent == "Pi" else "")
+        suffix = f", {effort}" if effort != "default" else ""
+        if agent == "Pi":
+            suffix += ", Pi"
         matches = [r for r in rows if r["base_model"] == base and r["quant"] == quant
                    and r["model"] == f"{label} {quant} (llama.cpp{suffix})"
                    and r["serving"].startswith("llama.cpp on H200,")

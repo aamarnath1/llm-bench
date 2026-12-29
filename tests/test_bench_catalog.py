@@ -16,6 +16,23 @@ from bench_web import BenchServer, guide_scores, ollama_installation_found, reop
 
 
 class CatalogTests(unittest.TestCase):
+    def test_large_models_use_separate_memory_budgets(self) -> None:
+        """Allow high-memory options without assuming GPU or long-context fit."""
+        with patch("bench_catalog.read_hardware", return_value={}):
+            rows = model_guide()["models"]
+        models = {r["tag"]: r for r in rows}
+        self.assertEqual(models["muse-glimmer-1.5:30b-q4_K"]["listed_context_k"], 1024)
+        q4 = models["nemotron-3-super:120b-a12b-q4_K_M"]["download_bytes"]
+        q8 = models["nemotron-3-super:120b-a12b-q8_0"]["download_bytes"]
+        mac = dict(memory_kind="unified", ram_total_bytes=128 * GIB)
+        self.assertEqual(model_fit(q4, mac)[0], "May run slowly")
+        self.assertEqual(model_fit(q8, mac)[0], "Probably too large")
+        mac["ram_total_bytes"] = 256 * GIB
+        self.assertEqual(model_fit(q8, mac)[0], "Good starting point")
+        pc = dict(ram_total_bytes=128 * GIB, adapters=[dict(dedicated_bytes=16 * GIB)])
+        self.assertEqual(model_fit(q4, pc)[0], "May run slowly")
+        self.assertEqual(model_fit(q8, pc)[0], "Probably too large")
+
     def test_external_memory_is_separate_and_never_pools_gpus(self) -> None:
         gpu = {"adapters": [{"dedicated_bytes": 24 * GIB}] * 2}
         mac = {"memory_kind": "unified", "ram_total_bytes": 48 * GIB}

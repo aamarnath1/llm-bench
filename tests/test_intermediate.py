@@ -9,7 +9,7 @@ from task_eval import mock_result
 from task_pack import load_pack
 from task_scorers import answer_diagnostic, score_checks, task_score
 
-PACK = Path(__file__).parent / "tasks" / "intermediate"
+PACK = Path(__file__).parents[1] / "tasks" / "intermediate"
 PROGRAMS = {
     "positive-odds": """n = 0
 for v in xs:

@@ -285,6 +285,7 @@ function updateCatalogControls(busy) {
     article.querySelector(".availability").textContent = present ? "Installed" : "Download";
     const revision = article.querySelector(".catalog-revision");
     const differs = digest && !digest.startsWith(checked);
+    article.querySelector(".listed-context").hidden = Boolean(differs);
     article.dataset.fit = differs ? "Fit unknown" : article.dataset.catalogFit;
     article.querySelector(".fit-label").textContent = differs
       ? "Fit unknown" : article.dataset.fitLabel;
@@ -339,8 +340,10 @@ function updateFirstRun(busy) {
   }
   const entry = matching.find((item) => catalogInstalled[item.tag] === firstModel.value);
   const inventoryReady = !checkingFirstRun && ollamaOnline;
-  byId("first-run-title").textContent = !inventoryReady ? "Connect to Ollama"
-    : !names.length ? "Get your first model" : "More time to answer";
+  byId("first-run-title").textContent = !inventoryReady ? "Set up your first test"
+    : !names.length ? "Get your first model" : "Test an installed model";
+  byId("setup-steps").hidden = checkingFirstRun || !runtimeStatusKnown || inventoryReady;
+  byId("studio-help").hidden = checkingFirstRun || Boolean(names.length);
   const action = byId("first-run-button");
   action.hidden = !inventoryReady || !names.length;
   action.disabled = busy || !firstModel.value || !presets.some(({id}) => id === "answer-v1");
@@ -354,6 +357,7 @@ function updateFirstRun(busy) {
   byId("first-run-refresh").hidden = ollamaOnline && !needsUpdate;
   byId("first-run-refresh").disabled = checkingFirstRun || byId("check-ollama").disabled;
   byId("first-run-copy").hidden = checkingFirstRun || !runtimeStatusKnown || ollamaOnline;
+  byId("ide-help").hidden = byId("first-run-copy").hidden;
   byId("first-run-download").hidden = !inventoryReady || names.length > 0 || !downloadsSupported;
   byId("first-run-download").disabled = busy;
   const gettingStarter = inventoryReady && !names.length && (startingDownload || downloading);
@@ -363,7 +367,7 @@ function updateFirstRun(busy) {
   const firstMessage = checkingFirstRun ? "Looking for Ollama on this computer."
     : !runtimeStatusKnown ? "The dashboard could not check Ollama. Reopen LLM Bench or check the connection again."
     : !ollamaOnline ? ollamaInstalled ? "Open Ollama, then check the connection."
-      : "Install Ollama to run models on this computer. Open it, then return here and check the connection."
+      : "Install Ollama for guided downloads, then check the connection."
     : needsUpdate ? "Update and reopen Ollama, then select Check connection."
     : gettingStarter ? "Ollama is downloading and checking the model. Keep the launcher open."
     : !names.length ? "Download a small model to try your first test. It takes about 398 MB."
@@ -872,9 +876,16 @@ function filterCatalog() {
   const fit = byId("catalog-fit").value;
   const family = byId("catalog-family").value;
   const priority = byId("catalog-priority").value;
+  const minimum = Number(byId("catalog-context").value);
+  byId("length-warning").hidden = !minimum;
   const entries = [...byId("catalog").children];
-  const matches = entries.filter(({dataset: d}) => (!task || d.task === task)
-    && (!fit || d.fit === fit) && (!family || d.family === family));
+  const matches = entries.filter((card) => {
+    const d = card.dataset;
+    return (!task || d.task === task)
+    && (!fit || d.fit === fit) && (!family || d.family === family)
+    && (!minimum || (Number(d.context) >= minimum &&
+      !card.querySelector(".listed-context").hidden));
+  });
   const suitable = matches.filter(entry => entry.dataset.fit === "Good starting point");
   const toggle = byId("all-models");
   const expanded = toggle.getAttribute("aria-expanded") === "true";
@@ -909,33 +920,46 @@ function filterCatalog() {
     });
   byId("shortlist-title").textContent = expanded ? "All matching models"
     : ranked.length ? "Suggestions for this computer" : "Models to review";
-  const visible = expanded ? ranked.concat(others) : (ranked.length ? ranked : others).slice(0, 3);
+  const explore = priority === "range";
+  const available = matches.filter(card => ["Good starting point", "May run slowly"]
+    .includes(card.dataset.fit)).sort((a, b) => Number(b.dataset.bytes) - Number(a.dataset.bytes));
+  const list = explore ? available.concat(others.filter(card => !available.includes(card)))
+    : ranked.concat(others);
+  let visible = expanded ? list : explore ? list.slice(0, 3)
+    : (ranked.length ? ranked : others).slice(0, 3);
+  if (!expanded && priority === "local" && ranked.length > 3 && !candidates.some(p => p.installed)) {
+    visible = [ranked[0], ranked[Math.floor(ranked.length / 2)], ranked.at(-1)];
+  }
+  if (explore) byId("shortlist-title").textContent = "Larger downloads to review";
   for (const entry of entries) {
     entry.hidden = !visible.includes(entry);
     const badge = entry.querySelector(".pick");
-    badge.hidden = entry !== ranked[0];
+    badge.hidden = explore || minimum > 0 || entry !== ranked[0];
     if (!badge.hidden) badge.textContent = "Try first · " + reason;
   }
   const shown = entries.filter(entry => !entry.hidden);
   if (visible.some((entry, i) => shown[i] !== entry)) byId("catalog").prepend(...visible);
-  toggle.hidden = matches.length <= Math.min(ranked.length || matches.length, 3);
+  const limit = explore ? 3 : Math.min(ranked.length || matches.length, 3);
+  toggle.hidden = matches.length <= limit;
   toggle.textContent = expanded ? "Show fewer models" : "Show all matching models";
-  byId("clear-filters").hidden = !task && !fit && !family && priority === "local";
+  byId("clear-filters").hidden = !task && !fit && !family && !minimum && priority === "local";
   byId("catalog-empty").hidden = !entries.length || matches.length > 0;
-  byId("coding-evidence").hidden = task !== "Code" ||
-    Boolean(family && !["Qwen", "DeepSeek", "LFM", "Inkling", "Flint"].includes(family));
+  byId("coding-evidence").hidden = (task !== "Code" && family !== "Muse Glimmer") ||
+    Boolean(family && !["Qwen", "DeepSeek", "LFM", "Inkling", "Flint", "Muse Glimmer"].includes(family));
   byId("selection-reason").textContent = !matches.length ? ""
+    : explore && available.length ? "Larger downloads first. CPU use may be slow. Size does not predict quality."
     : !ranked.length ? "No clear memory fit. Review these estimates before downloading."
     : priority === "speed" && !comparable
     ? "Run Quick text on two matching models to compare waits. Showing smaller downloads first."
     : expanded ? "All matches shown. Check each memory estimate before downloading."
-    : "Estimates are for short tests. Check longer documents separately.";
+    : "Estimates are for short tests. Use Explore larger models to include CPU options.";
   byId("model-count").textContent = entries.length
     ? `${visible.length} of ${matches.length} matches · Sizes checked ${catalogChecked}` : "";
 }
 
 function catalogFamily(tag) {
   return Object.entries({
+    "muse-glimmer": "Muse Glimmer",
     qwen: "Qwen", gemma: "Gemma", llama: "Llama", "gpt-oss": "GPT-OSS",
     deepseek: "DeepSeek", phi: "Phi", granite: "Granite", olmo: "Olmo",
     codegemma: "Gemma", devstral: "Mistral", ministral: "Mistral", mistral: "Mistral", nemotron: "Nemotron",
@@ -1026,6 +1050,7 @@ async function refreshGuide() {
       const article = document.createElement("article");
       article.dataset.tag = entry.tag;
       article.dataset.bytes = entry.download_bytes;
+      article.dataset.context = entry.listed_context_k || "";
       article.dataset.checkedDigest = entry.checked_digest;
       article.dataset.task = entry.task;
       article.dataset.family = catalogFamily(entry.tag);
@@ -1049,6 +1074,12 @@ async function refreshGuide() {
       task.append(evalElement("span", "", "availability"),
         ` · ${modelTasks[entry.task] || entry.task}`);
       if (entry.minimum_ollama_version) task.append(` · Ollama ${entry.minimum_ollama_version}+`);
+      const context = evalElement("span", "", "listed-context");
+      task.append(context);
+      if (entry.listed_context_k) {
+        const length = entry.listed_context_k === 1024 ? "1M" : entry.listed_context_k + "K";
+        context.textContent = " · Listed context " + length;
+      }
       const size = evalElement("p", "", "package-size");
       size.append("Download size ", evalElement("strong",
         format.format(entry.download_bytes / 1e9) + " GB"));
@@ -1886,7 +1917,7 @@ function showCatalog(expanded) {
 allModels.addEventListener("click", () => {
   showCatalog(allModels.getAttribute("aria-expanded") !== "true");
 });
-const filters = ["catalog-task", "catalog-family", "catalog-fit"];
+const filters = ["catalog-task", "catalog-family", "catalog-fit", "catalog-context"];
 byId("clear-filters").addEventListener("click", () => {
   for (const id of filters) byId(id).value = "";
   byId("catalog-priority").value = "local";

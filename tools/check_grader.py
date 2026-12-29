@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from test_intermediate import PACK, PROGRAMS
+from tests.test_intermediate import PACK, PROGRAMS
 from task_pack import load_pack
 
 

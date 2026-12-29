@@ -32,11 +32,11 @@ jobs:
           mkdir timings
           git rev-parse HEAD > timings/candidate.txt
           git -C baseline rev-parse HEAD > timings/baseline.txt
-          python check_performance.py baseline timings/base1.json
-          python check_performance.py . timings/new1.json
-          python check_performance.py . timings/new2.json
-          python check_performance.py baseline timings/base2.json
-          python summarize_performance.py timings >> "$GITHUB_STEP_SUMMARY"
+          python -m tools.check_performance baseline timings/base1.json
+          python -m tools.check_performance . timings/new1.json
+          python -m tools.check_performance . timings/new2.json
+          python -m tools.check_performance baseline timings/base2.json
+          python -m tools.summarize_performance timings >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: timings-${{ runner.os }}

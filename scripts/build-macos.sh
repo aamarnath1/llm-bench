@@ -7,7 +7,7 @@ if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
 fi
 python3 -c 'import sys; sys.exit(0 if sys.version_info[:3] == (3, 14, 10) else "Use Python 3.14.10.")'
 
-project="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+project="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 destination="${1:-"$project/dist"}"
 mkdir -p "$destination"
 archive="$destination/llm-bench-macos-arm64.zip"
@@ -39,7 +39,7 @@ codesign --verify --deep --strict "$app"
 package="$scratch/LLM Bench"
 mkdir "$package"
 mv "$app" "$package/"
-cp "$project/README.md" "$project/BENCHMARK-GUIDE.md" "$project/SECURITY.md" "$package/"
+cp "$project/README.md" "$project/docs/BENCHMARK-GUIDE.md" "$project/SECURITY.md" "$package/"
 cp -R "$project/docs" "$package/"
 ditto -c -k --sequesterRsrc --keepParent "$package" "$archive"
 (cd "$destination" && shasum -a 256 "$(basename "$archive")" > "$(basename "$archive").sha256")

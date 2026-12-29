@@ -40,11 +40,11 @@ and checks that completed trials contain generation counters and consistent clie
 Newer versions may add explanations when replaying older reports.
 
 To build the ZIP from source on Windows x64 with uv and Python 3.14.10 installed, run
-`./build-windows.ps1`. Use `-PythonExecutable` to point to that interpreter if uv cannot
+`./scripts/build-windows.ps1`. Use `-PythonExecutable` to point to that interpreter if uv cannot
 find it. Use `-OutputDirectory` to select a destination other than `dist`.
 
 To test the dashboard and runner from source, run
-`python -m unittest test_llm_bench test_bench_catalog`. These tests use local fixtures and
+`python -m unittest tests.test_llm_bench tests.test_bench_catalog`. These tests use local fixtures and
 require no model downloads.
 
 ### Portable Apple Silicon build
@@ -55,7 +55,7 @@ follow the instructions for opening an app in **Privacy & Security**.
 
 To build the ZIP on Apple Silicon, use CPython 3.14.10 with Tk and install
 PyInstaller 6.22.3 in the build environment. From the source directory, run
-`bash build-macos.sh`. It writes the ZIP and its checksum under `dist` by default.
+`bash scripts/build-macos.sh`. It writes the ZIP and its checksum under `dist` by default.
 
 ### Run from source on macOS
 
@@ -70,7 +70,7 @@ Reports from source are saved in `results/short-v1`. The packaged Mac app uses
 ### Run history
 
 The dashboard automatically loads saved runs from its report directory. Select any two under
-**History** to see metrics side by side and download their original reports. On the
+**Results** to see metrics side by side and download their original reports. On the
 **Speed test** tab, **Trial timings and test settings** shows per-trial timings for the result.
 New JSON reports can include up to 480 characters of visible answer text from the first completed
 measured trial that produced an answer. The test uses a built-in prompt. This excerpt is for
@@ -141,6 +141,13 @@ registry manifest and a publisher card across tasks and sizes. Each suggested us
 example. Download counts and third-party rankings play no part in sorting. Catalog browsing and inventory work
 offline, and source links open only when selected.
 
+### Maintaining the catalog
+
+From the repository root, run `python -m tools.check_catalog` to check the manifest hashes,
+download sizes and current OpenEvals data. The weekly GitHub check also lists leaderboard
+models missing from the reference set. Review the exact tag, context and publisher before
+adding a download. The app only refreshes scores for reviewed variants.
+
 ### Check a recommendation
 
 Choose a task in **Models**. Only a model inside the estimated memory budget can receive
@@ -159,10 +166,14 @@ match the full installed fingerprint. The guide uses these rules after filtering
   tokens. CPU, architecture, total memory and adapter records must match this computer.
   At least two runs must qualify, with the same Ollama version and preset across the set.
   Memory pressure, driver changes and caching can still change the timings.
+- **Explore larger models** orders packages by size within the short-test estimates,
+  including CPU and low-headroom options. A larger model can be slower or less accurate.
+- **Minimum listed context** filters by the Ollama package listing. Check installed model
+  limits and memory separately. Model quality supports checks from 8K through 256K.
 - **Smallest download** uses package bytes. This also breaks ties and supplies the
   fallback when measured waits cannot be compared.
 
-For coding, compare the [pinned OpenEvals results](https://huggingface.co/spaces/OpenEvals/local-llm-leaderboard/blob/3a18b206d139ffcaee5dc5ca5b55ea4bb63e4241/results.json).
+For coding, compare the [pinned OpenEvals results](https://huggingface.co/spaces/OpenEvals/local-llm-leaderboard/blob/0348e41cf7f11d96c165d4c805cdb7c9559ba499/results.json).
 Use the four standard Qwen4 rows named Q8_0, UD-Q4_K_XL, UD-Q2_K_XL and UD-IQ1_S with
 llama.cpp, high reasoning and terminus-2. Check passed out of 113, ci_low and ci_high.
 Compare min_vram_gb with one GPU or min_unified_gb with the Apple silicon budget in decimal GB.
@@ -196,6 +207,13 @@ starter needs headroom. An M1 Mac uses one pool of unified memory.
 | 24 to 32 GiB of dedicated VRAM | Qwen3 Coder 30B A3B Q4 for code | 21.60 GiB |
 | 64 GiB or more of installed system RAM, with room for offloading | Try Qwen3 Coder 30B A3B Q4 first, then Qwen 4 35B A3B Q4 if enough system RAM is available | 21.60 or 43.05 GiB |
 | 80 GiB or more of dedicated VRAM or available system RAM | GPT-OSS 120B for reasoning | 76.10 GiB |
+| 128 GiB unified memory | Qwen3.5 122B Q4 for a short test | 94.73 GiB |
+| 128 GiB system RAM with CPU offload | Nemotron 3 Super 120B Q4 | 101.08 GiB |
+| 256 GiB unified memory | Nemotron 3 Super 120B Q8 | 153.21 GiB |
+
+These estimates include overhead. They do not guarantee a successful load.
+For example, a 128 GiB Mac has a 96 GiB screening budget after reserving space for macOS.
+For longer documents, check the installed model in **Models** before running a context test.
 
 On a PC with discrete graphics, Ollama can place part of a model on the GPU and keep other
 layers in system RAM. Expect slower generation when the CPU handles part of the work. The
@@ -216,7 +234,7 @@ its stored weights. Check the benchmark's observed placement or the **Processor*
 | Public onboarding succeeds | Extract on a clean Windows x64 machine; verify the unsigned-launch experience, actual downloads, measured output, restart recovery, and both exports. |
 
 Use the same setup, hardware, and run evidence across test PCs.
-[Windows beta checklist](https://github.com/aamarnath1/llm-bench/blob/main/WINDOWS-BETA.md)
+[Windows beta checklist](https://github.com/aamarnath1/llm-bench/blob/main/docs/WINDOWS-BETA.md)
 
 On an NVIDIA test PC, a separate Ollama process with `CUDA_VISIBLE_DEVICES=-1` can exercise
 CPU inference. Keep that process on its own loopback port. Run the same model digest and preset
@@ -362,7 +380,7 @@ trials describe one run's spread.
 
 New reports fingerprint the model settings exposed by Ollama, including its parameter text and
 prompt template when present. The report carries hashes rather than copying those strings.
-History also shows how many completed trials reported cache hits. Matching fingerprints are
+Results also shows how many completed trials reported cache hits. Matching fingerprints are
 limited evidence. Daemon settings such as cache precision and flash attention remain unverified
 through the Ollama API used by this app.
 
@@ -436,11 +454,11 @@ runs every task, unloads it, and writes `results/tasks/<run-id>/<model>.json` pl
 `report` rebuilds the Markdown from saved JSON; give it several run folders or JSON files to
 merge runs made at different times.
 
-The [reasoning suite](docs/reasoning.md) adds 48 original tasks. Select it with
+The [reasoning suite](reasoning.md) adds 48 original tasks. Select it with
 `--pack tasks/reasoning`. Use `--groups math,code,situation` on models without tool support.
 
 Use `python task_eval.py audit --pack tasks/reasoning RUN_FOLDER` to replay grades.
-The [measurement notes](docs/reasoning.md) cover token counts, confidence intervals,
+The [measurement notes](reasoning.md) cover token counts, confidence intervals,
 calibration and the 12 additional `tasks/applied` questions.
 
 To see changes that cancel out in an average, compare two saved model files offline.

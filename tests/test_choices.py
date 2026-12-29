@@ -84,7 +84,7 @@ class Choices(TestCase):
         rows = []
         for base, agent, effort, quant, passed, low, high, gpu, unified in ROWS:
             label = "Qwen4" if base.startswith("Qwen4-") else base
-            suffix = ", high" if effort == "high" else ""
+            suffix = f", {effort}" if effort != "default" else ""
             if agent == "Pi":
                 suffix += ", Pi"
             rows.append(dict(base_model=base, quant=quant, engine="llama.cpp", harness=agent,
@@ -96,13 +96,13 @@ class Choices(TestCase):
                     value="DeepSWE all 113 tasks, 1 attempt unscored tasks counted as failures")
         data = json.dumps(dict(rows=rows, meta=[info])).encode()
         self.assertEqual(extract(data), ROWS)
-        for invalid in (rows[:-1], rows + rows, [dict(rows[0], total=114)] + rows[1:],
+        for invalid in (rows[:-1] + [dict(rows[-1], graded_tasks=112)], rows[:-1], rows + rows, [dict(rows[0], total=114)] + rows[1:],
                         [dict(rows[0], model="other")] + rows[1:]):
             with self.assertRaises(ValueError):
                 extract(json.dumps(dict(rows=invalid, meta=[info])).encode())
         blob = sha1(f"blob {len(data)}\0".encode() + data, usedforsecurity=False).hexdigest()
         item = dict(rfilename="results.json", size=len(data), blobId=blob)
-        meta = dict(sha="a" * 40, lastModified="2026-12-29T00:00:00Z", siblings=[item])
+        meta = dict(sha="a" * 40, lastModified="2026-12-30T00:00:00Z", siblings=[item])
         with TemporaryDirectory() as folder, patch("bench_references.fetch") as fetch:
             refs = References(Path(folder))
             refs.refresh("auto")

@@ -5,7 +5,7 @@ from bench_presets import PRESETS, SHORT
 
 
 GIB = 1024 ** 3
-CHECKED = "2026-12-23"
+CHECKED = "2026-12-29"
 STARTER = "qwen2.5:0.5b-instruct"
 MODEL_MINIMUM_OLLAMA_VERSIONS = {"qwen4:35b-a3b-q4_K_M": (0, 40, 21)}
 # Download sizes sum the config and layer bytes from the referenced registry manifest.
@@ -105,9 +105,68 @@ MODELS = {
     "qwen4:35b-a3b-q4_K_M": (
         "Qwen 4 35B A3B", "Code", 36_981_025_364, "2590105c1e3f", "Qwen/Qwen4-35B-A3B",
     ),
+    "mistral-5-nano:95b-a7b-q4_K_M": (
+        "Mistral 5 Nano (NemoChonk 95B)", "Images and text", 53_016_193_953, "2b1be44154eb",
+        "mistralai/NemoChonk-Nano-95B-A7B-Preview",
+    ),
+    "muse-glimmer-1.5:30b-q4_K": (
+        "Muse Glimmer 1.5 30B", "Images and text", 19_234_564_765, "3f2693b5ab12",
+        "meta-models/Muse-Glimmer-1.5-30B",
+    ),
+    "nemotron-3-nano:30b-a3b-q4_K_M": (
+        "Nemotron 3 Nano 30B", "Reasoning", 24_271_934_866, "b725f1117407",
+        "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16",
+    ),
+    "nemotron-3-super:120b-a12b-q4_K_M": (
+        "Nemotron 3 Super 120B (Q4)", "Reasoning", 86_827_834_104, "95acc78b3ffd",
+        "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16",
+    ),
+    "nemotron-3-super:120b-a12b-q8_0": (
+        "Nemotron 3 Super 120B (Q8)", "Reasoning", 131_606_059_766, "b935f8ec0f40",
+        "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16",
+    ),
+    "qwen3.5:122b-a10b-q4_K_M": (
+        "Qwen3.5 122B", "Images and text", 81_370_036_360, "8b9d11d807c5",
+        "Qwen/Qwen3.5-122B-A10B",
+    ),
     "gpt-oss:120b": (
         "GPT-OSS 120B", "Reasoning", 65_369_819_583, "714d86958b6e", "openai/gpt-oss-120b",
     ),
+}
+
+
+# Ollama tag listings, in K tokens. Omit listings with conflicting package IDs.
+CONTEXT_K = {
+    "qwen2.5:0.5b-instruct": 32,
+    "codegemma:7b": 8,
+    "devstral-small-2:24b": 384,
+    "deepseek-r1:1.5b": 128,
+    "deepseek-r1:8b": 128,
+    "phi4-mini:3.8b": 128,
+    "granite4:3b": 128,
+    "ministral-3:3b": 256,
+    "mistral-small3.2:24b": 128,
+    "llama3.1:8b": 128,
+    "olmo-3:7b": 64,
+    "llama3.2:3b-instruct-q4_K_M": 128,
+    "gemma3:4b-it-q4_K_M": 128,
+    "qwen3.5:0.8b-mtp-q8_0": 256,
+    "qwen3.5:4b-q4_K_M": 256,
+    "qwen2.5-coder:7b-instruct-q4_K_M": 32,
+    "qwen3.5:9b-q4_K_M": 256,
+    "gemma4:12b-it-q4_K_M": 256,
+    "gemma4:12b-it-q8_0": 256,
+    "gpt-oss:20b": 128,
+    "qwen3.8:27b-q4_K_M": 256,
+    "qwen3-coder:30b-a3b-q4_K_M": 256,
+    "qwen4:35b-a3b-q4_K_M": 1024,
+    "mistral-5-nano:95b-a7b-q4_K_M": 1024,
+    "muse-glimmer-1.5:30b-q4_K": 1024,
+    "nemotron-3-nano:30b-a3b-q4_K_M": 1024,
+    "nemotron-3-super:120b-a12b-q4_K_M": 256,
+    "nemotron-3-super:120b-a12b-q8_0": 256,
+    "qwen3.5:122b-a10b-q4_K_M": 256,
+    "gpt-oss:120b": 128,
 }
 
 
@@ -168,7 +227,7 @@ def model_fit(size: int, hardware: dict) -> tuple[str, int]:
     return fit, estimate
 
 
-# OpenEvals results.json at 3a18b206d139ffcaee5dc5ca5b55ea4bb63e4241.
+# OpenEvals results.json at 0348e41cf7f11d96c165d4c805cdb7c9559ba499.
 # Standard Qwen4-35B-A3B, llama.cpp, terminus-2, high reasoning, 113 DeepSWE tasks.
 # Quantization, passes, source 95% interval, GPU and unified estimates in GB.
 OPENEVALS = (
@@ -204,6 +263,7 @@ def model_guide() -> dict:
         fit, estimate, budget, reason = _fit_details(size, hardware)
         minimum = MODEL_MINIMUM_OLLAMA_VERSIONS.get(tag, ())
         rows.append({"tag": tag, "name": name, "task": task, "download_bytes": size,
+                     "listed_context_k": CONTEXT_K.get(tag),
                      "screening_bytes": estimate, "fit": fit, "fit_reason": reason,
                      "budget_bytes": budget, "checked_digest": digest_prefix,
                      "minimum_ollama_version": ".".join(map(str, minimum)) or None,

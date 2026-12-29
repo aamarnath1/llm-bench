@@ -59,15 +59,18 @@
       <form method="dialog"><button class="quiet" aria-label="Close setup guide">Close</button></form>
       <h2 id="start-guide-title">Your first local AI test</h2>
       <ol>
-        <li><strong>Open Ollama.</strong> This app runs models on your computer.
-          <a href="#start">Overview</a> shows you where to get it.</li>
-        <li><strong>Choose a model.</strong> A model stores patterns learned from examples.
-          The small starter download lets you check your setup.</li>
-        <li><strong>Run a speed test.</strong> Overview runs “More time to answer”. After one practice reply, compare the wait
-          for the first words with the time to finish. Then try five quality checks.</li>
+        <li><strong>Pick one app to run the model.</strong> A model is a file.
+          Ollama or LM Studio opens that file and answers requests from LLM Bench.</li>
+        <li><strong>Get a model.</strong> With Ollama, use the starter download in
+          <a href="#start">Overview</a>. With LM Studio, find a chat model in Discover,
+          download it, load it and start the local server in Developer.</li>
+        <li><strong>Try a test.</strong> Choose your app and model in
+          <a href="#speed-test">Speed test</a>. Check the wait for the first words.
+          Then try five instructions in <a href="#task-evals">Model quality</a>.</li>
       </ol>
-      <p class="hint">Already use another app? Choose it in
-        <a href="#speed-test">Speed test</a> or <a href="#task-evals">Model quality</a>.</p>
+      <p><strong>Want to use your editor?</strong> After an Ollama test, choose
+        Get agent setup prompt. Pick your tool and paste the instructions into its chat.
+        Ask it to explain each change before you approve it.</p>
     </dialog>
     <aside id="active-test" class="active-test" aria-label="Active local job" hidden>
       <strong id="active-test-message" role="status"></strong>
@@ -88,6 +91,10 @@
           <h1 id="welcome-title" tabindex="-1">Test local AI on your computer</h1>
           <p>Measure how soon a reply appears. Then check whether the model
             follows five everyday instructions.</p>
+          <div class="goals fast-path">
+            <a href="#speed-test">Test speed</a>
+            <a href="#task-evals">Check answers</a>
+          </div>
           <section class="local-path">
             <h2>How does a local test work?</h2>
             <ol>
@@ -102,6 +109,11 @@
       <section id="first-run" class="first-run" aria-labelledby="first-run-title">
         <h2 id="first-run-title">Start with a speed test</h2>
         <p id="first-run-message" role="status">Looking for Ollama on this computer.</p>
+        <ol id="setup-steps" hidden>
+          <li><strong>Open Ollama.</strong> It runs the model. Return here and check the connection.</li>
+          <li><strong>Choose a model.</strong> The 398 MB starter is enough to check your setup.</li>
+          <li><strong>Run the answer test.</strong> See how long you wait for the first words.</li>
+        </ol>
         <label for="first-run-model" id="first-run-label" hidden>Model to try</label>
         <select id="first-run-model" hidden></select>
         <div class="first-run-actions">
@@ -114,6 +126,11 @@
         <progress id="first-run-progress" max="100" aria-label="Current model file" hidden></progress>
         <textarea id="first-run-prompt" class="continue-config" aria-label="Agent setup prompt" rows="4" readonly hidden></textarea>
         <p id="first-run-note" class="hint" role="status"></p>
+        <p class="hint" id="ide-help" hidden>Using an editor like VS Code?
+          Copy the setup prompt above and paste it into your AI chat for guided help.</p>
+        <p class="hint" id="studio-help" hidden>Prefer <a href="https://lmstudio.ai/download"
+          target="_blank" rel="noreferrer">LM Studio</a>? Download a chat model in Discover,
+          load it, then start the server in Developer. <a href="#lm-studio">Find my models</a></p>
         <p class="hint other-engines">Already using <a href="#lm-studio">LM Studio</a>,
           <a href="#basalt">Basalt</a> or <a href="#compatible">another local server</a>?</p>
       </section>
@@ -698,7 +715,17 @@
           <select id="catalog-priority">
             <option value="local">Try what I have</option>
             <option value="speed">Shortest measured wait</option>
+            <option value="range">Explore larger models</option>
             <option value="size">Smallest download</option>
+          </select>
+        </label>
+        <label class="catalog-filter">Minimum listed context
+          <select id="catalog-context">
+            <option value="">Any length</option>
+            <option value="8">8K</option><option value="16">16K</option>
+            <option value="32">32K</option><option value="64">64K</option>
+            <option value="128">128K</option><option value="256">256K</option>
+            <option value="1024">1M</option>
           </select>
         </label>
         <label class="catalog-filter">Model family<select id="catalog-family"><option value="">All families</option></select></label>
@@ -740,6 +767,9 @@
         <p id="model-count" class="hint" role="status"></p>
         <button id="clear-filters" class="quiet" type="button" hidden>Clear filters</button>
       </div>
+      <p class="hint" id="length-warning" hidden>Listed context is the advertised maximum.
+        Memory estimates cover short replies only. After installing, use the comparison tool
+        to check the actual limit and estimate memory for 8K to 256K.</p>
       <p id="catalog-empty" class="hint notes" hidden>No models match those filters.</p>
       <p id="guide-download-status" class="hint" role="status" hidden></p>
       <button type="button" class="secondary" id="test-downloaded-model" hidden>Test this model</button>
@@ -749,10 +779,12 @@
         <summary>Why these choices?</summary>
         <p>We check your task and memory first. “Try what I have” favors installed models.
           If two were in your latest complete quality test, we favor more full passes on
-          matching tasks. We skip errors and cutoffs. Ties go to the smaller package.</p>
+          matching tasks. We skip errors and cutoffs. Ties go to the smaller package.
+          Without a local match, we show a small, middle and large download when possible.
+          Explore larger models also includes options that may need system RAM.</p>
         <p>“Shortest measured wait” compares the time to the first words in saved Quick text
           tests on matching hardware. “Smallest download” ignores local scores and times.
-          Use <a href="#history-title">History</a> to inspect timings and
+          Use <a href="#history-title">Results</a> to inspect timings and
           <a href="#task-evals">Model quality</a> to review answers.</p>
         <p>Local results require the same model fingerprint. A missing result means we
           don’t have a comparable test. This guide works offline.</p>
@@ -763,7 +795,7 @@
         <p class="hint">Apple silicon shares memory with macOS and apps. On PCs with discrete graphics,
           Ollama can run some layers from system RAM, which usually slows replies. Mixture-of-experts
           models still need memory for their stored weights.</p>
-        <p class="hint"><a href="https://github.com/aamarnath1/llm-bench/blob/main/BENCHMARK-GUIDE.md#starting-points-by-memory"
+        <p class="hint"><a href="https://github.com/aamarnath1/llm-bench/blob/main/docs/BENCHMARK-GUIDE.md#starting-points-by-memory"
           rel="noreferrer">Model starting points by memory</a></p>
         <p class="hint"><a href="https://modelfit.io/llm-memory-calculator/" rel="noreferrer">Explore memory sizes on ModelFit</a> · <a href="https://ollama.com/search" rel="noreferrer">Browse the Ollama catalog</a></p>
       </details>

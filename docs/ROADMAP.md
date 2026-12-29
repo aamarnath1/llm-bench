@@ -60,7 +60,7 @@ Use the existing Models, Model quality and History views. Keep the longer suites
 ### 3. Expand the external evidence
 
 - Start with Gemma, DeepSeek, Mistral and small models that run on modest hardware.
-  Check the [OpenEvals snapshot](https://huggingface.co/spaces/OpenEvals/local-llm-leaderboard/blob/3a18b206d139ffcaee5dc5ca5b55ea4bb63e4241/results.json)
+  Check the [OpenEvals snapshot](https://huggingface.co/spaces/OpenEvals/local-llm-leaderboard/blob/0348e41cf7f11d96c165d4c805cdb7c9559ba499/results.json)
   and other primary sources for redistribution rights and reproducible task results.
   Keep only a compact offline snapshot of verified facts with source links.
 - Record model revision, quantization, runtime, agent, benchmark version, task count,
@@ -148,7 +148,7 @@ the background. No inference was timed. Apple Silicon performance remains unmeas
 
 Beta 13 adds a guided dashboard, interactive lessons and three-model quality comparisons.
 
-Beta 12 adds guided comparisons and optional long-document checks. See the [comparison, limitations and catalog checks](docs/beta-12.md).
+Beta 12 adds guided comparisons and optional long-document checks. See the [comparison, limitations and catalog checks](beta-12.md).
 
 [Beta 12](https://github.com/aamarnath1/llm-bench/releases/tag/v0.1.0-beta.12) is available for Windows
 x64 and Apple Silicon. It guides Ollama setup, recommends a starter model, shows estimated memory

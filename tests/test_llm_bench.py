@@ -203,7 +203,7 @@ class ReportTests(unittest.TestCase):
                     worker.join(timeout=5)
 
     def test_dashboard_browser_authenticates_requests_and_report_downloads(self) -> None:
-        source = (Path(__file__).with_name("web") / "app.js").read_text(encoding="utf-8")
+        source = (Path(__file__).parent.parent.joinpath("web") / "app.js").read_text(encoding="utf-8")
         self.assertIn('sessionStorage.getItem("llm-bench-credential")', source)
         self.assertIn("url.origin !== window.location.origin", source)
         self.assertIn('headers.set("X-LLM-Bench-Session", credential)', source)
@@ -508,7 +508,7 @@ class ReportTests(unittest.TestCase):
                     final["done_reason"] = "length"
                 self.wfile.write((json.dumps(final) + "\n").encode())
 
-        script = Path(__file__).with_name("llm_bench.py")
+        script = Path(__file__).parent.parent.joinpath("llm_bench.py")
         cli = [sys.executable, "-B", str(script)]
         with (TemporaryDirectory() as directory,
               patch.dict(os.environ, {"HOME": directory, "USERPROFILE": directory}),

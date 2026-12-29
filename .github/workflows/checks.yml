@@ -25,19 +25,19 @@ jobs:
           python -m pip install playwright==1.58.0
           if [ "$RUNNER_OS" = "macOS" ]; then python -m playwright install webkit; fi
           npm install --prefix .qa --ignore-scripts --no-audit --no-fund axe-core@4.12.1
-          BENCH_AXE=.qa/node_modules/axe-core/axe.min.js python check_dashboard.py
+          BENCH_AXE=.qa/node_modules/axe-core/axe.min.js python -m tools.check_dashboard
       - name: Build and exercise the Windows preview
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           python -m pip install uv==0.11.15
-          ./build-windows.ps1 -LocalPreview -PythonExecutable (Get-Command python).Source
+          ./scripts/build-windows.ps1 -LocalPreview -PythonExecutable (Get-Command python).Source
           $zip = "dist/llm-bench-windows-x64-preview.zip"
           if ((Get-FileHash $zip).Hash -ne (Get-Content "$zip.sha256").Split(" ")[0]) {
             throw "Preview checksum mismatch"
           }
           Expand-Archive $zip "$env:RUNNER_TEMP/preview"
           $app = "$env:RUNNER_TEMP/preview/LLM Bench/LLM Bench.exe"
-          python check_grader.py $app
+          python -m tools.check_grader $app
           if ($LASTEXITCODE) { throw "Packaged grader failed" }
-          python check_dashboard.py $app
+          python -m tools.check_dashboard $app

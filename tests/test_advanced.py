@@ -9,7 +9,7 @@ from task_eval import mock_result
 from task_pack import load_pack
 from task_scorers import score_checks, task_score
 
-ROOT = Path(__file__).parent / "tasks" / "advanced"
+ROOT = Path(__file__).parents[1] / "tasks" / "advanced"
 REFERENCE = {
     "stock-drawdown": """peak = -10
 best = 0

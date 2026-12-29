@@ -278,6 +278,9 @@ thead th { background: var(--subtle); color: var(--muted); }
 .active-test p { max-width: none; }
 .first-run { min-width: 0; padding: clamp(16px, 2.5vw, 26px); border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: light-dark(#f3f6fd, #253956); }
 .first-run h2 { margin-bottom: 7px; }
+.fast-path { margin-top: 16px; }
+#setup-steps { padding-left: 1.3em; margin: 12px 0; }
+#setup-steps li + li { margin-top: 6px; }
 .first-run p + p, .first-run label { display: block; margin-top: 9px; }
 .first-run select { width: 100%; }
 .first-run #first-run-note:not(:empty) { margin-top: 10px; }

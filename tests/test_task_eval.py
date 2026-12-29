@@ -22,7 +22,7 @@ from task_eval import (
 from task_pack import PackError, filler, load_pack, syslog
 from task_scorers import model_family, parse_judge, score_checks, task_score
 
-SYNTHETIC = Path(__file__).with_name("tasks") / "synthetic"
+SYNTHETIC = Path(__file__).parent.parent.joinpath("tasks") / "synthetic"
 
 
 def answer(text: str = "", calls: list | None = None) -> dict:
