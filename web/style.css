@@ -457,6 +457,10 @@ thead th { background: var(--subtle); color: var(--muted); }
 .catalog .pick { color: oklch(36% .073 181); font-size: .86rem; }
 .catalog .package-line { margin-block: 6px; font-size: .91rem; }
 .catalog .availability { font-weight: 680; }
+.catalog .package-size, .catalog .working-memory { font-size: .94rem; margin-top: 6px; }
+.catalog .working-memory .hint { display: block; }
+.catalog .package-size strong, .catalog .working-memory strong { white-space: nowrap; }
+.eval-results .method { overflow-wrap: anywhere; }
 .catalog .test-actions { align-items: baseline; }
 .sources-heading { margin-top: 24px; }
 .report-context { font-weight: 650; color: oklch(40% .11 293); }
@@ -666,7 +670,7 @@ h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus { outline: none; }
 .eval-card, .eval-grid h4 { overflow-wrap: anywhere; }
 .three-models .eval-card { padding: 16px; border-radius: 14px; }
 .three-models h3 { min-height: 3.2em; line-height: 1.4; }
-.three-models .shared-score { font-weight: 650; color: light-dark(#16554e, #93e7d6); }
+.eval-card .shared-score { font-weight: 700; font-size: 1.08rem; color: light-dark(#16554e, #93e7d6); }
 .eval-verdict { margin: 3px; }
 .eval-verdict[data-verdict="Unsupported"], .unsupported-note {
   background: light-dark(#eee9fd, #3d3560);

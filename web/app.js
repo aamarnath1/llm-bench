@@ -289,6 +289,7 @@ function updateCatalogControls(busy) {
     article.querySelector(".fit-label").textContent = differs
       ? "Fit unknown" : article.dataset.fitLabel;
     article.querySelector(".fit-estimate").hidden = Boolean(differs);
+    article.querySelector(".package-size").hidden = Boolean(differs);
     const observed = !differs && digest?.length === 64 && savedRuns.find((run) =>
       run.memory && run.status === "complete" && guideHardware?.cpu &&
       hardwareKey(run.host_hardware) === hardwareKey(guideHardware)
@@ -339,7 +340,7 @@ function updateFirstRun(busy) {
   const entry = matching.find((item) => catalogInstalled[item.tag] === firstModel.value);
   const inventoryReady = !checkingFirstRun && ollamaOnline;
   byId("first-run-title").textContent = !inventoryReady ? "Connect to Ollama"
-    : !names.length ? "Get your first model" : "Try an installed model";
+    : !names.length ? "Get your first model" : "More time to answer";
   const action = byId("first-run-button");
   action.hidden = !inventoryReady || !names.length;
   action.disabled = busy || !firstModel.value || !presets.some(({id}) => id === "answer-v1");
@@ -366,7 +367,7 @@ function updateFirstRun(busy) {
     : needsUpdate ? "Update and reopen Ollama, then select Check connection."
     : gettingStarter ? "Ollama is downloading and checking the model. Keep the launcher open."
     : !names.length ? "Download a small model to try your first test. It takes about 398 MB."
-    : "We’ll send one practice prompt, then time five replies using built-in examples. Read a sample afterward.";
+    : "We’ll warm up the model once, then time five replies. This test allows longer replies than Quick text.";
   const messageField = byId("first-run-message");
   if (messageField.textContent !== firstMessage) messageField.textContent = firstMessage;
   const note = byId("first-run-note");
@@ -797,14 +798,14 @@ function showDecision(container, state) {
   }
   if (d) {
     const by = {passes: "full passes", wait: "time to first output", memory: "loaded size"};
-    const headline = d.status === "winner" ? "Winner on this test · " + d.winner
+    const headline = d.status === "winner" ? "Winner on this test · " + modelLabel(d.winner)
       : d.status === "tie" ? "Tie on this test" : "No reliable winner";
     container.append(evalElement("h3", headline),
       evalElement("p", "Priority · " + by[d.priority] + ". " + (d.status === "inconclusive"
         ? "Check coverage, model settings, cutoffs and missing measurements."
         : "This result applies to these tasks and settings only.")));
     for (const v of d.values || []) {
-      container.append(evalElement("p", `${v.model} · ${v.passes}/${v.total} full passes · ` +
+      container.append(evalElement("p", `${modelLabel(v.model)} · ${v.passes}/${v.total} full passes · ` +
         (v.wait == null ? "wait unavailable" : `${format.format(v.wait)} s median to first output after load`) +
         " · " + (v.memory == null ? "size unavailable" : gib(v.memory) + " loaded")));
     }
@@ -815,7 +816,7 @@ function showDecision(container, state) {
   for (const [index, w] of (state.windows || []).entries()) {
     const tokens = w.tokens.filter(Number.isFinite);
     const observed = [...new Set(w.observed.map(v => v || "unknown"))].join(", ");
-    container.append(evalElement("h3", state.results[index].model + " · " +
+    container.append(evalElement("h3", modelLabel(state.results[index].model) + " · " +
       (w.passed ? "Passed at this setting" : w.matched ? "Some checks missed" : "Length unverified")),
       evalElement("p", `Requested ${w.requested} · observed ${observed} · prompt tokens ` +
         (tokens.length ? Math.min(...tokens) + " to " + Math.max(...tokens) : "unknown")),
@@ -1046,17 +1047,22 @@ async function refreshGuide() {
       const task = document.createElement("p");
       task.className = "package-line";
       task.append(evalElement("span", "", "availability"),
-        ` · ${format.format(entry.download_bytes / 1e9)} GB · ${modelTasks[entry.task] || entry.task}`);
+        ` · ${modelTasks[entry.task] || entry.task}`);
       if (entry.minimum_ollama_version) task.append(` · Ollama ${entry.minimum_ollama_version}+`);
+      const size = evalElement("p", "", "package-size");
+      size.append("Download size ", evalElement("strong",
+        format.format(entry.download_bytes / 1e9) + " GB"));
       const fit = document.createElement("p");
       fit.className = "fit-label";
       fit.textContent = article.dataset.fitLabel;
       const reason = document.createElement("p");
       reason.className = "hint";
       const limit = Number.isFinite(entry.budget_bytes)
-        ? ` vs. ${gib(entry.budget_bytes)}` : "";
-      reason.textContent = `Quick test estimate: ${gib(entry.screening_bytes)}${limit}. ` +
-        entry.fit_reason;
+        ? ` of ${gib(entry.budget_bytes)} budget` : "";
+      reason.textContent = entry.fit_reason;
+      const working = evalElement("p", "", "working-memory");
+      working.append("Estimated memory ", evalElement("strong", gib(entry.screening_bytes)),
+        evalElement("span", limit + " · Quick text", "hint"));
       const memory = document.createElement("meter");
       memory.className = "fit-meter";
       const comparable = Number.isFinite(entry.budget_bytes) && entry.budget_bytes > 0;
@@ -1089,7 +1095,7 @@ async function refreshGuide() {
       information.append(label, links, fingerprint, evalElement("div", "", "speed-source"));
       const estimate = document.createElement("div");
       estimate.className = "fit-estimate";
-      estimate.append(reason, memory);
+      estimate.append(working, memory, reason);
       const reading = document.createElement("p");
       reading.className = "hint observed-memory";
       const quality = evalElement("button", "Set up quality check", "quiet check-quality");
@@ -1117,7 +1123,7 @@ async function refreshGuide() {
         byId("guided").scrollIntoView({block: "center"});
       };
       actions.append(pull, quality, compare);
-      article.append(evalElement("p", "", "pick"), title, task, fit, estimate, revision,
+      article.append(evalElement("p", "", "pick"), title, task, size, estimate, fit, revision,
         reading, evalElement("p", "", "hint local-results"), actions, information);
       return article;
     }));
@@ -1589,16 +1595,29 @@ function combineReports(a, b) {
   const results = [...a.results, ...b.results];
   const ref = results[0];
   const requests = new Map(ref.tasks.map(t => [taskKey(t), JSON.stringify(t.requested)]));
-  const fields = ["profile", "reps", "think", "hardware_key", "runtime"];
-  if (a.status !== "complete" || b.status !== "complete" || a.runtime !== "Ollama" ||
-      fields.some(k => !a[k] || a[k] !== b[k]) || a.pack.sha256 !== b.pack.sha256 ||
-      !ref.ollama_version || results.length !== 3 || !a.evidence || !b.evidence ||
-      new Set(results.map(r => r.digest)).size !== 3 ||
-      requests.size !== a.pack.tasks * a.reps || results.some(r =>
-        !r.digest || r.ollama_version !== ref.ollama_version ||
-        new Set(r.tasks.map(taskKey)).size !== requests.size || r.tasks.length !== requests.size ||
-        r.tasks.some(t => !requests.has(taskKey(t)) ||
-          requests.get(taskKey(t)) !== JSON.stringify(t.requested)))) return null;
+  if (a.status !== "complete" || b.status !== "complete") return "One report is incomplete.";
+  if (a.runtime !== "Ollama" || b.runtime !== a.runtime) return "Choose two Ollama reports.";
+  if (results.length !== 3) return "Pair a single model with a two-model report.";
+  if (!a.evidence || !b.evidence) return "One report is missing its evidence file.";
+  if (!a.hardware_key || !b.hardware_key) return "One report has no hardware record.";
+  if (a.hardware_key !== b.hardware_key) return "The tests ran on different hardware.";
+  if (a.profile !== b.profile) return "The tests used different question sets.";
+  if (a.pack.sha256 !== b.pack.sha256) return "The question set changed between tests.";
+  if (!a.reps || a.reps !== b.reps) return "Choose reports with the same number of passes.";
+  if (!a.think || a.think !== b.think) return "The thinking settings differ.";
+  if (results.some(r => !r.digest)) return "One model has no version fingerprint.";
+  if (new Set(results.map(r => r.digest)).size !== 3) return "A model appears twice.";
+  if (results.some(r => !r.ollama_version)) return "An Ollama version is missing.";
+  if (results.some(r => r.ollama_version !== ref.ollama_version)) {
+    return "The tests used different versions of Ollama.";
+  }
+  if (requests.size !== a.pack.tasks * a.reps || results.some(r =>
+    new Set(r.tasks.map(taskKey)).size !== requests.size || r.tasks.length !== requests.size ||
+    r.tasks.some(t => !requests.has(taskKey(t))))) return "Some attempts are missing or repeated.";
+  if (results.some(r => r.tasks.some(t =>
+    requests.get(taskKey(t)) !== JSON.stringify(t.requested)))) {
+    return "The model settings for individual questions differ.";
+  }
   return {results, profile: a.profile, pack: a.pack, runtime: a.runtime, reps: a.reps,
     think: a.think, questions: a.questions, answers: a.answers, status: "complete",
     sources: [a.evidence, b.evidence], sourceLabels: a.results.length === 1
@@ -1620,7 +1639,7 @@ async function loadArchive(refresh = true, preferred = "", addition = joinChoice
       qualityReports = reports;
       archive.replaceChildren(...reports.map(item => {
         const saved = new Date(item.modified * 1000).toLocaleString();
-        return new Option([saved, item.models.join(" vs "), item.profile, item.runtime,
+        return new Option([saved, item.models.map(modelLabel).join(" vs "), item.profile, item.runtime,
           item.status].filter(Boolean).join(" · "), item.id);
       }));
       if (!reports.length) {
@@ -1636,23 +1655,25 @@ async function loadArchive(refresh = true, preferred = "", addition = joinChoice
     if (requestId !== archiveRequest) return;
     if (state.report !== "/eval-reports/" + id + "/report.md") throw Error("Mismatched report");
     const candidates = qualityReports.filter(item => item.id !== id &&
-      state.status === "complete" && item.status === "complete" && item.runtime === "Ollama" &&
-      state.runtime === item.runtime && item.profile === state.profile &&
-      item.models.length + state.results.length === 3 && state.results[0].ollama_version);
+      item.models.length + state.results.length === 3 &&
+      (item.id === addition || state.status === "complete" && item.status === "complete" &&
+        item.runtime === "Ollama" && state.runtime === item.runtime &&
+        item.profile === state.profile && state.results[0].ollama_version));
     joinChoice.replaceChildren(new Option("This report only", ""),
       ...candidates.map(item => new Option(archive.options[qualityReports.indexOf(item)].text, item.id)));
     joinChoice.hidden = byId("join-label").hidden = !candidates.length;
     if (addition) {
       if (!candidates.some(item => item.id === addition)) {
-        archiveStatus.textContent = "This comparison is unavailable. Choose a saved report.";
+        archiveStatus.textContent = qualityReports.some(item => item.id === addition)
+          ? "Choose a single model and a two-model report." : "The second report is missing.";
         return;
       }
       joinChoice.value = addition;
       const other = await request("/api/quality-history/" + addition);
       if (requestId !== archiveRequest) return;
       const combined = combineReports(state, other);
-      if (!combined) {
-        archiveStatus.textContent = "Choose distinct models with matching hardware, tasks, runtime and settings.";
+      if (typeof combined === "string") {
+        archiveStatus.textContent = combined + " Choose another report or select “This report only”.";
         return;
       }
       showEvalResults(combined.results, combined, archiveContent);
@@ -2211,8 +2232,12 @@ function warningLabels(item) {
   return labels;
 }
 
+function modelLabel(name) {
+  return name.replace(/^hf\.co\/[^/]+\//, "").replace(/-GGUF(?=:)/i, "");
+}
+
 function qualityEvidence(container, result, item, task) {
-  container.append(evalElement("h4", result.model));
+  container.append(evalElement("h4", modelLabel(result.model)));
   if (!item) {
     container.append(evalElement("p", "Not attempted"));
     return;
@@ -2297,10 +2322,10 @@ function questionReview(results, settings, aligned) {
   };
   section.append(evalElement("h3", comparison || aligned ? "Question comparison" : "Question review"));
   if (aligned) section.append(evalElement("p", results.map((r, i) =>
-    (i + 1) + " · " + r.model).join("     /     "), "hint"));
+    (i + 1) + " · " + modelLabel(r.model)).join("   /   "), "hint"));
   if (comparison) {
     const counts = comparison.counts;
-    section.append(evalElement("p", results[1].model + " compared with " + results[0].model),
+    section.append(evalElement("p", modelLabel(results[1].model) + " compared with " + modelLabel(results[0].model)),
       evalElement("p", Object.entries(outcomes).map(([k, v]) => v + " " + counts[k]).join(" · ")),
       evalElement("p", "Excluded pairs lack two grades. Only attempted rows appear.", "hint"));
   }
@@ -2478,7 +2503,6 @@ function qualityDiagnostics(card, result, settings) {
 function showEvalResults(results, settings, container = byId("eval-results")) {
   container.replaceChildren();
   if (!results?.length) return;
-  showDecision(container, settings);
   const profiles = {quick: "Quick check", standard: "Standard", full: "Full pack"};
   const profile = {agents: "Agent decisions", programs: "Restricted programs",
     ...profiles}[settings.profile] || settings.pack.name;
@@ -2497,11 +2521,14 @@ function showEvalResults(results, settings, container = byId("eval-results")) {
   const cards = evalElement("div", "", "eval-grid");
 
   const aligned = results.length === 3 ? alignedRows(results, settings.grade_sets) : null;
+  const paired = settings.comparison?.attempts.map(row => ({...row,
+    sides: [row.baseline, row.candidate]}));
+  const comparable = aligned || paired;
   let shared = [];
-  if (aligned) {
-    cards.classList.add("three-models");
+  if (comparable) {
+    if (aligned) cards.classList.add("three-models");
     const byQuestion = new Map();
-    for (const row of aligned) {
+    for (const row of comparable) {
       const id = JSON.stringify([row.group, row.id]);
       if (!byQuestion.has(id)) byQuestion.set(id, []);
       byQuestion.get(id).push(row);
@@ -2510,9 +2537,11 @@ function showEvalResults(results, settings, container = byId("eval-results")) {
       rows.every(row => row.sides.every(item => item?.status === "ok" && item.score != null &&
         (item.text?.trim() || item.empty_reply === false) &&
         item.stop === "answered" && !item.output_limit)));
-    container.append(evalElement("h3", "Three models side by side"),
-      evalElement("p", "Shared questions count only tasks all three finished on every pass. " +
-        "Group scores count unsupported attempts and runtime errors as zero.", "hint"));
+    container.append(evalElement("h3", shared.length + " of " + settings.pack.tasks +
+      " questions comparable"),
+      evalElement("p", "Each model finished these questions on every pass." +
+        (results[0].summary.ifeval ? "" : " Group scores include all attempts. " +
+          "Errors and unsupported tasks count as zero."), "hint"));
   }
   for (const [index, result] of results.entries()) {
     const {summary, tasks} = result;
@@ -2521,13 +2550,20 @@ function showEvalResults(results, settings, container = byId("eval-results")) {
     const score = summary.overall == null ? "—" : `${Math.round(summary.overall * 100)}/100`;
     const speed = summary.decode_tps == null ? "—" : `${format.format(summary.decode_tps)} tokens/s`;
     const wait = summary.ttft_s == null ? "—" : `${format.format(summary.ttft_s)} s`;
-    card.append(evalElement("h3", aligned ? (index + 1) + " · " + result.model : result.model));
-    if (aligned) {
+    const label = modelLabel(result.model);
+    card.append(evalElement("h3", (aligned ? (index + 1) + " · " : "") + label));
+    settingsDetail.append(evalElement("p", (index + 1) + " · " + result.model +
+      (result.digest ? " · " + result.digest.slice(0, 12) : ""), "hint"));
+    if (comparable) {
       const passed = shared.filter(rows => rows.every(row => row.sides[index].score === 1));
       card.append(evalElement("p", shared.length
-        ? passed.length + "/" + shared.length + " shared questions passed every time"
+        ? passed.length + "/" + shared.length + (settings.reps === 1 ? " shared questions passed"
+          : " passed every time")
         : "No shared completed questions", "shared-score"));
     } else if (settings.runtime) card.append(evalElement("p", settings.runtime, "hint"));
+    const completed = summary.reliability?.completed;
+    if (completed != null) card.append(evalElement("p", completed + " of " +
+      settings.pack.tasks * settings.reps + " attempts completed", "hint"));
     if (summary.ifeval) {
       const stats = summary.ifeval;
       const pct = (value) => value == null ? "—" : `${(value * 100).toFixed(1)}%`;
@@ -2543,7 +2579,7 @@ function showEvalResults(results, settings, container = byId("eval-results")) {
       const credit = evalElement("p", score, "eval-score");
       credit.append(evalElement("span", " Group score"));
       card.append(credit);
-      if (!aligned) card.append(evalElement("p", explanation, "hint"));
+      if (!comparable) card.append(evalElement("p", explanation, "hint"));
     }
     if (settings.profile?.startsWith("reasoning")) {
       for (const [group, grade] of Object.entries(summary.groups || {}).sort(([a], [b]) => a.localeCompare(b))) {
@@ -2567,7 +2603,7 @@ function showEvalResults(results, settings, container = byId("eval-results")) {
     }
     const clipped = tasks.filter((task) => task.output_limit).length;
     if (clipped && !(result.attempted > tasks.length)) {
-      card.append(evalElement("p", `${clipped} hit the output limit. Check for unfinished answers before comparing scores.`));
+      card.append(evalElement("p", `${clipped} replies hit the output limit.`));
     }
     const diagnostics = evalElement("details", "", "method");
     diagnostics.append(evalElement("summary", "How reliable was this result?"));
@@ -2577,7 +2613,9 @@ function showEvalResults(results, settings, container = byId("eval-results")) {
     }
     const coverage = (result.attempted ?? tasks.length) + "/" + settings.pack.tasks * settings.reps;
     const errors = summary.errors - unsupported;
-    card.append(evalElement("p", coverage + " attempted · " + errors + " runtime errors", "hint"));
+    if (errors || completed == null) {
+      card.append(evalElement("p", coverage + " attempted · " + errors + " runtime errors", "hint"));
+    }
     if (unsupported) card.append(evalElement("p", unsupported +
       " unsupported attempts · Tool calling unavailable", "unsupported-note"));
     if (summary.others.length) {
@@ -2597,7 +2635,7 @@ function showEvalResults(results, settings, container = byId("eval-results")) {
       : tasks.length && tasks.every((task) => task.score === 1)
         ? "All shown examples passed. Try a real task where you can verify the answer."
         : "Check how many attempts were scored before drawing conclusions.";
-    card.append(evalElement("p", takeaway, "quality-next"));
+    (comparable ? diagnostics : card).append(evalElement("p", takeaway, "quality-next"));
     const info = summary.reliability;
     if (info?.clipped && result.attempted > tasks.length) {
       const advice = info.thinking_seen && settings.think?.startsWith("on")
@@ -2624,7 +2662,7 @@ function showEvalResults(results, settings, container = byId("eval-results")) {
       reference_revision: settings.reference_revision,
       runtime: settings.runtime, think: settings.think, comparison: settings.comparison,
       sources: settings.sources, sourceLabels: settings.sourceLabels,
-      shared: aligned ? {questions: shared.length, passes: results.map((_, i) =>
+      shared: comparable ? {questions: shared.length, passes: results.map((_, i) =>
         shared.filter(rows => rows.every(row => row.sides[i].score === 1)).length)} : undefined,
       results: results.map(({model, summary, quantization, digest, tasks}) => ({
         model, digest, quantization, groups: summary.groups, overall: summary.overall,
@@ -2644,7 +2682,9 @@ function showEvalResults(results, settings, container = byId("eval-results")) {
       "the whole prompt even when most instructions passed."
     : "The score covers these tasks only. It can’t predict how often the model will " +
       "be right in everyday use.";
-  container.append(cards, evalElement("p", meaning +
+  container.append(cards);
+  showDecision(container, settings);
+  container.append(evalElement("p", meaning +
     " Compare the same settings. A faster reply can still miss a requirement.", "hint"),
     share, attempts, settingsDetail);
   const exports = settings.sources || [settings.evidence];
