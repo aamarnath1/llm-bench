@@ -27,6 +27,7 @@ const evalProvider = byId("eval-provider");
 const compatiblePreset = "compatible-short-v1";
 const evalModel = byId("eval-model");
 const evalCompare = byId("eval-compare");
+const evalThird = byId("eval-third");
 const compatibleModel = byId("compatible-model");
 const compatibleProvider = byId("compatible-provider");
 evalProvider.replaceChildren(...[...compatibleProvider.options].map(option => option.cloneNode(true)));
@@ -126,7 +127,8 @@ function showConnection(state, label) {
 function showView() {
   const hash = window.location.hash;
   const topic = /^#learn-(tokens|speed|context|size|memory|quality)$/.test(hash);
-  const view = topic ? "learn" : {"#learn": "learn", "#basalt": "benchmark", "#model-guide": "models", "#history-title": "history", "#task-evals": "eval",
+  const saved = hash.match(/^#quality\/([a-f0-9]{32})\/([a-f0-9]{32})$/);
+  const view = saved ? "history" : topic ? "learn" : {"#learn": "learn", "#basalt": "benchmark", "#model-guide": "models", "#history-title": "history", "#task-evals": "eval",
     "#speed-test": "benchmark", "#setup-title": "benchmark", "#lm-studio": "benchmark",
     "#compatible": "benchmark"}[hash] || "home";
   currentView = view;
@@ -148,7 +150,10 @@ function showView() {
     lesson.focus({preventScroll: true});
     lesson.scrollIntoView({block: "start"});
   }
-  if (view === "history" && !byId("quality-archive").hidden) loadArchive();
+  if (saved) {
+    selectHistory("quality");
+    loadArchive(true, saved[1], saved[2]);
+  } else if (view === "history" && !byId("quality-archive").hidden) loadArchive();
   if (view === "models") refreshGuideScores();
   if ((view === "models" || view === "history") && !historyRefresh) refreshHistory();
   if (view === "eval") {
@@ -201,23 +206,27 @@ function updateControls() {
   const profile = byId("eval-profile");
   const count = Number(profile.selectedOptions[0]?.textContent.match(/· (\d+)/)?.[1]);
   const reps = Number(byId("eval-reps").value);
-  const total = count * reps * (evalCompare.value ? 2 : 1);
+  const third = Boolean(evalCompare.value);
+  if (!third) evalThird.value = "";
+  evalThird.hidden = document.querySelector('label[for="eval-third"]').hidden = !third;
+  const selected = [evalModel.value, evalCompare.value, evalThird.value].filter(Boolean);
+  const size = 1 + Number(Boolean(evalCompare.value)) + Number(Boolean(evalThird.value));
+  const total = count * reps * size;
   const thinking = !external && byId("eval-think").value.startsWith("on");
   const warning = total >= 36 || thinking || profile.value === "full"
     ? " Longer tests or thinking can take much more time and memory." : "";
   byId("eval-size").textContent = count ? total + " task attempts · " +
-    (evalCompare.value ? "2 models" : "1 model") + " · " + reps +
+    (size === 1 ? "1 model" : size + " models") + " · " + reps +
     (reps === 1 ? " pass" : " passes") + warning : "";
   byId("eval-resume").disabled = busy;
   const longCheck = profile.value.startsWith("context-");
-  const duplicate = Boolean(evalCompare.value) && (evalModel.value === evalCompare.value ||
-    !external && installedDigests[evalModel.value] &&
-    installedDigests[evalModel.value] === installedDigests[evalCompare.value]);
-  byId("priority-label").hidden = external || !evalCompare.value;
+  const identities = selected.map(name => external ? name : installedDigests[name] || name);
+  const duplicate = new Set(identities).size !== selected.length;
+  byId("priority-label").hidden = external || size !== 2;
   byId("pair-priority").disabled = busy;
   byId("eval-duplicate").hidden = !duplicate;
   byId("eval-run").disabled = busy || !evalModel.value || duplicate || external && longCheck;
-  for (const id of ["eval-model", "eval-compare", "eval-profile", "eval-reps", "eval-think"]) {
+  for (const id of ["eval-model", "eval-compare", "eval-third", "eval-profile", "eval-reps", "eval-think"]) {
     byId(id).disabled = busy || id === "eval-reps" && byId("eval-profile").value.startsWith("ifeval-");
   }
   byId("eval-think").hidden = external;
@@ -765,6 +774,7 @@ async function updateReferences(action) {
   try {
     showReferences(await postModelTest("/api/references", {action}));
   } catch (error) {
+    if (action !== "manual") online.checked = action === "disable";
     byId("update-status").textContent = error.message + " " + byId("source-date").textContent;
   } finally {
     button.disabled = online.disabled = false;
@@ -1570,17 +1580,44 @@ const archiveStatus = byId("archive-status");
 const archiveContent = byId("archive-content");
 const archiveDownload = byId("archive-download");
 
-async function loadArchive(refresh = true) {
+const joinChoice = byId("join-choice");
+let qualityReports = [];
+
+const taskKey = task => JSON.stringify([task.group, task.id, task.rep]);
+
+function combineReports(a, b) {
+  const results = [...a.results, ...b.results];
+  const ref = results[0];
+  const requests = new Map(ref.tasks.map(t => [taskKey(t), JSON.stringify(t.requested)]));
+  const fields = ["profile", "reps", "think", "hardware_key", "runtime"];
+  if (a.status !== "complete" || b.status !== "complete" || a.runtime !== "Ollama" ||
+      fields.some(k => !a[k] || a[k] !== b[k]) || a.pack.sha256 !== b.pack.sha256 ||
+      !ref.ollama_version || results.length !== 3 || !a.evidence || !b.evidence ||
+      new Set(results.map(r => r.digest)).size !== 3 ||
+      requests.size !== a.pack.tasks * a.reps || results.some(r =>
+        !r.digest || r.ollama_version !== ref.ollama_version ||
+        new Set(r.tasks.map(taskKey)).size !== requests.size || r.tasks.length !== requests.size ||
+        r.tasks.some(t => !requests.has(taskKey(t)) ||
+          requests.get(taskKey(t)) !== JSON.stringify(t.requested)))) return null;
+  return {results, profile: a.profile, pack: a.pack, runtime: a.runtime, reps: a.reps,
+    think: a.think, questions: a.questions, answers: a.answers, status: "complete",
+    sources: [a.evidence, b.evidence], sourceLabels: a.results.length === 1
+      ? ["Model 1", "Models 2 and 3"] : ["Models 1 and 2", "Model 3"]};
+}
+
+async function loadArchive(refresh = true, preferred = "", addition = joinChoice.value) {
   const requestId = ++archiveRequest;
   archiveDownload.hidden = true;
   archiveContent.replaceChildren();
   archiveStatus.textContent = "Loading saved reports…";
   try {
     if (refresh) {
-      const previous = archive.value;
+      const previous = preferred || archive.value;
+      joinChoice.hidden = byId("join-label").hidden = true;
       archive.hidden = byId("archive-label").hidden = true;
       const {reports} = await request("/api/quality-history");
       if (requestId !== archiveRequest) return;
+      qualityReports = reports;
       archive.replaceChildren(...reports.map(item => {
         const saved = new Date(item.modified * 1000).toLocaleString();
         return new Option([saved, item.models.join(" vs "), item.profile, item.runtime,
@@ -1590,6 +1627,7 @@ async function loadArchive(refresh = true) {
         archiveStatus.textContent = "No saved quality reports yet. Run a quick check to get started.";
         return;
       }
+      if (preferred && !reports.some(item => item.id === preferred)) throw Error("Missing report");
       if (reports.some(item => item.id === previous)) archive.value = previous;
       archive.hidden = byId("archive-label").hidden = false;
     }
@@ -1597,6 +1635,31 @@ async function loadArchive(refresh = true) {
     const state = await request("/api/quality-history/" + id);
     if (requestId !== archiveRequest) return;
     if (state.report !== "/eval-reports/" + id + "/report.md") throw Error("Mismatched report");
+    const candidates = qualityReports.filter(item => item.id !== id &&
+      state.status === "complete" && item.status === "complete" && item.runtime === "Ollama" &&
+      state.runtime === item.runtime && item.profile === state.profile &&
+      item.models.length + state.results.length === 3 && state.results[0].ollama_version);
+    joinChoice.replaceChildren(new Option("This report only", ""),
+      ...candidates.map(item => new Option(archive.options[qualityReports.indexOf(item)].text, item.id)));
+    joinChoice.hidden = byId("join-label").hidden = !candidates.length;
+    if (addition) {
+      if (!candidates.some(item => item.id === addition)) {
+        archiveStatus.textContent = "This comparison is unavailable. Choose a saved report.";
+        return;
+      }
+      joinChoice.value = addition;
+      const other = await request("/api/quality-history/" + addition);
+      if (requestId !== archiveRequest) return;
+      const combined = combineReports(state, other);
+      if (!combined) {
+        archiveStatus.textContent = "Choose distinct models with matching hardware, tasks, runtime and settings.";
+        return;
+      }
+      showEvalResults(combined.results, combined, archiveContent);
+      archiveStatus.textContent = "Three models · Two saved reports · No new tests run";
+      if (preferred) archiveContent.scrollIntoView({block: "start"});
+      return;
+    }
     showEvalResults(state.results, state, archiveContent);
     archiveDownload.href = archiveDownload.dataset.reportPath = state.report;
     archiveDownload.dataset.reportName = "quality-report.md";
@@ -1610,13 +1673,29 @@ async function loadArchive(refresh = true) {
   }
 }
 archiveDownload.addEventListener("click", downloadReport);
-archive.addEventListener("change", () => loadArchive(false));
+function changeReport() {
+  const suffix = joinChoice.value ? "#quality/" + archive.value + "/" + joinChoice.value : "#history-title";
+  history.replaceState(null, "", suffix);
+  loadArchive(false);
+}
+archive.addEventListener("change", () => {
+  joinChoice.value = "";
+  changeReport();
+});
+joinChoice.addEventListener("change", changeReport);
 byId("reload-archive").addEventListener("click", () => loadArchive());
+function selectHistory(kind) {
+  for (const name of ["speed", "quality"]) {
+    byId(name + "-tab").setAttribute("aria-pressed", String(name === kind));
+    byId(name + "-archive").hidden = name !== kind;
+  }
+}
 for (const kind of ["speed", "quality"]) {
   byId(kind + "-tab").addEventListener("click", () => {
-    for (const name of ["speed", "quality"]) {
-      byId(name + "-tab").setAttribute("aria-pressed", String(name === kind));
-      byId(name + "-archive").hidden = name !== kind;
+    selectHistory(kind);
+    if (kind === "speed" && location.hash.startsWith("#quality/")) {
+      history.replaceState(null, "", "#history-title");
+      joinChoice.value = "";
     }
     if (kind === "quality") loadArchive();
     else refreshHistory();
@@ -2001,7 +2080,8 @@ for (const link of startGuide.querySelectorAll("a")) {
 }
 
 function syncEvalModels(models) {
-  for (const [field, placeholder] of [[evalModel, "Choose a model"], [evalCompare, "No second model"]]) {
+  for (const [field, placeholder] of [[evalModel, "Choose a model"], [evalCompare, "No second model"],
+    [evalThird, "No third model"]]) {
     const previous = field.value;
     field.replaceChildren(new Option(placeholder, ""), ...models.map((name) => new Option(name, name)));
     if (models.includes(previous)) field.value = previous;
@@ -2126,7 +2206,8 @@ function warningLabels(item) {
   if (item.empty_reply || (item.status === "ok" && item.text?.trim() === "")) {
     labels.push("No visible reply");
   }
-  if (item.status === "error") labels.push("Runtime error");
+  if (item.unsupported) labels.push("Unsupported · " + item.unsupported);
+  else if (item.status === "error") labels.push("Runtime error");
   return labels;
 }
 
@@ -2175,17 +2256,48 @@ function qualityEvidence(container, result, item, task) {
   if (task.text) container.append(evalElement("blockquote", task.text, "eval-answer"));
 }
 
-function questionReview(results, settings) {
+function attemptLabel(item) {
+  if (!item) return "Missing";
+  if (item.unsupported) return "Unsupported";
+  if (item.status === "error") return "Runtime error";
+  if (item.output_limit) return "Clipped";
+  if (item.empty_reply || (item.stop && item.stop !== "answered") || item.text?.trim() === "") return "Incomplete";
+  if (item.score == null) return "Unscored";
+  return item.score === 1 ? "Passed" : item.score ? "Partial" : "Missed";
+}
+
+function alignedRows(results, grades) {
+  const rows = new Map();
+  results.forEach((result, index) => {
+    for (const task of grades?.[index] || result.tasks) {
+      const key = taskKey(task);
+      if (!rows.has(key)) rows.set(key, {...task, sides: results.map(() => null)});
+      rows.get(key).sides[index] = task;
+    }
+  });
+  return [...rows.values()];
+}
+
+function questionReview(results, settings, aligned) {
   const section = evalElement("section", "", "question-review");
   const comparison = settings.comparison;
   const grades = settings.grades || results[0].tasks;
-  const rows = comparison?.attempts || grades.map(task => ({...task, baseline: task}));
-  const key = row => JSON.stringify([row.group, row.id, row.rep]);
-  const lookup = results.map(r => new Map(r.tasks.map(task => [key(task), task])));
+  const rows = aligned || comparison?.attempts.map(row => ({...row})) || grades.map(task => ({...task, baseline: task}));
+  const lookup = results.map(r => new Map(r.tasks.map(task => [taskKey(task), task])));
+  for (const row of rows) {
+    if (aligned) continue;
+    row.sides = results.map((_, i) => {
+      const item = i ? row.candidate : row.baseline;
+      const unsupported = lookup[i].get(taskKey(row))?.unsupported;
+      return unsupported && item ? {...item, unsupported} : item;
+    });
+  }
   const outcomes = {
     improved: "Improved", regressed: "Regressed", tied: "Tied", excluded: "Excluded",
   };
-  section.append(evalElement("h3", comparison ? "Question comparison" : "Question review"));
+  section.append(evalElement("h3", comparison || aligned ? "Question comparison" : "Question review"));
+  if (aligned) section.append(evalElement("p", results.map((r, i) =>
+    (i + 1) + " · " + r.model).join("     /     "), "hint"));
   if (comparison) {
     const counts = comparison.counts;
     section.append(evalElement("p", results[1].model + " compared with " + results[0].model),
@@ -2206,6 +2318,11 @@ function questionReview(results, settings) {
   toolbar.append(filter, search);
   const choices = {all: "All questions", flags: "Reliability warnings", misses: "Missed checks"};
   if (comparison) Object.assign(choices, outcomes);
+  if (aligned) choices.split = "Different grades";
+  if (rows.some(row => row.sides.some(s => s?.unsupported))) choices.unsupported = "Unsupported";
+  if (rows.some(row => row.sides.some(s => s?.status === "error" && !s.unsupported))) {
+    choices.errors = "Runtime errors";
+  }
   for (const [value, label] of Object.entries(choices)) filter.add(new Option(label, value));
   const list = evalElement("div");
   const total = evalElement("p", "", "hint");
@@ -2222,7 +2339,11 @@ function questionReview(results, settings) {
       if (query && !(row.group + " " + row.id).toLowerCase().replaceAll("-", " ")
         .includes(query)) return false;
       if (choice === "all" || choice === row.outcome) return true;
-      const sides = [row.baseline, row.candidate].filter(Boolean);
+      const sides = row.sides.filter(Boolean);
+      if (choice === "unsupported") return sides.some(item => item.unsupported);
+      if (choice === "errors") return sides.some(item => item.status === "error" && !item.unsupported);
+      if (choice === "split") return new Set(sides.filter(item =>
+        item.status === "ok" && item.score != null && !item.output_limit).map(item => item.score)).size > 1;
       if (choice === "flags") return sides.some(item => warningLabels(item).length);
       return choice === "misses" && sides.some(item =>
         item.status === "ok" && item.score != null && item.score < 1);
@@ -2232,17 +2353,21 @@ function questionReview(results, settings) {
   function reveal(count) {
     const start = list.childElementCount;
     for (const row of matches.slice(start, start + count)) {
-      const warnings = [row.baseline, row.candidate].some(item => item && warningLabels(item).length);
+      const warnings = row.sides.some(item => item && warningLabels(item).length);
       const detail = evalElement("details", "", "eval-row");
       const title = evalElement("summary");
       const label = row.group + " / " + row.id.replaceAll("-", " ") +
         (settings.reps > 1 ? " · Run " + row.rep : "");
-      const verdict = outcomes[row.outcome] || (row.status === "error" ? "Runtime error"
-        : row.score == null ? "Unscored" : row.score === 1 ? "Passed"
-        : row.score ? "Partial" : "Missed");
-      const badge = evalElement("span", verdict, "eval-verdict");
-      badge.dataset.verdict = verdict;
-      title.append(evalElement("span", label), badge);
+      title.append(evalElement("span", label));
+      const unsupported = row.sides.some(item => item?.unsupported);
+      const labels = aligned ? row.sides.map(attemptLabel)
+        : [unsupported ? "Unsupported" : outcomes[row.outcome] || attemptLabel(row)];
+      labels.forEach((verdict, i) => {
+        const text = aligned ? (i + 1) + " · " + verdict : verdict;
+        const badge = evalElement("span", text, "eval-verdict");
+        badge.dataset.verdict = verdict;
+        title.append(badge);
+      });
       if (warnings) title.append(evalElement("span", " · Check reliability", "hint"));
       detail.append(title);
       detail.addEventListener("toggle", () => {
@@ -2254,7 +2379,7 @@ function questionReview(results, settings) {
         const grid = evalElement("div", "", "eval-grid");
         results.forEach((result, i) => {
           const side = evalElement("div");
-          qualityEvidence(side, result, i ? row.candidate : row.baseline, lookup[i].get(key(row)));
+          qualityEvidence(side, result, row.sides[i], lookup[i].get(taskKey(row)));
           grid.append(side);
         });
         detail.append(grid);
@@ -2371,14 +2496,38 @@ function showEvalResults(results, settings, container = byId("eval-results")) {
     evalElement("p", context.join(" · "), "hint"));
   const cards = evalElement("div", "", "eval-grid");
 
-  for (const result of results) {
+  const aligned = results.length === 3 ? alignedRows(results, settings.grade_sets) : null;
+  let shared = [];
+  if (aligned) {
+    cards.classList.add("three-models");
+    const byQuestion = new Map();
+    for (const row of aligned) {
+      const id = JSON.stringify([row.group, row.id]);
+      if (!byQuestion.has(id)) byQuestion.set(id, []);
+      byQuestion.get(id).push(row);
+    }
+    shared = [...byQuestion.values()].filter(rows => rows.length === settings.reps &&
+      rows.every(row => row.sides.every(item => item?.status === "ok" && item.score != null &&
+        (item.text?.trim() || item.empty_reply === false) &&
+        item.stop === "answered" && !item.output_limit)));
+    container.append(evalElement("h3", "Three models side by side"),
+      evalElement("p", "Shared questions count only tasks all three finished on every pass. " +
+        "Group scores count unsupported attempts and runtime errors as zero.", "hint"));
+  }
+  for (const [index, result] of results.entries()) {
     const {summary, tasks} = result;
+    const unsupported = tasks.filter(t => t.unsupported).length;
     const card = evalElement("article", "", "eval-card");
     const score = summary.overall == null ? "—" : `${Math.round(summary.overall * 100)}/100`;
     const speed = summary.decode_tps == null ? "—" : `${format.format(summary.decode_tps)} tokens/s`;
     const wait = summary.ttft_s == null ? "—" : `${format.format(summary.ttft_s)} s`;
-    card.append(evalElement("h3", result.model));
-    if (settings.runtime) card.append(evalElement("p", settings.runtime, "hint"));
+    card.append(evalElement("h3", aligned ? (index + 1) + " · " + result.model : result.model));
+    if (aligned) {
+      const passed = shared.filter(rows => rows.every(row => row.sides[index].score === 1));
+      card.append(evalElement("p", shared.length
+        ? passed.length + "/" + shared.length + " shared questions passed every time"
+        : "No shared completed questions", "shared-score"));
+    } else if (settings.runtime) card.append(evalElement("p", settings.runtime, "hint"));
     if (summary.ifeval) {
       const stats = summary.ifeval;
       const pct = (value) => value == null ? "—" : `${(value * 100).toFixed(1)}%`;
@@ -2393,10 +2542,11 @@ function showEvalResults(results, settings, container = byId("eval-results")) {
         : `The task groups averaged ${Math.round(summary.overall * 100)}% credit. Each group counts equally.`;
       const credit = evalElement("p", score, "eval-score");
       credit.append(evalElement("span", " Group score"));
-      card.append(credit, evalElement("p", explanation, "hint"));
+      card.append(credit);
+      if (!aligned) card.append(evalElement("p", explanation, "hint"));
     }
     if (settings.profile?.startsWith("reasoning")) {
-      for (const [group, grade] of Object.entries(summary.groups || {})) {
+      for (const [group, grade] of Object.entries(summary.groups || {}).sort(([a], [b]) => a.localeCompare(b))) {
         const line = evalElement("div", "", "group-grade");
         const meter = evalElement("meter");
         meter.value = grade;
@@ -2416,7 +2566,7 @@ function showEvalResults(results, settings, container = byId("eval-results")) {
         "full-passes"), passes);
     }
     const clipped = tasks.filter((task) => task.output_limit).length;
-    if (clipped) {
+    if (clipped && !(result.attempted > tasks.length)) {
       card.append(evalElement("p", `${clipped} hit the output limit. Check for unfinished answers before comparing scores.`));
     }
     const diagnostics = evalElement("details", "", "method");
@@ -2426,7 +2576,10 @@ function showEvalResults(results, settings, container = byId("eval-results")) {
       panel.append(evalElement("p", `${speed} generation speed · ${wait} to first output after load`));
     }
     const coverage = (result.attempted ?? tasks.length) + "/" + settings.pack.tasks * settings.reps;
-    card.append(evalElement("p", coverage + " attempted · " + summary.errors + " errors", "hint"));
+    const errors = summary.errors - unsupported;
+    card.append(evalElement("p", coverage + " attempted · " + errors + " runtime errors", "hint"));
+    if (unsupported) card.append(evalElement("p", unsupported +
+      " unsupported attempts · Tool calling unavailable", "unsupported-note"));
     if (summary.others.length) {
       card.append(evalElement("p", "Other loaded models may have affected the timing.", "hint"));
     }
@@ -2437,7 +2590,8 @@ function showEvalResults(results, settings, container = byId("eval-results")) {
       card.append(evalElement("p", "Your setup works. This small model is for trying a first reply. "
         + "Try the same checks with another model to see which instructions it follows better."));
     }
-    const takeaway = summary.errors
+    const takeaway = unsupported ? "Filter by Unsupported to see which tasks require tool calling."
+      : summary.errors
       ? "Open a runtime error below. Check the connection and retry before comparing scores."
       : miss ? `Open “${miss.id.replaceAll("-", " ")}” below. Compare the reply with the missed check, then try a similar request of your own.`
       : tasks.length && tasks.every((task) => task.score === 1)
@@ -2445,7 +2599,7 @@ function showEvalResults(results, settings, container = byId("eval-results")) {
         : "Check how many attempts were scored before drawing conclusions.";
     card.append(evalElement("p", takeaway, "quality-next"));
     const info = summary.reliability;
-    if (info?.clipped) {
+    if (info?.clipped && result.attempted > tasks.length) {
       const advice = info.thinking_seen && settings.think?.startsWith("on")
         ? " Thinking shares the limit with the answer. Try a pass with thinking off."
         : " Review the unfinished replies before comparing scores.";
@@ -2461,7 +2615,7 @@ function showEvalResults(results, settings, container = byId("eval-results")) {
   if (results.length === 2 && !settings.comparison) {
     for (const result of results) attempts.append(questionReview([result], settings));
   } else {
-    attempts.append(questionReview(results, settings));
+    attempts.append(questionReview(results, settings, aligned));
   }
   const share = evalElement("button", "Export scores JSON", "secondary");
   share.addEventListener("click", () => {
@@ -2469,9 +2623,13 @@ function showEvalResults(results, settings, container = byId("eval-results")) {
       verdict: settings.verdict, windows: settings.windows,
       reference_revision: settings.reference_revision,
       runtime: settings.runtime, think: settings.think, comparison: settings.comparison,
-      results: results.map(({model, summary, quantization, digest}) => ({
+      sources: settings.sources, sourceLabels: settings.sourceLabels,
+      shared: aligned ? {questions: shared.length, passes: results.map((_, i) =>
+        shared.filter(rows => rows.every(row => row.sides[i].score === 1)).length)} : undefined,
+      results: results.map(({model, summary, quantization, digest, tasks}) => ({
         model, digest, quantization, groups: summary.groups, overall: summary.overall,
-        errors: summary.errors, coverage: summary.coverage,
+        errors: summary.errors, unsupported: tasks.filter(t => t.unsupported).length,
+        coverage: summary.coverage,
         reliability: summary.reliability, ifeval: summary.ifeval,
       }))};
     const link = evalElement("a");
@@ -2489,15 +2647,19 @@ function showEvalResults(results, settings, container = byId("eval-results")) {
   container.append(cards, evalElement("p", meaning +
     " Compare the same settings. A faster reply can still miss a requirement.", "hint"),
     share, attempts, settingsDetail);
-  if (settings.evidence && /^\/eval-reports\/[a-f0-9]{32}\/evidence\.zip$/.test(settings.evidence)) {
-    const link = evalElement("a", "Export evidence ZIP", "secondary");
-    link.href = link.dataset.reportPath = settings.evidence;
-    link.dataset.reportName = "task-evidence.zip";
+  const exports = settings.sources || [settings.evidence];
+  exports.forEach((path, i) => {
+    if (!path || !/^\/eval-reports\/[a-f0-9]{32}\/evidence\.zip$/.test(path)) return;
+    const label = settings.sources ? "Evidence ZIP · " + settings.sourceLabels[i] : "Export evidence ZIP";
+    const link = evalElement("a", label, "secondary");
+    link.href = link.dataset.reportPath = path;
+    link.dataset.reportName = settings.sources ? "task-evidence-" + (i + 1) + ".zip" : "task-evidence.zip";
     link.addEventListener("click", downloadReport);
-    share.after(link, evalElement("p",
-      "Includes raw replies, tool calls, settings, methodology and checksums. " +
-      "Review the contents before sharing.", "hint"));
-  }
+    attempts.before(link);
+  });
+  if (settings.evidence || settings.sources) attempts.before(evalElement("p",
+    "Includes raw replies, tool calls, settings, methodology and checksums. " +
+    "Review the contents before sharing.", "hint"));
 }
 
 async function refreshEval() {
@@ -2578,7 +2740,7 @@ byId("active-test-stop").addEventListener("click", async () => {
   }
 });
 
-for (const field of [evalModel, evalCompare, compatibleModel]) {
+for (const field of [evalModel, evalCompare, evalThird, compatibleModel]) {
   field.addEventListener("change", updateControls);
 }
 const evalProfile = byId("eval-profile");
@@ -2631,8 +2793,8 @@ async function startQualityTest(checkpoint = null) {
   try {
     await postModelTest("/api/eval", checkpoint || {
       provider: evalProvider.value, profile: evalProfile.value,
-      priority: byId("pair-priority").value,
-      models: [evalModel.value, evalCompare.value].filter(Boolean),
+      priority: byId("priority-label").hidden ? "passes" : byId("pair-priority").value,
+      models: [evalModel.value, evalCompare.value, evalThird.value].filter(Boolean),
       reps: Number(byId("eval-reps").value), think: byId("eval-think").value,
     });
     evalActive = true;
@@ -2654,6 +2816,7 @@ function prepareQuality(name, profile = "quick", second = "") {
   syncEvalModels([...model.options].map(option => option.value).filter(Boolean));
   evalModel.value = name;
   evalCompare.value = second;
+  evalThird.value = "";
   evalCompare.closest("details").open = Boolean(second);
   byId("pair-priority").value = "passes";
   if ((profile === "programs" || profile.startsWith("context-")) && byId("eval-more").getAttribute("aria-expanded") !== "true") {

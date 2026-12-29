@@ -103,6 +103,13 @@ def check_recommendations(page: Page) -> None:
     page.reload(wait_until="domcontentloaded")
     find = page.locator
     find('[data-link-view="models"]').click()
+    refs = find("#online")
+    find("#online").locator("xpath=ancestor::details/summary").click()
+    previous = refs.is_checked()
+    page.route("**/api/references", lambda r: r.fulfill(status=409, json={"error": "Offline"}))
+    refs.click()
+    expect(find("#update-status")).to_contain_text("Offline")
+    expect(refs).to_be_checked(checked=previous)
     find("#catalog-task").select_option("Code")
     pick = find("#catalog article:has(.pick:visible)")
     expect(pick).to_have_attribute("data-tag", tags[1])
@@ -144,6 +151,12 @@ def check_recommendations(page: Page) -> None:
     expect(find("#eval-size")).to_contain_text("8 task attempts")
     expect(find("#eval-think")).to_be_disabled()
     find("#pair-priority").select_option("wait")
+    find("#eval-third").select_option(tags[0])
+    expect(find("#eval-run")).to_be_disabled()
+    expect(find("#eval-duplicate")).to_be_visible()
+    expect(find("#eval-size")).to_contain_text("12 task attempts")
+    find("#eval-third").select_option("")
+    expect(find("#eval-run")).to_be_enabled()
     assert not unexpected, unexpected
     find('[data-link-view="models"]').click()
     pick.locator(".check-quality").click()
@@ -221,6 +234,7 @@ def check_review(page: Page) -> None:
     expect(find("#archive-content .eval-card h3")).to_have_text("earlier")
     expect(find("#archive-download")).to_have_attribute("href", old["report"])
     expect(find("#speed-archive")).to_be_hidden()
+    check_three_reports(page)
     find("#speed-tab").click()
     expect(find("#speed-archive")).to_be_visible()
     find('[data-link-view="eval"]').click()
@@ -231,8 +245,8 @@ def check_review(page: Page) -> None:
     find('[href="#learn-tokens"]').click()
     expect(find("#token-pieces span")).to_have_count(6)
     for text, ids in (("unbelievable", ["359", "32898", "24694"]),
-                      ("rain", ["30193"]), (" rain", ["11422"])):
-        find("#token-example").select_option(value=text)
+                      ("rain", ["30193"]), ("rain with a leading space", ["11422"])):
+        find("#token-example").select_option(label=text)
         expect(find("#token-pieces small")).to_have_text(ids)
     expect(find("#learn a[href*='medium.com']")).to_have_count(1)
     find('[data-link-view="home"]').click()
@@ -250,6 +264,50 @@ def check_review(page: Page) -> None:
     expect(find("#preset label:visible")).to_have_count(1)
     find('a.hint[href="#learn-speed"]').click()
     expect(find("#learn-speed")).to_be_focused()
+
+
+def check_three_reports(page: Page) -> None:
+    """Review reordered saved replies, unsupported tasks and mismatched settings."""
+    ids = ["c" * 32, "d" * 32]
+    reports = []
+    states = {}
+    for i, names in enumerate((["small"], ["medium", "large"])):
+        reports.append(dict(id=ids[i], models=names, modified=1001 + i,
+                            status="complete", runtime="Ollama", profile="quick"))
+        results = []
+        for name in names:
+            tasks = [dict(id=k, group="demo", rep=1, status="ok", stop="answered",
+                          text=name + k, score=1, checks=[]) for k in ("one", "two")]
+            if name == "small":
+                tasks[0].update(status="error", unsupported="No tools", score=0)
+            if name == "medium":
+                tasks.reverse()
+                tasks[0]["score"] = 0
+            summary = dict(overall=0.5, errors=int(name == "small"), others=[])
+            results.append(dict(model=name, digest=name[0] * 64, ollama_version="fixture",
+                                summary=summary, tasks=tasks))
+        base = "/eval-reports/" + ids[i]
+        states[ids[i]] = dict(reports[-1], results=results, report=base + "/report.md",
+                              evidence=base + "/evidence.zip", hardware_key="fixture",
+                              pack=dict(name="fixture", sha256="f" * 64, tasks=2),
+                              reps=1, think="off")
+    page.route("**/api/quality-history", lambda r: r.fulfill(json={"reports": reports}))
+    page.route("**/api/quality-history/*", lambda r: r.fulfill(
+        json=states[r.request.url.split("/")[-1]]))
+    page.locator("#reload-archive").click()
+    page.locator("#join-choice").select_option(ids[1])
+    root = page.locator("#archive-content")
+    expect(root.locator(".shared-score")).to_have_text([
+        f"{n}/1 shared questions passed every time" for n in (1, 0, 1)])
+    expect(root.locator("a[data-report-path]")).to_have_count(2)
+    root.locator(".question-review select").select_option("unsupported")
+    expect(root.locator(".eval-row")).to_have_count(1)
+    root.locator(".eval-row summary").click()
+    expect(root.locator(".eval-row")).to_contain_text("mediumone")
+    states[ids[1]]["hardware_key"] = "different"
+    page.locator("#reload-archive").click()
+    expect(page.locator("#archive-status")).to_contain_text("matching hardware")
+    expect(root.locator(".eval-card")).to_have_count(0)
 
 
 def main() -> None:

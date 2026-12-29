@@ -610,6 +610,8 @@
               <summary>Compare models or change settings</summary>
               <label for="eval-compare">Second model</label>
               <select id="eval-compare"></select>
+              <label for="eval-third">Third model</label>
+              <select id="eval-third"></select>
               <label for="eval-reps">Repeats per task</label>
               <select id="eval-reps"><option>1</option><option>2</option><option>3</option></select>
               <label for="eval-think">Thinking (Ollama)</label>
@@ -624,8 +626,7 @@
               </select>
             </details>
             <p class="hint" id="eval-duplicate" role="status" hidden>
-              Both models are the same. Under Compare models, choose a different model
-              or select “No second model” to test just one.
+              Choose a different model in each slot, or clear the extra selection.
             </p>
             <label id="priority-label" hidden>Compare these models by
               <select id="pair-priority">
@@ -833,6 +834,8 @@
       <p id="archive-status" role="status" class="hint"></p>
       <label for="archive-choice" id="archive-label" hidden>Report by last saved time</label>
       <select id="archive-choice" hidden></select>
+      <label id="join-label" for="join-choice" hidden>Compare with another saved report</label>
+      <select id="join-choice" hidden></select>
       <a id="archive-download" hidden>Download report</a>
       <div id="archive-content" class="eval-results"></div>
       <a href="#task-evals">Open Model quality</a>

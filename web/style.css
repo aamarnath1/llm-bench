@@ -388,7 +388,7 @@ thead th { background: var(--subtle); color: var(--muted); }
   flex: 2 1 0;
   min-width: 0;
   font-size: .84rem;
-  background: #c7d9fa;
+  background: light-dark(#c7d9fa, #28426a);
   text-align: center;
   padding-block: 6px;
   font-weight: 650;
@@ -663,6 +663,21 @@ h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus { outline: none; }
 .question-review { margin-block: 18px; overflow-wrap: anywhere; }
 .question-review select { width: auto; max-width: 100%; margin-block: 10px 4px; }
 .question-review .eval-grid { margin-top: 12px; }
+.eval-card, .eval-grid h4 { overflow-wrap: anywhere; }
+.three-models .eval-card { padding: 16px; border-radius: 14px; }
+.three-models h3 { min-height: 3.2em; line-height: 1.4; }
+.three-models .shared-score { font-weight: 650; color: light-dark(#16554e, #93e7d6); }
+.eval-verdict { margin: 3px; }
+.eval-verdict[data-verdict="Unsupported"], .unsupported-note {
+  background: light-dark(#eee9fd, #3d3560);
+  color: light-dark(#513b8c, #ded3ff);
+}
+.unsupported-note { padding: 6px 10px; border-radius: 8px; }
+#archive-content a.secondary { display: inline-block; margin: 4px; }
+@media (max-width: 890px) {
+  .three-models, .question-review .eval-grid:has(> :nth-child(3)) { grid-template-columns: 1fr; }
+  .three-models h3 { min-height: 0; }
+}
 .question-review .eval-grid > div { min-width: 0; }
 .question-prompt { white-space: pre-wrap; font: inherit; margin: 12px 0; }
 .eval-verdict[data-verdict="Improved"] { color: light-dark(#15554d, #93e7d6); background: light-dark(#def5ef, #163f3c); }

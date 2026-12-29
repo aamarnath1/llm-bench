@@ -25,7 +25,7 @@ from bench_runtime import BenchError
 from bench_lm_studio import run_trial as run_lm_studio_trial
 from bench_report import memory_reading, prompt_cache_evidence, summarize, trial_metrics
 from bench_presets import ANSWER, COLD, DEEP, LM_STUDIO, PRESETS, SHORT, VISION, thinking_request
-from bench_web import BenchServer
+from bench_web import BenchHandler, BenchServer, mark_unsupported
 from llm_bench import benchmark, local_job, run_trial
 
 
@@ -100,6 +100,32 @@ class ReportTests(unittest.TestCase):
         self.assertIsNone(memory_reading(run))
         trial["residency"] = {}
         self.assertIsNone(memory_reading(run))
+
+    def test_three_model_quality_limit(self) -> None:
+        """Allow three distinct models without starting a real benchmark."""
+        with patch.object(BenchHandler, "respond_json") as reply, patch.object(
+                BenchServer, "start_eval", return_value=True) as start:
+            handler = object.__new__(BenchHandler)
+            handler.server = object.__new__(BenchServer)
+            for names in (["a", "b", "a"], ["a", "b", "c", "d"]):
+                handler.start_eval_request({"models": names})
+                self.assertEqual(reply.call_args.args[0], 400)
+            start.assert_not_called()
+            handler.start_eval_request({"models": ["a", "b", "c"]})
+            self.assertEqual(reply.call_args.args[0], 202)
+            start.assert_called_once()
+
+    def test_unsupported_requires_three_pieces_of_evidence(self) -> None:
+        """Keep ordinary failures, unknown capabilities and wrong answers distinct."""
+        task = dict(group="agents", id="lookup", tools=["lookup"])
+        error = dict(group="agents", id="lookup", status="error",
+                     error="Ollama /api/chat returned HTTP 400")
+        for caps in (None, [], ["completion", "tools"], ["completion"]):
+            rows = [dict(error), dict(error, id="math"), dict(error, status="ok"),
+                    dict(error, error="Timeout")]
+            mark_unsupported({"tasks": rows}, {"capabilities": caps}, {"tasks": [task]})
+            self.assertEqual(["unsupported" in r for r in rows],
+                             [caps == ["completion"], False, False, False])
 
     def test_saved_quality_is_separate_from_running_job(self) -> None:
         """Only list readable, correctly associated reports without returning replies."""
